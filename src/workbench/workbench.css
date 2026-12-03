@@ -1,0 +1,49 @@
+/* Workbench page styles: reuses the game's palette (src/ui/styles.css variables). */
+.wb { display: flex; flex-direction: column; min-height: 100vh; }
+.wb-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.wb-top a, .wb-import { color: var(--gold); cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; text-decoration: none; }
+.wb-top .spacer { flex: 1; }
+.wb-brand { font-family: Cinzel, Georgia, serif; color: var(--gold); }
+.wb-counter { color: var(--text); font-weight: 600; }
+.wb-msg { padding: 4px 14px; background: #1b2a1b; color: #b9e0b9; }
+.wb-body { display: grid; grid-template-columns: 210px 1fr 320px; gap: 14px; padding: 14px; flex: 1; align-items: start; }
+.wb-nav { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 56px; }
+.wb-nav button { display: flex; justify-content: space-between; text-align: left; gap: 8px; }
+.wb-nav button.on, .wb-zoom button.on, .wb-status button.on { border-color: var(--gold); background: #3a2c18; color: #fff3d6; }
+.wb-viewer { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; }
+.wb-feedback { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; position: sticky; top: 56px; display: flex; flex-direction: column; gap: 10px; }
+.wb-feedback textarea { width: 100%; background: #17120d; border: 1px solid var(--line); border-radius: 6px; padding: 8px; color: var(--text); font: inherit; resize: vertical; }
+.wb-field { display: flex; flex-direction: column; gap: 4px; }
+.wb-status { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.wb-status .st-keep.on { background: #1f3a24; border-color: var(--green); }
+.wb-status .st-change.on { background: #3d3114; border-color: var(--warn); }
+.wb-status .st-replace.on { background: #44211a; border-color: var(--red); }
+.wb-reply { background: #1b2433; border: 1px solid #34507a; border-radius: 6px; padding: 8px; }
+.wb-error { color: var(--red); }
+.wb-pager { display: flex; justify-content: space-between; margin-top: 14px; }
+.wb-pager button { padding: 10px 22px; }
+.wb-cand { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.wb-stars { color: var(--gold); letter-spacing: 2px; }
+.wb-prompt { white-space: pre-wrap; background: #17120d; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 12px; margin: 4px 0 0; }
+
+.bg-dark { background: #15110d; }
+.bg-light { background: #e9e1cf; color: #222; }
+.bg-checker { background: repeating-conic-gradient(#555 0% 25%, #888 0% 50%) 0 0 / 16px 16px; }
+.wb-strip-pair { display: flex; flex-wrap: wrap; gap: 10px; }
+.wb-strip { display: flex; gap: 18px; align-items: flex-end; padding: 14px; border: 1px solid var(--line); border-radius: 6px; flex: 1 1 260px; flex-wrap: wrap; }
+.wb-strip figure, .wb-images figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.wb-strip figcaption, .wb-images figcaption { font-size: 11px; color: #8b7d63; }
+.wb-pair { display: inline-flex; gap: 6px; }
+.wb-zoom { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.wb-images { display: flex; gap: 16px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 75vh; }
+.wb-fit { max-width: 100%; max-height: 68vh; image-rendering: auto; }
+.wb-thumbs { display: flex; gap: 12px; align-items: center; padding: 8px 12px; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.wb-card-row, .wb-icon-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin-top: 10px; }
+.wb-scene canvas, .wb-scene { max-width: 640px; width: 100%; }
+.wb-topbar .topbar { position: static; }
+
+@media (max-width: 980px) {
+  .wb-body { grid-template-columns: 1fr; }
+  .wb-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .wb-feedback { position: static; }
+}

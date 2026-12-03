@@ -1,0 +1,844 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { DeckView, GameCard, PixelIcon } from './Codex';
+import { actionArt } from './art';
+import { cardForMenu, menuIcon, type CardData } from './cards';
+import { itemArtForMenu } from './itemArt';
+import { actTab, commandTop, defaultTab, deckView, entryForAction, type DeckTab } from './deck';
+import { canUndoMove, UNDOABLE } from '../engine/undo';
+import {
+  act, arenaOf, current, hpForViewer, enemiesOf, has, isConscious, movementBudget, reachableSquares, threatens, moveCtx,
+  IllegalAction, type Action, type BattleState, type LogEntry, type Pop,
+} from '../engine/combat';
+import { BattleTour } from './BattleTour';
+import { MessageBar, VictoryScene, boutSummary, useFrameQueue, type Frame } from './BattleWindows';
+import { spriteFor } from './sprites';
+import { nextAiAction } from '../engine/ai';
+import { actionMenu, type MenuEntry, type TargetPreview } from '../engine/preview';
+import type { BombVariant } from '../engine/data/alchemy';
+import { canStand, inside, key, pathTo, terrainAt } from '../engine/grid';
+import { Forecast } from './Forecast';
+import { squareLabel } from '../engine/data/arenas';
+import type { Pos } from '../engine/types';
+import type { ManeuverId } from '../engine/maneuvers';
+import { interpret } from '../engine/intent';
+import { coach } from '../engine/coach';
+import { MapView, type Overlay } from './MapView';
+import { keyHints } from './keyHints';
+import { winGoal } from './winGoal';
+import { tileInfo } from './tileInfo';
+import { nextUnit, steppable } from './nextUnit';
+import { areaCatch, catchNames } from './areaWarn';
+import { areaSquares, planSpell, concentrationBonus } from '../engine/magic';
+import { SPELLS } from '../engine/data/spells';
+import { CombatantPanel } from './Sheet';
+import { Portrait } from './Portrait';
+import { parseCommand, HELP } from './commands';
+import { playSfx } from './audio';
+import { AI_DELAY, type Settings } from './settings';
+import { captionFor, endingSoon, turnNumbers } from './turnOrder';
+
+type Mode = null | { kind: 'target'; entry: MenuEntry } | { kind: 'square'; entry: MenuEntry };
+interface LocalMsg { id: string; text: string; error?: boolean; at: number }
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const sgn = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+
+export function Battle({ initial, settings, onSettings, onRematch, onRestart, onExit, onOver, onFinish, onSave, teamNames }: {
+  initial: BattleState; settings: Settings; onSettings: (s: Settings) => void; onRematch: () => void; onExit: () => void;
+  onOver?: (humanWon: boolean) => void;
+  /** Put the bout back to its very start (round 1 only; the App decides when it is allowed). */
+  onRestart?: () => void;
+  /** Campaign bouts: hand the finished battle back (rewards are banked by the campaign). */
+  onFinish?: (st: BattleState) => void;
+  /** T-O1: called with the battle after every change (the App saves it so a reload can resume the bout). */
+  onSave?: (st: BattleState) => void;
+  /** Hot-seat: who plays each team (shown on the "pass the device" screen). */
+  teamNames?: Partial<Record<string, string>>;
+}) {
+  const [st, setSt] = useState(initial);
+  const [mode, setMode] = useState<Mode>(null);
+  const [selectedId, setSelectedId] = useState<string | undefined>();
+  const [hover, setHover] = useState<Pos | null>(null);
+  // T-S2: hold the "speed up" button (or Shift) to run the other side's turns quickly.
+  const [fast, setFast] = useState(false);
+  // T-S3: the Sides view (F)
+  const [showSides, setShowSides] = useState(false);
+  // T-S4: an area spell aimed at a square that would also catch an ally waits for a second click there.
+  const [aimSquare, setAimSquare] = useState<Pos | null>(null);
+  useEffect(() => { setAimSquare(null); }, [mode]);
+  const [pending, setPending] = useState<{ pos: Pos; path: Pos[]; provokes: number } | null>(null);
+  const [local, setLocal] = useState<LocalMsg[]>([]);
+  const [input, setInput] = useState('');
+  const [showResult, setShowResult] = useState(true);
+  const [hoverEntry, setHoverEntry] = useState<MenuEntry | null>(null);
+  const [interp, setInterp] = useState<{ action: Action; summary: string; text: string } | null>(null);
+  const [tab, setTab] = useState<DeckTab>('attack');
+  const [showAll, setShowAll] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [ruleCard, setRuleCard] = useState<CardData | null>(null);
+  const [deckOpen, setDeckOpen] = useState(false);
+  // Two-step targeting: the first click on a lit figure aims (forecast shown), the second click or Confirm acts.
+  const [aim, setAim] = useState<string | null>(null);
+  // Command menu (plan step 2): the top level is Move · Act ▸ · End turn · Status; Move and Act open the cards.
+  const [cmd, setCmd] = useState<'top' | 'move' | 'act'>('top');
+  // Undo move: the state from before the last move of this turn, while that move rolled and revealed nothing.
+  const [undo, setUndo] = useState<{ snap: BattleState; ok: boolean; reason?: string } | null>(null);
+  // T-H4: the goal banner at the start of a bout. It closes on a click, on the first human action, or after 5 s.
+  const [bannerOpen, setBannerOpen] = useState(true);
+  useEffect(() => {
+    if (!bannerOpen) return;
+    const t = setTimeout(() => setBannerOpen(false), 5000);
+    return () => clearTimeout(t);
+  }, [bannerOpen]);
+  // After an undo the message window says so (instead of still showing the move that was taken back).
+  const [undoFrame, setUndoFrame] = useState<Frame | null>(null);
+  const lastSfx = useRef(initial.log.length);
+  // Caption over the figure that just acted (action name, about 1.5 s).
+  const [caption, setCaption] = useState<{ id: string; text: string; key: number } | null>(null);
+  const aiGuard = useRef<{ turn: string; n: number }>({ turn: '', n: 0 });
+  const logRef = useRef<HTMLDivElement>(null);
+
+  const actor = current(st);
+  const nums = turnNumbers(st);
+  const humanTurn = !st.over && actor.controller === 'human';
+  const hints = keyHints({ humanTurn, cmd, mode: mode ? mode.kind : 'none', aimed: !!aim || !!aimSquare, canUndo: !!undo?.ok });
+  // Odds over each figure that can be aimed at, while a target card is chosen.
+  const aimTags: Record<string, string> = {};
+  if (humanTurn && mode?.kind === 'target') for (const t of mode.entry.targets ?? []) if (t.ok) aimTags[t.targetId] = `${Math.round(t.hit * 100)}%`;
+  const frame = useFrameQueue(st, fast || settings.aiSpeed === 'instant' ? 120 : Math.max(650, AI_DELAY[settings.aiSpeed] * 1.4));
+  // Map pop-ups: results from the latest step float over the tokens for a moment.
+  const popSeen = useRef(initial.popSeq ?? 0);
+  const [flash, setFlash] = useState<Pop[]>([]);
+  useEffect(() => {
+    const fresh = (st.pops ?? []).filter((p) => p.id > popSeen.current);
+    popSeen.current = st.popSeq ?? 0;
+    if (!fresh.length) return;
+    setFlash(fresh.slice(-8));
+    const tm = setTimeout(() => setFlash([]), 1700);
+    return () => clearTimeout(tm);
+  }, [st]);
+  const menu = useMemo(() => (humanTurn ? actionMenu(st) : []), [st, humanTurn]);
+  // The coach thinks with the opponents' own AI on a copy of the state, so it never changes the battle.
+  const advice = useMemo(() => (humanTurn && settings.coach ? coach(structuredClone(st)) : null), [st, humanTurn, settings.coach]);
+  const arena = arenaOf(st);
+  // A new turn opens the deck on the coach's pick (or the first tab with something to do).
+  const turnKey = `${st.round}:${actor.id}`;
+  useEffect(() => {
+    if (!humanTurn) return;
+    setTab(defaultTab(menu, advice ? entryForAction(menu, advice.action) : undefined));
+    setShowAll(false);
+    setCmd('top');
+  }, [turnKey, humanTurn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Hot-seat: when people on different teams share the screen, hide the board between their turns.
+  const hotSeat = useMemo(() => new Set(Object.values(initial.combatants).filter((c) => c.controller === 'human').map((c) => c.team)).size > 1, [initial]);
+  const lastHumanTeam = useRef<string | null>(null);
+  const [curtain, setCurtain] = useState(false);
+  useEffect(() => {
+    if (!hotSeat || !humanTurn) return;
+    if (lastHumanTeam.current !== actor.team) setCurtain(true);
+    lastHumanTeam.current = actor.team;
+  }, [turnKey, humanTurn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const say = (text: string, error = false) => setLocal((m) => [...m, { id: `${Date.now()}-${Math.random()}`, text, error, at: st.log.length }]);
+
+  const doAct = (a: Action) => {
+    setInterp(null);
+    if (humanTurn) setBannerOpen(false); // T-H4: the goal banner closes on the first action
+    try {
+      const next = act(st, a);
+      setSt(next);
+      setUndoFrame(null);
+      if (UNDOABLE.has(a.type)) setUndo({ snap: st, ...canUndoMove(st, next, a) });
+      else if (a.type !== 'say') setUndo(null);
+      if (a.type !== 'toggle' && a.type !== 'say') { setMode(null); setPending(null); setAim(null); setCmd('top'); }
+    } catch (e) {
+      if (e instanceof IllegalAction) say(e.message, true); else { console.error(e); say(String(e), true); }
+    }
+  };
+
+  // Sound for new log entries
+  useEffect(() => {
+    const fresh = st.log.slice(lastSfx.current);
+    lastSfx.current = st.log.length;
+    if (settings.sfx > 0) fresh.filter((e) => e.sfx).slice(-3).forEach((e, i) => setTimeout(() => playSfx(e.sfx!), i * 160));
+    const cap = [...fresh].reverse().find((e) => e.kind === 'narration' && e.actor);
+    const text = cap ? captionFor(cap) : undefined;
+    if (!cap || !text) return;
+    setCaption({ id: cap.actor!, text, key: cap.id });
+    const tm = setTimeout(() => setCaption(null), 1600);
+    return () => clearTimeout(tm);
+  }, [st.log.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // T-O1: autosave after every action, AI action and turn change (and once when the bout opens).
+  useEffect(() => { onSave?.(st); }, [st]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Victory / game-over music
+  useEffect(() => {
+    if (!st.over) return;
+    const humans = Object.values(st.combatants).filter((c) => c.controller === 'human');
+    const humanWon = humans.length === 0 ? true : humans.some((c) => c.team === st.over!.winner);
+    onOver?.(humanWon);
+  }, [!!st.over]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Autoscroll log
+  useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [st.log.length, local.length]);
+
+  // AI driver
+  useEffect(() => {
+    if (st.over || actor.controller !== 'ai') return;
+    const turnKey = `${st.round}-${actor.id}`;
+    if (aiGuard.current.turn !== turnKey) aiGuard.current = { turn: turnKey, n: 0 };
+    const t = setTimeout(() => {
+      let a = nextAiAction(st);
+      if (++aiGuard.current.n > 15) a = { type: 'endTurn' };
+      let next: BattleState;
+      try { next = act(st, a); } catch { next = act(st, { type: 'endTurn' }); }
+      setSt(next);
+    }, fast ? 0 : AI_DELAY[settings.aiSpeed]);
+    return () => clearTimeout(t);
+  }, [st, actor, settings.aiSpeed, fast]);
+
+  // Hold Shift = hold the speed-up button; it lets go when your turn starts or the bout ends.
+  useEffect(() => { if (humanTurn || st.over) setFast(false); }, [humanTurn, st.over]);
+  useEffect(() => {
+    const down = (ev: KeyboardEvent) => {
+      const el = ev.target as HTMLElement | null;
+      if (ev.key !== 'Shift' || (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable))) return;
+      setFast(true);
+    };
+    const up = (ev: KeyboardEvent) => { if (ev.key === 'Shift') setFast(false); };
+    const off = () => setFast(false);
+    window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', off);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', off); };
+  }, []);
+
+  // Overlays for the map
+  const overlay: Overlay = useMemo(() => {
+    const o: Overlay = {};
+    if (settings.showThreat && !st.over) {
+      const th = new Set<string>();
+      for (const e of enemiesOf(st, actor)) {
+        for (let y = 0; y < arena.height; y++) for (let x = 0; x < arena.width; x++) {
+          if (terrainAt(arena, { x, y }) === 'wall') continue;
+          if (threatens(e, actor, { x, y })) th.add(key({ x, y }));
+        }
+      }
+      o.threat = th;
+    }
+    if (mode?.kind === 'square' && mode.entry.id.startsWith('cast:')) {
+      const [, spellId] = mode.entry.id.split(':');
+      const p = aimSquare ?? pending?.pos ?? hover;
+      if (p) {
+        o.area = areaSquares(st, actor, SPELLS[spellId], p);
+        o.targets = new Set(planSpell(st, actor, spellId, undefined, p).targets.map((t) => t.id));
+      }
+    } else if (mode?.kind === 'square') {
+      const id = mode.entry.id;
+      if (id === 'step') {
+        const m = new Map<string, { cost: number; provokes: number }>();
+        const ctx = moveCtx(st, actor);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+          const p = { x: actor.pos.x + dx, y: actor.pos.y + dy };
+          if ((dx || dy) && canStand(ctx, p, true) && terrainAt(arena, p) !== 'difficult') m.set(key(p), { cost: 5, provokes: 0 });
+        }
+        o.reach = m;
+      } else {
+        const withdraw = id === 'withdraw';
+        o.reach = reachableSquares(st, actor, withdraw ? actor.sb.speed * 2 : movementBudget(st, actor), true, withdraw);
+      }
+      if (hover && o.reach.has(key(hover)) && id !== 'step') o.path = pathTo(o.reach, hover) ?? undefined;
+    }
+    if (mode?.kind === 'target') o.targets = new Set((mode.entry.targets ?? []).filter((t) => t.ok).map((t) => t.targetId));
+    if (pending) { o.pending = pending.pos; o.path = pending.path; }
+    return o;
+  }, [st, mode, hover, pending, aimSquare, settings.showThreat]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onSquare = (p: Pos) => {
+    if (mode?.kind === 'square' && mode.entry.id.startsWith('cast:')) {
+      const [, spell, level] = mode.entry.id.split(':');
+      // Allies in the area: the first click aims, a second click on the same square casts.
+      const c = areaCatch(st, actor, spell, p);
+      if (c.harmful && c.allies.length && !(aimSquare && key(aimSquare) === key(p))) return setAimSquare(p);
+      return doAct({ type: 'cast', spell, level: +level, point: p });
+    }
+    if (mode?.kind === 'square' && mode.entry.id === 'mnv:reposition') {
+      // move the foe nearest to the chosen square
+      const me = st.combatants[st.turn.actorId];
+      const foe = enemiesOf(st, me).filter(isConscious).sort((a, b) => Math.hypot(a.pos.x - p.x, a.pos.y - p.y) - Math.hypot(b.pos.x - p.x, b.pos.y - p.y))[0];
+      if (!foe) return say('No foe to reposition.', true);
+      return doAct({ type: 'maneuver', maneuver: 'reposition', target: foe.id, to: p });
+    }
+    if (mode?.kind !== 'square' || !overlay.reach) return;
+    const r = overlay.reach.get(key(p));
+    if (!r) return;
+    const id = mode.entry.id;
+    if (id === 'step') return doAct({ type: 'step', to: p });
+    const path = pathTo(overlay.reach, p);
+    if (!path) return;
+    if (r.provokes > 0 && settings.confirmProvoke && !(pending && key(pending.pos) === key(p))) {
+      setPending({ pos: p, path, provokes: r.provokes });
+      return;
+    }
+    doAct(id === 'withdraw' ? { type: 'withdraw', path } : { type: 'move', path });
+  };
+
+  const onToken = (id: string) => {
+    // Aiming at a square (area spells, reposition…): a click on a figure means its square (playtest 2026-11-30).
+    if (mode?.kind === 'square' && (mode.entry.id.startsWith('cast:') || mode.entry.id === 'mnv:reposition')) {
+      const who = st.combatants[id];
+      if (who) return onSquare(who.pos);
+    }
+    if (mode?.kind === 'target') {
+      const t = mode.entry.targets?.find((x) => x.targetId === id);
+      if (t?.ok) { if (aim === id) return runTargeted(mode.entry, t); return setAim(id); }
+      if (t) return say(t.reason ?? 'Not a valid target.', true);
+    }
+    openSheet(id);
+  };
+
+  const runTargeted = (entry: MenuEntry, t: TargetPreview) => {
+    const [kind, weapon, lvl] = entry.id.split(':');
+    const target = t.targetId;
+    const a: Action =
+      kind === 'cast' ? { type: 'cast', spell: weapon, level: +lvl, target } :
+      kind === 'attack' ? { type: 'attack', target, weapon } :
+      kind === 'full' ? { type: 'fullAttack', target, weapon } :
+      kind === 'charge' ? { type: 'charge', target, weapon } :
+      kind === 'cdg' ? { type: 'coupDeGrace', target, weapon } :
+      kind === 'grapple' ? { type: 'grapple', target } :
+      kind === 'power' ? { type: 'domainPower', power: weapon, target } :
+      kind === 'moon' ? { type: 'moonbeam', target } :
+      kind === 'hex' ? { type: 'hex', hex: weapon, target, option: (lvl || undefined) as 'ac' | 'attack' | 'saves' | undefined } :
+      kind === 'wake' ? { type: 'wake', target } :
+      kind === 'feint' ? { type: 'feint', target } :
+      kind === 'twf' ? { type: 'fullAttack', target, weapon, twf: true } :
+      kind === 'mnv' ? { type: 'maneuver', maneuver: weapon as ManeuverId, target } :
+      kind === 'item' ? { type: 'useItem', item: weapon, target } :
+      kind === 'bomb' ? { type: 'bomb', target, variant: weapon as BombVariant } :
+      kind === 'bond' ? { type: 'huntersBond', target } :
+      kind === 'flurry' ? { type: 'flurry', target, ki: weapon === 'ki', weapon: (actor.sb.weapons.find((w) => w.key === actor.wielded && w.kind === 'melee') ?? actor.sb.weapons.find((w) => w.weaponId === 'unarmed'))?.key ?? actor.wielded } :
+      kind === 'sc' ?{ type: 'spellCombat', target, spell: weapon, level: +lvl, weapon: (actor.sb.weapons.find((w) => w.key === actor.wielded && w.kind === 'melee' && w.weaponId !== 'unarmed') ?? actor.sb.weapons.find((w) => w.kind === 'melee' && w.weaponId !== 'unarmed'))?.key ?? actor.wielded } :
+      { type: 'trip', target };
+    doAct(a);
+  };
+
+  const onMenu = (e: MenuEntry) => {
+    setPending(null);
+    setAim(null);
+    if (!e.available) return say(e.reason ?? 'Not available now.', true);
+    if (e.needs === 'target') return setMode(mode?.kind === 'target' && mode.entry.id === e.id ? null : { kind: 'target', entry: e });
+    if (e.needs === 'square') return setMode(mode?.kind === 'square' && mode.entry.id === e.id ? null : { kind: 'square', entry: e });
+    if (e.id.startsWith('cast:')) { const [, spell, level] = e.id.split(':'); return doAct({ type: 'cast', spell, level: +level }); }
+    if (e.id === 'channel') return doAct({ type: 'channel' });
+    if (e.id.startsWith('shake:')) return doAct({ type: 'shakeOff', effect: e.id.slice(6) });
+    if (e.id.startsWith('pick:')) { const [, kind, idx] = e.id.split(':'); return doAct({ type: 'pickUp', kind: kind as 'weapon' | 'shield', index: +idx }); }
+    if (e.id === 'hide') return doAct({ type: 'hide' });
+    if (e.id === 'search') return doAct({ type: 'search' });
+    if (e.id.startsWith('item:')) return doAct({ type: 'useItem', item: e.id.slice(5) });
+    if (e.id === 'mutagen') return doAct({ type: 'mutagen' });
+    if (e.id === 'arcane:enhance') return doAct({ type: 'arcaneEnhance' });
+    if (e.id === 'stun:ready') return doAct({ type: 'stunningFist' });
+    if (e.id === 'smite:ready') return doAct({ type: 'channelSmite' });
+    if (e.id === 'ko:ready') return doAct({ type: 'knockout' });
+    if (e.id === 'swash:double') return doAct({ type: 'preciseDouble' });
+    if (e.id.startsWith('rev:')) return doAct({ type: 'revelation', id: e.id.slice(4) });
+    if (e.id.startsWith('flex:')) return doAct({ type: 'martialFlex', feat: e.id.slice(5) });
+    if (e.id === 'ki:dodge') return doAct({ type: 'kiDodge' });
+    if (e.id === 'flicker') return doAct({ type: 'flicker' });
+    if (e.id.startsWith('recall:')) { const [, spell, level] = e.id.split(':'); return doAct({ type: 'spellRecall', spell, level: +level }); }
+    if (e.id === 'rage:on' || e.id === 'rage:off') return doAct({ type: 'rage', on: e.id === 'rage:on' });
+    if (e.id.startsWith('sla:'))return doAct({ type: 'sla', spell: e.id.slice(4) });
+    if (e.id.startsWith('edge:')) {
+      if (!window.confirm('Cross the death-ward cage? Your magic is dispelled and you take 100 damage (and 100 more each round you stay). This will almost certainly kill your gladiator.')) return;
+      const [x, y] = e.id.slice(5).split(',').map(Number);
+      return doAct({ type: 'crossEdge', to: { x, y } });
+    }
+    if (e.id.startsWith('grapple:')) return doAct({ type: 'grappleAction', mode: e.id.slice(8) as 'damage' | 'pin' | 'release' });
+    if (e.id === 'escape') return doAct({ type: 'escape' });
+    if (e.id === 'totalDefense') return doAct({ type: 'totalDefense' });
+    if (e.id === 'standUp') return doAct({ type: 'standUp' });
+    if (e.id.startsWith('draw:')) return doAct({ type: 'draw', weapon: e.id.slice(5) });
+  };
+
+  const submit = () => {
+    const text = input.trim();
+    if (!text) return;
+    setInput('');
+    if (!humanTurn && !text.startsWith('/')) { say(`(You mutter: "${text}")`); return; }
+    if (!humanTurn) return say("It's not your turn.", true);
+    if (text.startsWith('/')) {
+      const r = parseCommand(st, text);
+      if (typeof r === 'string') return say(r, !r.startsWith('Commands'));
+      return doAct(r);
+    }
+    // Plain language: interpret, then ask before acting (speech goes straight to the log).
+    const it = interpret(st, text);
+    if (it.kind === 'speech') return doAct({ type: 'say', text: it.text });
+    if (it.kind === 'unclear') return say(it.reason, true);
+    setInterp({ action: it.action, summary: it.summary, text });
+  };
+
+  // Keep mode entry fresh after state changes
+  useEffect(() => {
+    if (!mode) return;
+    const e = menu.find((m) => m.id === mode.entry.id);
+    if (!e || !e.available) setMode(null);
+    else if (e !== mode.entry) setMode({ ...mode, entry: e } as Mode);
+  }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const viewed = st.combatants[selectedId ?? ''] ?? actor;
+  // Forecast strip: the aimed target, else the figure under the pointer.
+  const under = hover ? Object.values(st.combatants).filter((c) => inside({ pos: c.pos, size: c.sb.size }, hover)) : [];
+  const hoveredId = (under.find(isConscious) ?? under[0])?.id;
+  const fcEntry = mode?.kind === 'target' ? mode.entry : undefined;
+  // With no card chosen, the figure picked with Tab (or a click) shows in the right-hand panel when the pointer is elsewhere.
+  const pickedId = !mode && selectedId && st.combatants[selectedId] && steppable(st, st.combatants[selectedId]) ? selectedId : undefined;
+  const fcId = aim ?? hoveredId ?? pickedId;
+  const fcTp = fcEntry && fcId ? fcEntry.targets?.find((x) => x.targetId === fcId) : undefined;
+  // Area spell aimed at a square: who it would catch (T-S4). The aimed square sticks; otherwise the square under the pointer.
+  const areaAt = mode?.kind === 'square' && mode.entry.id.startsWith('cast:') ? aimSquare ?? hover : null;
+  const areaAim = areaAt && mode?.kind === 'square' ? (() => {
+    const spell = mode.entry.id.split(':')[1];
+    const c = areaCatch(st, actor, spell, areaAt);
+    return { spell: SPELLS[spell]?.name ?? spell, at: squareLabel(arena, areaAt), foes: catchNames(c.foes, actor), allies: c.harmful ? catchNames(c.allies, actor) : '', aimed: !!aimSquare, reason: c.reason };
+  })() : undefined;
+  const fcOther = fcId && fcId !== actor.id ? st.combatants[fcId] : undefined;
+  const coachId = advice ? entryForAction(menu, advice.action) : undefined;
+  const deck = deckView(menu, tab, showAll);
+  const top = commandTop(menu, coachId);
+  const actTabs = deck.tabs.filter((tb) => tb.total > 0 && (cmd === 'move' ? tb.id === 'move' : tb.id !== 'move'));
+
+  // Keyboard: 1–9 pick a card in the open tab, Enter confirms (first target) or ends the turn, Esc cancels.
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const el = ev.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.key === 'Escape') {
+        if (ruleCard) setRuleCard(null);
+        else if (aim) setAim(null);
+        else if (aimSquare) setAimSquare(null);
+        else if (mode || pending) { setMode(null); setPending(null); }
+        else if (cmd !== 'top') setCmd('top');
+        return;
+      }
+      // T-S3: F = sides, Tab = next unit, Space = back to you (also on the other side's turn).
+      if (!st.over && !curtain && !ruleCard && !interp && !settings.battleTour) {
+        if (ev.key === 'f' || ev.key === 'F') { ev.preventDefault(); setShowSides((v) => !v); return; }
+        if (ev.key === 'Tab' && !ev.shiftKey) { ev.preventDefault(); const id = nextUnit(st, selectedId); setSelectedId(id === actor.id ? undefined : id); return; }
+        if (ev.key === ' ' && !(el && el.tagName === 'BUTTON')) { ev.preventDefault(); setSelectedId(undefined); return; }
+      }
+      if (!humanTurn || curtain || ruleCard || interp || settings.battleTour) return;
+      if (ev.key === 'Backspace' && cmd !== 'top' && !mode && !pending) { ev.preventDefault(); setCmd('top'); return; }
+      if ((ev.key === 'u' || ev.key === 'U') && undo && cmd === 'top') { ev.preventDefault(); undoMove(); return; }
+      if (cmd === 'top' && /^[1-4]$/.test(ev.key)) {
+        ev.preventDefault();
+        if (ev.key === '1' && top.move.lit) openCmd('move');
+        else if (ev.key === '2' && top.act.lit) openCmd('act');
+        else if (ev.key === '3') doAct({ type: 'endTurn' });
+        else if (ev.key === '4') openSheet(actor.id);
+        return;
+      }
+      if (cmd !== 'top' && /^[1-9]$/.test(ev.key)) {
+        const e = deck.shown[+ev.key - 1];
+        if (e) { ev.preventDefault(); onMenu(e); }
+        return;
+      }
+      // A focused button keeps its own Enter, except the action cards (focus stays on the card you just picked).
+      if (ev.key === 'Enter' && !(el && el.tagName === 'BUTTON' && !el.classList.contains('action-card'))) {
+        if (mode?.kind === 'target') {
+          const first = (mode.entry.targets ?? []).find((x) => x.ok && (!aim || x.targetId === aim));
+          if (first) { ev.preventDefault(); runTargeted(mode.entry, first); }
+        } else if (mode?.kind === 'square' && aimSquare && mode.entry.id.startsWith('cast:')) {
+          ev.preventDefault(); const [, spell, level] = mode.entry.id.split(':'); doAct({ type: 'cast', spell, level: +level, point: aimSquare });
+        } else if (!mode && !pending) { ev.preventDefault(); doAct({ type: 'endTurn' }); }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const undoMove = () => {
+    if (!undo?.ok) return say(undo?.reason ?? 'Nothing to undo.', true);
+    setSt(undo.snap); setUndo(null);
+    setUndoFrame({ key: `undo-${Date.now()}`, who: actor.sb.name, team: actor.team, what: `${actor.sb.name} takes back the move`, lines: [] }); setMode(null); setPending(null); setAim(null); setCmd('top');
+    say('Move undone.');
+  };
+  const openCmd = (to: 'move' | 'act') => {
+    setMode(null); setPending(null); setAim(null);
+    setTab(to === 'move' ? 'move' : actTab(menu, tab, coachId));
+    setShowAll(false);
+    setCmd(to);
+    // Move lights the blue squares at once (a normal move); the step / withdraw / stand-up cards stay one click away.
+    const mv = to === 'move' ? menu.find((e) => e.id === 'move' && e.available && e.needs === 'square') : undefined;
+    if (mv) setMode({ kind: 'square', entry: mv });
+  };
+  const openSheet = (id: string) => { setSelectedId(id === actor.id ? undefined : id); setSheetOpen(true); };
+  const t = st.turn;
+  // Tile info box (T-S1): seen from the human player's side (the acting human in hot-seat).
+  const tileViewer = humanTurn ? actor : Object.values(st.combatants).find((c) => c.controller === 'human') ?? actor;
+  const tile = hover ? tileInfo(st, hover, tileViewer) : null;
+  const hoverLabel = hover ? squareLabel(arena, hover) : '';
+  const hoverReach = hover && overlay.reach?.get(key(hover));
+
+  // Interleave local feedback (errors, /help) at the point in the log where it happened.
+  const entries: ({ type: 'log'; e: LogEntry } | { type: 'local'; m: LocalMsg })[] = [];
+  let li = 0;
+  st.log.forEach((e, i) => {
+    while (li < local.length && local[li].at <= i) entries.push({ type: 'local', m: local[li++] });
+    entries.push({ type: 'log', e });
+  });
+  while (li < local.length) entries.push({ type: 'local', m: local[li++] });
+
+  return (
+    <main className="battle">
+      <aside className="initiative panel" aria-label="Initiative order">
+        <span className="round-badge">Round {st.round}</span>
+        <ol>
+          {st.order.map((id) => {
+            const c = st.combatants[id];
+            const dormant = c.dormantUntilRound && st.round < c.dormantUntilRound;
+            return (
+              <li key={id} className={`${id === actor.id && !st.over ? 'now' : ''} team-${c.team} ${!isConscious(c) ? 'out' : ''} ${sheetOpen && viewed.id === id ? 'viewing' : ''}`}
+                onClick={() => openSheet(id)} title={`${c.sb.name}: initiative ${c.initiative}. Click for the sheet.`}>
+                <span className={`tn ${c.team === actor.team ? 'ally' : 'foe'}`}>{nums[c.id] ?? '–'}</span>
+                <Portrait hue={c.sb.portrait.hue} glyph={c.sb.portrait.glyph} who={c.sheet} size={28} down={!isConscious(c)} />
+                <span className="ini-text"><span className="ini-name">{c.sb.name}</span><span className="small muted">{dormant ? '(caged)' : hpForViewer(st, c)}</span></span>
+                <span className="init">{c.initiative}</span>
+              </li>
+            );
+          })}
+        </ol>
+        {!st.over && endingSoon(st).map((l) => <div key={l.id} className="ends small">{l.text}</div>)}
+        <span className="spacer" />
+        <span className="small muted arena-note">Arena {arena.number}: {arena.name}</span>
+        <label className="check small" title="Shade the squares foes threaten (moving out of them provokes)"><input type="checkbox" checked={settings.showThreat} onChange={(e) => onSettings({ ...settings, showThreat: e.target.checked })} /> Threat</label>
+        <label className="check small" title="Show the dice behind every roll in the log"><input type="checkbox" checked={settings.showDice} onChange={(e) => onSettings({ ...settings, showDice: e.target.checked })} /> Dice</label>
+        <button className="ghost small" onClick={() => (sheetOpen ? setSheetOpen(false) : openSheet(actor.id))}>📜 Sheet</button>
+        {humanTurn && <button className="ghost small" onClick={() => doAct({ type: 'concede' })}>Concede</button>}
+        {onRestart && st.round === 1 && !st.over && <button className="ghost small restart-btn" onClick={() => { if (window.confirm('Start this bout again from the beginning?')) onRestart(); }}>↺ Restart bout</button>}
+        {onFinish ? (st.over && <button className="primary small" onClick={() => onFinish(st)}>Collect rewards</button>)
+          : <button className="ghost small" onClick={onExit}>Leave arena</button>}
+      </aside>
+
+      <section className="map-wrap panel">
+        <div className="map-stage">
+        <div className="map-status">
+          {st.over ? <b>{st.over.reason}</b> : humanTurn ? <span><b>{actor.sb.name}</b>, your turn.{mode ? ` ${mode.entry.label}: ${mode.kind === 'target' ? 'click a highlighted foe.' : 'click a square.'}` : ''}</span> : <span><b>{actor.sb.name}</b> is acting…</span>}
+          <span className="spacer" />
+          <button type="button" className={`ghost small sides-btn${showSides ? ' on' : ''}`} aria-pressed={showSides} onClick={() => setShowSides((v) => !v)} title="Show whose side each figure is on (F)">Sides</button>
+          <button type="button" className="ghost small sides-btn" onClick={() => { const id = nextUnit(st, selectedId); setSelectedId(id === actor.id ? undefined : id); }} title="Look at the next figure (Tab)">Next</button>
+          {hover && <span className="small muted">{hoverLabel}{hoverReach ? ` · ${hoverReach.cost} ft${hoverReach.provokes ? ` · ⚠ provokes` : ''}` : ''}</span>}
+          {!bannerOpen && st.round === 1 && !st.over && <span className="small muted win-goal-line">{winGoal(st)}</span>}
+        </div>
+        {bannerOpen && st.round === 1 && !st.over && (
+          <div className="win-banner" role="button" title="Close" onClick={() => setBannerOpen(false)}>
+            <b>{arena.name}</b>
+            <span>{winGoal(st)}</span>
+          </div>
+        )}
+        {!humanTurn && !st.over && (
+          <button type="button" className={`fast-btn${fast ? ' on' : ''}`} aria-pressed={fast} title="Hold to speed up (or hold Shift)"
+            onPointerDown={() => setFast(true)} onPointerUp={() => setFast(false)} onPointerLeave={() => setFast(false)} onPointerCancel={() => setFast(false)}
+            onContextMenu={(e) => e.preventDefault()}>⏩ Hold to speed up</button>
+        )}
+        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={setHover} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} />
+        <div className="map-under">
+          {hints.length > 0 && <div className="key-hints">{hints.map((h) => <span key={h}>{h}</span>)}</div>}
+          {tile && (
+            <div className="tile-info" aria-live="polite">
+              <b>{tile.name}</b>
+              {tile.lines.map((l) => <span key={l}>{l}</span>)}
+            </div>
+          )}
+        </div>
+        </div>
+        <div className="map-side">
+        {humanTurn && !curtain && (
+          <Forecast st={st} actor={actor} other={fcOther} entry={fcEntry ?? (mode?.kind === 'square' && mode.entry.id.startsWith('cast:') ? mode.entry : undefined)} tp={fcTp} aimed={!!aim && aim === fcId} area={areaAim}
+            onBack={() => (aim ? setAim(null) : aimSquare ? setAimSquare(null) : (setMode(null), setPending(null)))}
+            onConfirm={() => { if (areaAim && mode?.kind === 'square' && aimSquare) { const [, spell, level] = mode.entry.id.split(':'); return doAct({ type: 'cast', spell, level: +level, point: aimSquare }); } if (!fcEntry || !fcTp?.ok) return; if (aim === fcTp.targetId) runTargeted(fcEntry, fcTp); else setAim(fcTp.targetId); }} />
+        )}
+        {settings.messageWindows && <MessageBar st={st} frame={undoFrame ?? frame} />}
+        {pending && (
+          <div className="confirm-bar">
+            ⚠ Moving to {squareLabel(arena, pending.pos)} leaves a threatened square — you will provoke {pending.provokes > 1 ? 'attacks' : 'an attack'} of opportunity.
+            <button className="danger" onClick={() => doAct(mode?.entry.id === 'withdraw' ? { type: 'withdraw', path: pending.path } : { type: 'move', path: pending.path })}>Move anyway</button>
+            <button className="ghost" onClick={() => setPending(null)}>Cancel</button>
+          </div>
+        )}
+        </div>
+      </section>
+
+      {sheetOpen && (
+        <aside className="sheet panel drawer" aria-label={`${viewed.sb.name}'s sheet`}>
+          <div className="drawer-head">
+            {viewed.id !== actor.id && <button className="ghost small" onClick={() => setSelectedId(undefined)}>Back to {actor.sb.name}</button>}
+            <span className="spacer" />
+            {viewed.sheet && viewed.controller === 'human' && <button className={`ghost small ${deckOpen ? 'on' : ''}`} onClick={() => setDeckOpen(!deckOpen)}>{deckOpen ? 'Sheet' : '🂠 Deck'}</button>}
+            <button className="ghost small" onClick={() => setSheetOpen(false)} aria-label="Close the sheet">✕</button>
+          </div>
+          {deckOpen && viewed.sheet && viewed.controller === 'human' ? <DeckView sheet={viewed.sheet} /> : <CombatantPanel st={st} c={viewed} />}
+        </aside>
+      )}
+
+      {humanTurn && settings.battleTour && !curtain && <BattleTour onDone={() => onSettings({ ...settings, battleTour: false })} />}
+
+      {ruleCard && (
+        <div className="rule-card-pop" role="dialog" aria-label={ruleCard.title} onClick={() => setRuleCard(null)}>
+          <div onClick={(ev) => ev.stopPropagation()}>
+            <GameCard card={ruleCard} big />
+            <button className="small" onClick={() => setRuleCard(null)}>Close</button>
+          </div>
+        </div>
+      )}
+
+      <section className="actions deck panel" aria-label="Your actions">
+        {humanTurn ? (
+          <>
+            <div className="economy">
+              <Chip on={t.standard} label="Standard" />
+              <Chip on={t.move || (t.standard && !t.limited)} label="Move" />
+              <Chip on={!t.stepped && t.movedFt === 0} label="5-ft step" />
+              <Chip on={t.swift} label="Swift" />
+              {t.limited && <span className="warn small">Disabled: one action only</span>}
+              <span className="spacer" />
+              <Toggles st={st} onToggle={(k, v) => doAct({ type: 'toggle', key: k, value: v })} />
+              {(actor.heroPoints ?? 0) > 0 && (
+                <span className="hero-points" title="Hero points (Pathfinder Advanced Player's Guide optional rule): a beginner aid for this bout.">
+                  ⭐×{actor.heroPoints}
+                  <button className="small" disabled={actor.effects.some((e) => e.id === 'hero_bonus')} onClick={() => doAct({ type: 'heroPoint', use: 'bonus' })}>+8 next roll</button>
+                  <button className="small" disabled={t.standard} onClick={() => doAct({ type: 'heroPoint', use: 'action' })}>Extra action</button>
+                </span>
+              )}
+            </div>
+            {advice && (
+              <div className="coach">
+                <span className="coach-badge" aria-hidden>🧭</span>
+                <div className="grow">
+                  <div><b>Coach:</b> {advice.say}</div>
+                  <div className="small muted">💡 {advice.tip}</div>
+                </div>
+                <button className="primary small" onClick={() => doAct(advice.action)}>Do it</button>
+              </div>
+            )}
+            {cmd === 'top' ? (
+              <nav className="cmd-menu" aria-label={`${actor.sb.name}'s turn`}>
+                <div className="cmd-title">{actor.sb.name}'s turn</div>
+                <button className={`cmd ${top.move.suggested ? 'suggested' : ''}`} disabled={!top.move.lit} title={top.move.reason ?? 'Move, 5-foot step, withdraw, stand up'} onClick={() => openCmd('move')}>
+                  <span aria-hidden>👣</span> Move <kbd aria-hidden>1</kbd>{!top.move.lit && <span className="cmd-why">{top.move.reason}</span>}
+                </button>
+                <button className={`cmd ${top.act.suggested ? 'suggested' : ''}`} disabled={!top.act.lit} title={top.act.reason ?? 'Attack, maneuvers, magic, items and more'} onClick={() => openCmd('act')}>
+                  <span aria-hidden>⚔️</span> Act ▸ <kbd aria-hidden>2</kbd>{!top.act.lit && <span className="cmd-why">{top.act.reason}</span>}
+                </button>
+                <button className="cmd primary" onClick={() => doAct({ type: 'endTurn' })}><span aria-hidden>⏹</span> End turn <kbd aria-hidden>3</kbd></button>
+                <button className="cmd" onClick={() => openSheet(actor.id)}><span aria-hidden>📜</span> Status <kbd aria-hidden>4</kbd></button>
+                {undo && (
+                  <button className="cmd undo ghost" disabled={!undo.ok} title={undo.ok ? 'Take back your last move (nothing was rolled or revealed)' : undo.reason} onClick={undoMove}>
+                    ↶ Undo move <kbd aria-hidden>U</kbd>{!undo.ok && <span className="cmd-why">{undo.reason}</span>}
+                  </button>
+                )}
+              </nav>
+            ) : (
+            <>
+            <div className="cmd-back">
+              <button className="ghost small" onClick={() => { setMode(null); setPending(null); setAim(null); setCmd('top'); }}>◂ Back</button>
+              <b className="small">{cmd === 'move' ? 'Move' : 'Act'}</b>
+              <span className="spacer" />
+              <button className="primary small" onClick={() => doAct({ type: 'endTurn' })}>End turn ⏎</button>
+            </div>
+            <nav className="deck-tabs" role="tablist" aria-label="Action types">
+              {actTabs.length > 1 && actTabs.map((tb) => (
+                <button key={tb.id} role="tab" aria-selected={tab === tb.id} className={`${tab === tb.id ? 'on' : ''} ${tb.lit ? '' : 'dim'}`} onClick={() => setTab(tb.id)}
+                  title={`${tb.label}: ${tb.lit} possible now${tb.total > tb.lit ? `, ${tb.total - tb.lit} not` : ''}`}>
+                  <span aria-hidden>{tb.icon}</span> {tb.label} <span className="tab-count">{tb.lit}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="deck-body">
+              <div className="deck-cards">
+                {deck.shown.length === 0 && <p className="small muted">Nothing of this kind is possible right now{deck.hidden ? '' : ''}. Try another tab, or End turn.</p>}
+                {deck.shown.map((e, i) => (
+                  <button key={e.id}
+                    className={`action-card ${e.available ? '' : 'disabled'} ${mode?.entry.id === e.id ? 'active' : ''} ${e.group === 'spell' ? 'spell' : ''} ${coachId === e.id ? 'suggested' : ''}`}
+                    onClick={() => onMenu(e)} onContextMenu={(ev) => { ev.preventDefault(); setRuleCard(cardForMenu(e.id)); }} onMouseEnter={() => setHoverEntry(e)} onMouseLeave={() => setHoverEntry(null)}
+                    title={`${e.available ? e.hint : `Not now: ${e.reason ?? ''}`}\nRight-click: the full rule card`}>
+                    {itemArtForMenu(e.id) ? <img className="ac-art item-icon" src={itemArtForMenu(e.id)} alt="" style={{ imageRendering: 'pixelated' }} /> : actionArt(e.id) ? <img className="ac-art" src={actionArt(e.id)} alt="" /> : <PixelIcon tile={menuIcon(e.id, e.group)} size={28} />}
+                    <span className="ac-text">
+                      <span className="ac-label">{e.label}</span>
+                      <span className="ac-hint">{e.available ? e.hint : `Not now: ${e.reason ?? ''}`}</span>
+                    </span>
+                    <span className={`cost cost-${e.cost}`}>{e.cost}</span>
+                    {i < 9 && <kbd className="ac-key" aria-hidden>{i + 1}</kbd>}
+                  </button>
+                ))}
+                {(deck.hidden > 0 || showAll) && (
+                  <button className="ghost small show-all" onClick={() => setShowAll(!showAll)}>
+                    {showAll ? 'Hide what isn’t possible' : `Show ${deck.hidden} not possible now`}
+                  </button>
+                )}
+              </div>
+              <div className="preview">
+                {mode?.kind === 'target' && <TargetList entry={mode.entry} onGo={(tp) => runTargeted(mode.entry, tp)} />}
+                {mode?.kind === 'square' && <p className="small">{mode.entry.hint}{mode.entry.id.startsWith('cast:') ? ' — click a square to aim; the orange area shows who is caught (allies too!).' : ' — click a lit square on the map.'}</p>}
+                {!mode && hoverEntry && <p className="small">{hoverEntry.hint}</p>}
+                {!mode && !hoverEntry && <p className="small muted">Pick a card to see your odds; the map lights who or where you can target. Click a portrait or token for its sheet. Type <code>/help</code> for commands.</p>}
+              </div>
+            </div>
+            </>
+            )}
+          </>
+        ) : (
+          <div className="waiting">{st.over ? 'The bout is over.' : `${actor.sb.name} (${actor.controller === 'ai' ? `AI · ${actor.ai}` : 'player'}) is taking their turn…`}</div>
+        )}
+      </section>
+
+      <section className={`log panel ${settings.showLog ? '' : 'log-collapsed'} ${logOpen ? 'log-open' : ''}`}>
+        <button className="ghost small log-toggle" onClick={() => setLogOpen(!logOpen)} aria-expanded={logOpen}>{logOpen ? '▾ Shrink log' : '▴ Full log'}</button>
+        {settings.showLog ? (
+          <div className="log-scroll" ref={logRef} aria-live="polite">
+            {entries.map((x) => x.type === 'log' ? <LogLine key={`l${x.e.id}`} e={x.e} st={st} showDice={settings.showDice} /> : (
+              <div key={x.m.id} className={`log-local ${x.m.error ? 'error' : ''}`}>{x.m.text}</div>
+            ))}
+            {st.over && <div className="log-summary">{boutSummary(st).map((l, i) => <div key={i}>{l}</div>)}</div>}
+          </div>
+        ) : (
+          <div className="log-scroll log-mini">
+            {local.slice(-3).map((m) => <div key={m.id} className={`log-local ${m.error ? 'error' : ''}`}>{m.text}</div>)}
+            {st.over && <div className="log-summary">{boutSummary(st).map((l, i) => <div key={i}>{l}</div>)}</div>}
+            <div className="small muted">The full battle log is off (Settings → Full battle log).</div>
+          </div>
+        )}
+        {interp && (
+          <div className="confirm-bar">
+            Did you mean: <b>{interp.summary}</b>?
+            <button className="primary small" onClick={() => { const a = interp.action; setInterp(null); doAct(a); }}>Do it</button>
+            <button className="ghost small" onClick={() => { const text = interp.text; setInterp(null); doAct({ type: 'say', text }); }}>No — just say it</button>
+            <button className="ghost small" onClick={() => setInterp(null)}>Cancel</button>
+          </div>
+        )}
+        <form className="command" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={humanTurn ? 'Describe your action ("I charge Brakka with my axe"), speak in "quotes", or /help…' : 'Say something…'} aria-label="Command or dialogue" />
+          <button type="submit">Send</button>
+        </form>
+      </section>
+
+      {curtain && humanTurn && (
+        <div className="curtain" role="dialog" aria-label="Pass the device">
+          <div className="curtain-card panel">
+            <Portrait hue={actor.sb.portrait.hue} glyph={actor.sb.portrait.glyph} who={actor.sheet} size={96} />
+            <h2>{teamNames?.[actor.team] ? `Pass to ${teamNames[actor.team]}` : 'Next player'}</h2>
+            <p>It's <b>{actor.sb.name}</b>'s turn (round {st.round}). No peeking at each other's plans!</p>
+            <button className="primary" autoFocus onClick={() => setCurtain(false)}>I'm ready ⚔</button>
+          </div>
+        </div>
+      )}
+      {st.over && showResult && <Result st={st} scene={settings.victoryScene} onRematch={onRematch} onExit={onExit} onClose={() => setShowResult(false)} onFinish={onFinish ? () => onFinish(st) : undefined} />}
+    </main>
+  );
+}
+
+function Chip({ on, label }: { on: boolean; label: string }) {
+  return <span className={`chip ${on ? 'on' : 'off'}`}>{label}</span>;
+}
+
+function Toggles({ st, onToggle }: { st: BattleState; onToggle: (k: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir', v: boolean) => void }) {
+  const c = current(st);
+  const steps = 1 + Math.floor(c.sb.bab / 4);
+  return (
+    <span className="toggles">
+      {c.slots.length > 0 && <label className="check small" title={`When threatened, cast with a concentration check (d20 + ${concentrationBonus(c)} vs 15 + 2 × spell level) instead of provoking. Failure loses the spell.`}><input type="checkbox" checked={c.toggles.castDefensively} onChange={(e) => onToggle('castDefensively', e.target.checked)} /> Cast defensively</label>}
+      {c.sb.feats.includes('power_attack') && <label className="check small" title={`−${steps} melee attack, +${steps * 2} damage (+${steps * 3} two-handed)`}><input type="checkbox" checked={c.toggles.powerAttack} onChange={(e) => onToggle('powerAttack', e.target.checked)} /> Power Attack</label>}
+      {c.sb.feats.includes('combat_expertise') && <label className="check small" title={`−${steps} attack, +${steps} dodge AC`}><input type="checkbox" checked={c.toggles.combatExpertise} onChange={(e) => onToggle('combatExpertise', e.target.checked)} /> Combat Expertise</label>}
+      {c.sheet?.classId === 'swashbuckler' && <label className="check small" title="Opportune parry: when a foe swings at you in melee, spend 1 panache and an attack of opportunity to parry (decided before their roll). Keeps your last panache point for precise strike unless the blow looks dangerous."><input type="checkbox" checked={c.toggles.parry !== false} onChange={(e) => onToggle('parry', e.target.checked)} /> Auto-parry ({c.panache ?? 0} panache)</label>}
+      {c.reservoir !== undefined && <label className="check small" title="Exploiter wizard: when you cast a spell at a foe, spend 1 reservoir point for +1 save DC (or +1 caster level on a damage spell whose dice still grow). +2 with Potent Magic. Off saves the points."><input type="checkbox" checked={c.toggles.reservoir !== false} onChange={(e) => onToggle('reservoir', e.target.checked)} /> Arcane reservoir ({c.reservoir} left)</label>}
+      <label className="check small" title="−4 attack, +2 dodge AC until your next turn"><input type="checkbox" checked={c.toggles.fightingDefensively} onChange={(e) => onToggle('fightingDefensively', e.target.checked)} /> Fight defensively</label>
+    </span>
+  );
+}
+
+function TargetList({ entry, onGo }: { entry: MenuEntry; onGo: (t: TargetPreview) => void }) {
+  const ts = entry.targets ?? [];
+  if (!ts.length) return <p className="small muted">No valid targets.</p>;
+  return (
+    <div className="targets">
+      <p className="small muted">{entry.hint}</p>
+      {ts.map((t) => (
+        <div key={t.targetId} className={`target-card ${t.ok ? '' : 'disabled'}`}>
+          <div className="tc-head">
+            <b>{t.targetName}</b>
+            {t.ok ? <span className="odds">{entry.group === 'spell' && !t.ac ? (t.hit < 1 ? `${pct(t.hit)} fails save` : 'auto') : `${pct(t.hit)} ${entry.id === 'trip' || entry.group === 'maneuver' || entry.id === 'feint' ? 'success' : 'to hit'}`}</span> : <span className="warn small">{t.reason}</span>}
+          </div>
+          {t.ok && (
+            <>
+              <div className="small">
+                {entry.id === 'trip' || entry.group === 'maneuver' || entry.id === 'feint' ? <>Need {t.needed}+ on d20 (CMB/Bluff {sgn(t.bonus)} vs {t.ac}) · {t.dmg}</>
+                  : entry.group === 'spell' ? <>{t.ac ? `Need ${t.needed}+ (d20${sgn(t.bonus)} vs touch AC ${t.ac}) · ` : ''}{t.dmg}{t.expected > 0 ? <> · <b>expected {t.expected.toFixed(1)}</b></> : null}</>
+                  : <>Need {t.needed}+ (d20{sgn(t.bonus)} vs AC {t.ac}) · {t.dmg}{t.crit > 0 ? ` · crit ${pct(t.crit)}` : ''} · <b>expected {t.expected.toFixed(1)}</b></>}
+              </div>
+              {t.notes.length > 0 && <div className="small muted">{t.notes.join(' · ')}</div>}
+              {t.parts.length > 0 && <details className="small"><summary>Breakdown</summary>
+                <div>Attack: {t.parts.map((p) => `${p.label} ${sgn(p.value)}`).join(', ')}</div>
+                {t.acParts.length > 0 && <div>AC: {t.acParts.map((p) => `${p.label} ${sgn(p.value)}`).join(', ')}</div>}
+              </details>}
+              {t.aooRisk.length > 0 && <div className="small warn">⚠ AoO risk: {t.aooRisk.join('; ')}</div>}
+              <button className="primary small" onClick={() => onGo(t)}>{entry.group === 'spell' ? `Cast on ${t.targetName}` : `${entry.label.split(' — ')[0]} ${t.targetName}`}</button>
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LogLine({ e, st, showDice }: { e: LogEntry; st: BattleState; showDice: boolean }) {
+  const c = e.actor ? st.combatants[e.actor] : undefined;
+  const color = c ? (c.team === 'A' ? 'var(--blue)' : c.team === 'B' ? 'var(--red)' : 'var(--gold)') : undefined;
+  if (e.kind === 'round') return <div className="log-round">— {e.text} —</div>;
+  if (e.kind === 'say') return <div className="log-say"><b style={{ color }}>{c?.sb.name ?? '—'}:</b> “{e.text}”</div>;
+  return (
+    <div className={`log-entry ${e.kind}`}>
+      <div className="log-text">{c && e.text.startsWith(c.sb.name) ? <><b style={{ color }}>{c.sb.name}</b><span>{e.text.slice(c.sb.name.length)}</span></> : <span style={c ? { borderLeft: `3px solid ${color}`, paddingLeft: 6 } : undefined}>{e.text}</span>}</div>
+      {showDice && e.mech && <pre className="mech">{e.mech.join('\n')}</pre>}
+    </div>
+  );
+}
+
+function Result({ st, scene, onRematch, onExit, onClose, onFinish }: { st: BattleState; scene: boolean; onRematch: () => void; onExit: () => void; onClose: () => void; onFinish?: () => void }) {
+  const gladiators = Object.values(st.combatants).filter((c) => c.team !== 'beast' && c.sheet);
+  const humans = Object.values(st.combatants).filter((c) => c.controller === 'human' && !c.companionOf);
+  const outcome: 'victory' | 'defeat' | 'draw' = !st.over?.winner ? 'draw' : humans.length && !humans.some((c) => c.team === st.over?.winner) ? 'defeat' : 'victory';
+  const hero = humans.find((c) => c.team === st.over?.winner) ?? humans[0] ?? Object.values(st.combatants).find((c) => c.team === st.over?.winner);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal result" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Bout result">
+        {scene && <VictoryScene outcome={outcome} hue={hero?.sb.portrait.hue ?? 210} kind={spriteFor(hero?.sheet?.classId, hero?.monster?.id)} team={hero?.team ?? 'A'} />}
+        <h2>{outcome === 'draw' ? 'A draw' : outcome === 'defeat' ? 'Defeat' : 'Victory!'}</h2>
+        <p>{st.over?.reason} ({st.round} round{st.round === 1 ? '' : 's'})</p>
+        <table className="rewards">
+          <thead><tr><th>Gladiator</th><th>Result</th><th>XP</th><th>Gold</th></tr></thead>
+          <tbody>
+            {gladiators.map((c) => {
+              const won = st.over?.winner === c.team;
+              const lvl = c.sheet!.level;
+              const gold = lvl >= 6 ? (won ? 3000 : 1200) : (won ? 500 : 200) * lvl;
+              return <tr key={c.id}><td>{c.sb.name}</td><td>{won ? 'Win' : st.over?.winner ? 'Loss' : 'Tie'}</td><td>+{won ? 1000 : 500}</td><td>+{gold.toLocaleString()} gp</td></tr>;
+            })}
+          </tbody>
+        </table>
+        <p className="small muted">Arena rewards per the forum rules. In the campaign these are banked to your gladiator; in Sandbox they're just for show.</p>
+        <div className="modal-actions">
+          <button className="ghost" onClick={onClose}>Read the log</button>
+          {onFinish ? <button className="primary" onClick={onFinish}>Collect rewards</button> : <>
+            <button onClick={onExit}>New setup</button>
+            <button className="primary" onClick={onRematch}>Rematch ⚔</button>
+          </>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export { HELP, has };

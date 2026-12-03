@@ -1,0 +1,44 @@
+export interface Settings {
+  sfx: number; // 0..1
+  music: number; // 0..1
+  showDice: boolean; // mechanics lines in the log (forum-style dice)
+  aiSpeed: 'slow' | 'normal' | 'fast' | 'instant';
+  showThreat: boolean;
+  autoAoO: boolean;
+  confirmProvoke: boolean;
+  musicTrack: string; // 'auto' = by screen/arena, or a track name from "RPG music"
+  cdgMaxDamage: boolean; // house rule: coup de grace crits at full damage
+  humanRoundCap: number; // draw after N rounds when a human plays (0 = no limit)
+  coach: boolean; // suggested move + plain-words lesson on your turn
+  heroPointsSandbox: boolean; // hero points for human gladiators in Sandbox (PF1 APG optional rule)
+  showLog: boolean; // the continuous battle log (the message windows always show the latest action)
+  messageWindows: boolean; // retro message windows under the map: foes, the action in sequence, your party
+  mapLabels: boolean; // name tags, status icons and floating results on the map
+  victoryScene: boolean; // pixel-art victory / defeat scene at the end of a bout
+  battleTour: boolean; // show the short tour of the battle screen on the next bout (turned off once seen)
+  figures: 'lpc' | 'kenney'; // map figures with the arena tileset: LPC trial figures (Fighter, Wizard, Cleric, Rogue) or the Kenney tokens
+  artStyle: 'arena' | 'tiles' | 'drawn'; // 'arena' = new AI-made arena tileset (characters still Kenney for now); 'tiles' = Kenney Tiny Dungeon (CC0) map tiles and characters; 'drawn' = the code-drawn look
+}
+
+export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, showLog: true, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc' };
+
+const KEY = 'pfarena.settings.v1';
+const ART_MIGRATED = 'pfarena.artStyle.arenaDefault';
+
+export function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(KEY);
+    const s: Settings = raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : DEFAULT_SETTINGS;
+    // one-time: a saved 'tiles' was only ever the old default, so move it to the new arena tileset (still selectable afterwards)
+    if (raw && s.artStyle === 'tiles' && !localStorage.getItem(ART_MIGRATED)) { localStorage.setItem(ART_MIGRATED, '1'); s.artStyle = 'arena'; saveSettings(s); }
+    return s;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(s: Settings) {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
+}
+
+export const AI_DELAY: Record<Settings['aiSpeed'], number> = { slow: 1400, normal: 750, fast: 300, instant: 0 };

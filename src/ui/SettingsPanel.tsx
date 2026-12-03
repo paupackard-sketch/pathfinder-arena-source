@@ -1,0 +1,93 @@
+import { useEffect } from 'react';
+import type { Settings } from './settings';
+import { playSfx } from './audio';
+import { TRACKS, trackLabel } from './music';
+
+export function SettingsPanel({ settings, onChange, onClose }: { settings: Settings; onChange: (s: Settings) => void; onClose: () => void }) {
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal settings-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Settings">
+        <h2>Settings</h2>
+        <div className="settings-body">
+        <label className="row">Sound effects
+          <input type="range" min={0} max={1} step={0.05} value={settings.sfx} onChange={(e) => set('sfx', +e.target.value)} onMouseUp={() => playSfx('hit')} />
+        </label>
+        <label className="row">Arena music
+          <input type="range" min={0} max={1} step={0.05} value={settings.music} onChange={(e) => set('music', +e.target.value)} />
+        </label>
+        <label className="row">Battle track
+          <select value={settings.musicTrack} onChange={(e) => set('musicTrack', e.target.value)}>
+            <option value="auto">Auto (matches the arena)</option>
+            {Object.keys(TRACKS).sort().map((t) => <option key={t} value={t}>{trackLabel(t)}</option>)}
+          </select>
+        </label>
+        <label className="row">AI speed
+          <select value={settings.aiSpeed} onChange={(e) => set('aiSpeed', e.target.value as Settings['aiSpeed'])}>
+            <option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option><option value="instant">Instant</option>
+          </select>
+        </label>
+        <label className="row"><span>Message windows (foes · what just happened · your party)</span>
+          <input type="checkbox" checked={settings.messageWindows} onChange={(e) => set('messageWindows', e.target.checked)} />
+        </label>
+        <label className="row"><span>Full battle log (scrolling)</span>
+          <input type="checkbox" checked={settings.showLog} onChange={(e) => set('showLog', e.target.checked)} />
+        </label>
+        <label className="row"><span>Map labels: names, status icons, damage pop-ups</span>
+          <input type="checkbox" checked={settings.mapLabels} onChange={(e) => set('mapLabels', e.target.checked)} />
+        </label>
+        <label className="row">Map art
+          <select value={settings.artStyle} onChange={(e) => set('artStyle', e.target.value as Settings['artStyle'])}>
+            <option value="arena">Arena tileset (new)</option>
+            <option value="tiles">Pixel tiles (Kenney Tiny Dungeon)</option>
+            <option value="drawn">Simple drawn map</option>
+          </select>
+        </label>
+        <label className="row"><span>Figures on the Arena tileset</span>
+          <select value={settings.figures} onChange={(e) => set('figures', e.target.value as Settings['figures'])}>
+            <option value="lpc">LPC figures (trial: Fighter, Wizard, Cleric, Rogue)</option>
+            <option value="kenney">Kenney tokens</option>
+          </select>
+        </label>
+        <label className="row"><span>Pixel victory scene at the end of a bout</span>
+          <input type="checkbox" checked={settings.victoryScene} onChange={(e) => set('victoryScene', e.target.checked)} />
+        </label>
+        <label className="row"><span>Show dice & mechanics in the log</span>
+          <input type="checkbox" checked={settings.showDice} onChange={(e) => set('showDice', e.target.checked)} />
+        </label>
+        <label className="row"><span>Show threatened squares</span>
+          <input type="checkbox" checked={settings.showThreat} onChange={(e) => set('showThreat', e.target.checked)} />
+        </label>
+        <label className="row"><span>Coach: suggest a move and explain the rules (great for new players)</span>
+          <input type="checkbox" checked={settings.coach} onChange={(e) => set('coach', e.target.checked)} />
+        </label>
+        <label className="row"><span>Show the battle-screen tour on the next bout</span>
+          <input type="checkbox" checked={settings.battleTour} onChange={(e) => set('battleTour', e.target.checked)} />
+        </label>
+        <label className="row"><span>Hero points in Sandbox bouts (Pathfinder optional rule; off = forum rules)</span>
+          <input type="checkbox" checked={settings.heroPointsSandbox} onChange={(e) => set('heroPointsSandbox', e.target.checked)} />
+        </label>
+        <label className="row"><span>Ask before an action that provokes</span>
+          <input type="checkbox" checked={settings.confirmProvoke} onChange={(e) => set('confirmProvoke', e.target.checked)} />
+        </label>
+        <label className="row">Round limit with a human player
+          <select value={settings.humanRoundCap} onChange={(e) => set('humanRoundCap', +e.target.value)}>
+            <option value={0}>None</option><option value={30}>30 rounds</option><option value={50}>50 rounds</option><option value={100}>100 rounds</option>
+          </select>
+        </label>
+        <label className="row"><span>House rule: coup de grace crits at full damage (next bout)</span>
+          <input type="checkbox" checked={settings.cdgMaxDamage} onChange={(e) => set('cdgMaxDamage', e.target.checked)} />
+        </label>
+        <p className="muted small">Art: “Tiny Dungeon” by Kenney (kenney.nl, CC0); map figures made with the Liberated Pixel Cup character generator (LPC artists, GPL 3.0 / CC-BY-SA 3.0, recoloured); other art AI-generated for this game. Music: “RPG music” MIDI files. Full credits and the game's source code (GPL 3.0): <a href="https://github.com/paupackard-sketch/pathfinder-arena-source" target="_blank" rel="noopener noreferrer">github.com/paupackard-sketch/pathfinder-arena-source</a>.</p>
+        <p className="muted small">Rules preset: <strong>Arena Classic</strong> (E6, 32-point buy, max HP, no surprise round, council rulings). More toggles arrive with the campaign.</p>
+        </div>
+        <div className="modal-actions"><button className="primary" onClick={onClose}>Done</button></div>
+      </div>
+    </div>
+  );
+}

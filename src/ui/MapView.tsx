@@ -1,0 +1,344 @@
+import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { arenaOf, describeHp, has, hpBarForViewer, hpForViewer, isConscious, isDead, type BattleState, type Pop } from '../engine/combat';
+import { PixelSprite, spriteFor } from './sprites';
+import { TERRAIN_TILE, Tile, charTile } from './tiles';
+import { ArenaTile, sandFloorFor } from './arenaTiles';
+import { cageSquares, colLabel, rowLabel } from '../engine/data/arenas';
+import { footprint, key } from '../engine/grid';
+import type { Pos } from '../engine/types';
+import { ZONE_STYLE } from '../engine/zones';
+import { hasFlag } from '../engine/effects';
+import { sideTag } from './nextUnit';
+import { LpcToken, lpcFigureFor } from './lpcFigures';
+
+export type MapArt = 'arena' | 'tiles' | 'drawn';
+const CELL = 40;
+const PAD = 22;
+
+export interface Overlay {
+  reach?: Map<string, { cost: number; provokes: number; prev?: string | null }>;
+  threat?: Set<string>;
+  targets?: Set<string>;
+  path?: Pos[];
+  pending?: Pos;
+  area?: Pos[];
+}
+
+function hash(x: number, y: number) {
+  let h = (x * 374761393 + y * 668265263) ^ 0x5bd1e995;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// Re-renders only when the arena changes (memo compares arenaId; st is read for the arena).
+const Terrain = memo(function Terrain({ st, art }: { arenaId: string; st: BattleState; art: MapArt }) {
+  const a = arenaOf(st);
+  const cage = cageSquares(a); // the death-ward cage (forum rule) glows faintly
+  const sand = a.style === 'sand';
+  const cells = [];
+  const tt = TERRAIN_TILE[sand ? 'sand' : 'stone'];
+  for (let y = 0; y < a.height; y++) {
+    for (let x = 0; x < a.width; x++) {
+      const t = a.cells[y][x];
+      const h = hash(x, y);
+      const px = PAD + x * CELL, py = PAD + y * CELL;
+      if (art === 'arena') {
+        // new arena tileset (32 px native tiles, AI-generated; see CREDITS.md)
+        const floor = sand ? sandFloorFor(h, hash((x >> 1) + 97, (y >> 1) + 31)) : 'stone_paving';
+        if (t === 'wall') {
+          const below = y + 1 < a.height ? a.cells[y + 1][x] : 'wall';
+          cells.push(<ArenaTile key={`${x},${y}`} name={below === 'wall' ? 'wall_top' : 'wall_front'} x={px} y={py} size={CELL} />);
+          if (cage.has(`${x},${y}`)) cells.push(<rect key={`${x},${y},c`} x={px + 1} y={py + 1} width={CELL - 2} height={CELL - 2} fill="#7a4fd6" opacity={0.18} />);
+          continue;
+        }
+        cells.push(<ArenaTile key={`${x},${y}`} name={floor} x={px} y={py} size={CELL} />);
+        if (t === 'pit') cells.push(<ArenaTile key={`${x},${y},p`} name="pit" x={px} y={py} size={CELL} />);
+        if (t === 'stairs') cells.push(<ArenaTile key={`${x},${y},s`} name="stairs" x={px} y={py} size={CELL} />);
+        if (t === 'difficult') cells.push(<ArenaTile key={`${x},${y},r`} name="rubble" x={px} y={py} size={CELL} />);
+        continue;
+      }
+      if (art === 'tiles') {
+        // Kenney Tiny Dungeon tiles (CC0)
+        if (t === 'pit') { cells.push(<rect key={`${x},${y}`} x={px} y={py} width={CELL} height={CELL} fill="#050403" />); continue; }
+        if (t === 'wall') {
+          cells.push(<Tile key={`${x},${y}`} index={tt.wall} x={px} y={py} size={CELL} />);
+          if (cage.has(`${x},${y}`)) cells.push(<rect key={`${x},${y},c`} x={px + 1} y={py + 1} width={CELL - 2} height={CELL - 2} fill="#7a4fd6" opacity={0.18} />);
+          else cells.push(<rect key={`${x},${y},d`} x={px} y={py} width={CELL} height={CELL} fill="#000" opacity={0.25} />);
+          continue;
+        }
+        cells.push(<Tile key={`${x},${y}`} index={tt.floor[Math.floor(h * tt.floor.length)]} x={px} y={py} size={CELL} />);
+        if (t === 'stairs') cells.push(<Tile key={`${x},${y},s`} index={tt.stairs} x={px} y={py} size={CELL} />);
+        if (t === 'difficult') cells.push(<Tile key={`${x},${y},r`} index={tt.rubble} x={px} y={py} size={CELL} />);
+        continue;
+      }
+      if (t === 'wall') {
+        cells.push(
+          <g key={`${x},${y}`}>
+            <rect x={px} y={py} width={CELL} height={CELL} fill={`hsl(30 ${8 + h * 6}% ${16 + h * 7}%)`} />
+            <path d={`M${px} ${py + CELL / 2}H${px + CELL}M${px + (h > 0.5 ? CELL / 3 : (2 * CELL) / 3)} ${py}V${py + CELL / 2}M${px + (h > 0.5 ? (2 * CELL) / 3 : CELL / 3)} ${py + CELL / 2}V${py + CELL}`} stroke="#0d0a07" strokeWidth="1.2" opacity="0.6" />
+            {cage.has(`${x},${y}`) && <rect x={px + 1} y={py + 1} width={CELL - 2} height={CELL - 2} fill="#7a4fd6" opacity={0.12} />}
+          </g>,
+        );
+      } else {
+        const base = sand ? `hsl(${36 + h * 6} ${42 + h * 10}% ${62 + h * 8}%)` : `hsl(30 ${6 + h * 5}% ${38 + h * 8}%)`;
+        cells.push(<rect key={`${x},${y}`} x={px} y={py} width={CELL} height={CELL} fill={base} />);
+        if (t === 'stairs') {
+          for (let i = 1; i < 4; i++) cells.push(<line key={`${x},${y},s${i}`} x1={px + 3} x2={px + CELL - 3} y1={py + (i * CELL) / 4} y2={py + (i * CELL) / 4} stroke="#2a2118" strokeWidth="2" opacity="0.55" />);
+        }
+        if (t === 'difficult') cells.push(<circle key={`${x},${y},d`} cx={px + CELL / 2} cy={py + CELL / 2} r={4} fill="#6b5a3a" />);
+        if (sand && h > 0.82) cells.push(<circle key={`${x},${y},p`} cx={px + 6 + h * 26} cy={py + 8 + (1 - h) * 24} r={1.4} fill="#8a6a3c" opacity="0.5" />);
+      }
+    }
+  }
+  const labels = [];
+  for (let x = 0; x < a.width; x++) labels.push(<text key={`c${x}`} x={PAD + x * CELL + CELL / 2} y={PAD - 7} className="coord">{colLabel(a, x)}</text>);
+  for (let y = 0; y < a.height; y++) labels.push(<text key={`r${y}`} x={PAD - 11} y={PAD + y * CELL + CELL / 2 + 4} className="coord">{rowLabel(a, y)}</text>);
+  return <g>{cells}{labels}</g>;
+}, (a, b) => a.arenaId === b.arenaId && a.art === b.art);
+
+/**
+ * Size of the map in CSS px so that it fills its box (keeping the aspect). A square is CELL view units; on a big screen
+ * the square snaps to whole multiples of the 32 px art (64, 96 ...) or halves (48) so pixels stay crisp. On a narrow
+ * screen a square never gets smaller than MIN_CELL px: the box scrolls instead.
+ */
+const MIN_CELL = 26;
+function useFit(vbW: number, vbH: number) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current; if (!el) return;
+    const tall = window.matchMedia('(min-width: 1100px)'); // the one-screen layout gives the box a fixed height
+    const fit = () => {
+      const cw = el.clientWidth, ch = tall.matches ? el.clientHeight : Math.round(window.innerHeight * 0.72);
+      if (cw < 10 || ch < 10) return;
+      let cell = CELL * Math.min(cw / vbW, ch / vbH);
+      if (!tall.matches && cell < MIN_CELL) cell = MIN_CELL;
+      const k = cell / 32;
+      if (k >= 2) cell = 32 * Math.floor(k); else if (k >= 1) cell = 32 * (Math.floor(k * 2) / 2);
+      const s = cell / CELL;
+      const next = { w: Math.floor(vbW * s), h: Math.floor(vbH * s) };
+      setSize((o) => (o && o.w === next.w && o.h === next.h ? o : next));
+    };
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(el);
+    return () => ro.disconnect();
+  }, [vbW, vbH]);
+  return { box, size };
+}
+
+export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides }: {
+  st: BattleState; overlay: Overlay; selectedId?: string;
+  onSquare: (p: Pos) => void; onToken: (id: string) => void; onHover: (p: Pos | null) => void;
+  /** Results of the latest step, floated over the tokens. */
+  flash?: Pop[];
+  /** Pixel sprites, name tags and status icons. */
+  labels?: boolean;
+  /** New arena tileset, Kenney pixel tiles, or the simple drawn map. */
+  art?: MapArt;
+  /** Figures on the arena tileset: LPC trial figures (4 classes) or the Kenney tokens. */
+  figures?: 'lpc' | 'kenney';
+  /** Turn numbers (1 = acting now), drawn on each figure's corner. */
+  nums?: Record<string, number>;
+  /** Odds shown over each figure that can be aimed at (e.g. "45%"). */
+  aimTags?: Record<string, string>;
+  /** The action name that floats over the figure that just acted. */
+  caption?: { id: string; text: string; key: number } | null;
+  /** Sides view: tint each visible figure's square blue (your side) or red, and tag it You / Ally / Foe. `me` is the viewing figure. */
+  sides?: { me: string } | null;
+}) {
+  const a = arenaOf(st);
+  const W = PAD * 2 + a.width * CELL, H = PAD * 2 + a.height * CELL;
+  const toPos = (e: React.MouseEvent<SVGSVGElement>): Pos | null => {
+    const svg = e.currentTarget;
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const m = svg.getScreenCTM(); if (!m) return null;
+    const p = pt.matrixTransform(m.inverse());
+    const x = Math.floor((p.x - PAD) / CELL), y = Math.floor((p.y - PAD) / CELL);
+    return x >= 0 && y >= 0 && x < a.width && y < a.height ? { x, y } : null;
+  };
+  const actor = st.turn.actorId;
+  const lpcOn = art === 'arena' && figures === 'lpc' && labels;
+  const EXTRA = lpcOn ? 20 : 0; // room above the top row for the taller LPC figures
+  const { box, size } = useFit(W, H + EXTRA);
+  const looks: Record<string, Pos> = {};
+  for (const p of flash ?? []) { const t = st.combatants[p.target]; if (p.by && p.by !== p.target && t) looks[p.by] = t.pos; }
+
+  return (
+    <div className="map-fit" ref={box}>
+    <svg className="map" style={size ? { width: size.w, height: size.h } : undefined} viewBox={`0 ${-EXTRA} ${W} ${H + EXTRA}`} role="img" aria-label={`${a.name} battle map`}
+      onMouseMove={(e) => onHover(toPos(e))} onMouseLeave={() => onHover(null)}
+      onClick={(e) => { const p = toPos(e); if (p) onSquare(p); }}>
+      <rect x={0} y={-EXTRA} width={W} height={H + EXTRA} fill="#120e0a" />
+      <Terrain arenaId={a.id} st={st} art={art} />
+      {/* grid */}
+      <g opacity={art === 'arena' ? 0.09 : 0.22}>
+        {Array.from({ length: a.width + 1 }, (_, i) => <line key={`gx${i}`} x1={PAD + i * CELL} x2={PAD + i * CELL} y1={PAD} y2={PAD + a.height * CELL} stroke={art === 'arena' ? '#14121f' : '#000'} strokeWidth={art === 'arena' ? 0.6 : 1} />)}
+        {Array.from({ length: a.height + 1 }, (_, i) => <line key={`gy${i}`} y1={PAD + i * CELL} y2={PAD + i * CELL} x1={PAD} x2={PAD + a.width * CELL} stroke={art === 'arena' ? '#14121f' : '#000'} strokeWidth={art === 'arena' ? 0.6 : 1} />)}
+      </g>
+      {/* lingering spell areas */}
+      {(st.zones ?? []).map((z) => (
+        <g key={z.id} pointerEvents="none">
+          {z.squares.map((k) => {
+            const [x, y] = k.split(',').map(Number);
+            return (
+              <g key={k}>
+                <rect x={PAD + x * CELL} y={PAD + y * CELL} width={CELL} height={CELL} fill={ZONE_STYLE[z.kind].fill} />
+                {z.kind === 'web' && <path d={`M${PAD + x * CELL} ${PAD + y * CELL}L${PAD + (x + 1) * CELL} ${PAD + (y + 1) * CELL}M${PAD + (x + 1) * CELL} ${PAD + y * CELL}L${PAD + x * CELL} ${PAD + (y + 1) * CELL}`} stroke="#eee" strokeWidth={0.8} opacity={0.6} />}
+              </g>
+            );
+          })}
+          {(() => { const [x, y] = z.squares[0].split(',').map(Number); return <text x={PAD + x * CELL + 3} y={PAD + y * CELL + 11} className="zone-label">{ZONE_STYLE[z.kind].label} {z.rounds}r</text>; })()}
+        </g>
+      ))}
+      {/* overlays */}
+      {overlay.threat && [...overlay.threat].map((k) => {
+        const [x, y] = k.split(',').map(Number);
+        return <rect key={`t${k}`} x={PAD + x * CELL} y={PAD + y * CELL} width={CELL} height={CELL} fill="#b8432f" opacity="0.22" pointerEvents="none" />;
+      })}
+      {overlay.reach && [...overlay.reach].map(([k, r]) => {
+        const [x, y] = k.split(',').map(Number);
+        if (x === st.combatants[actor]?.pos.x && y === st.combatants[actor]?.pos.y) return null;
+        return (
+          <g key={`r${k}`} pointerEvents="none">
+            <rect x={PAD + x * CELL + 2} y={PAD + y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} fill={r.provokes ? '#d4882c' : '#4f9e6a'} opacity={0.33} stroke={r.provokes ? '#d4882c' : '#4f9e6a'} />
+            {r.provokes > 0 && <text x={PAD + x * CELL + CELL - 9} y={PAD + y * CELL + 13} className="warn-glyph">!</text>}
+          </g>
+        );
+      })}
+      {overlay.area?.map((p) => (
+        <rect key={`a${p.x},${p.y}`} pointerEvents="none" x={PAD + p.x * CELL + 1} y={PAD + p.y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="#ff8a2a" opacity={0.32} />
+      ))}
+      {overlay.path && overlay.path.length > 1 && (
+        <polyline pointerEvents="none" points={overlay.path.map((p) => `${PAD + p.x * CELL + CELL / 2},${PAD + p.y * CELL + CELL / 2}`).join(' ')} fill="none" stroke="#f3e6c8" strokeWidth={3} strokeDasharray="6 5" opacity={0.9} />
+      )}
+      {overlay.pending && <rect pointerEvents="none" x={PAD + overlay.pending.x * CELL} y={PAD + overlay.pending.y * CELL} width={CELL} height={CELL} fill="none" stroke="#f3e6c8" strokeWidth={3} />}
+
+      {/* tokens */}
+      {Object.values(st.combatants).map((c) => {
+        const n = footprint(c.sb.size);
+        const cx = PAD + (c.pos.x + n / 2) * CELL, cy = PAD + (c.pos.y + n / 2) * CELL;
+        const r = c.sb.size === 'tiny' ? CELL / 3 : (n * CELL) / 2 - 4;
+        const dormant = c.dormantUntilRound && st.round < c.dormantUntilRound;
+        const ring = c.team === 'A' ? '#5b93d6' : c.team === 'B' ? '#d9573f' : '#d4a24c';
+        const down = !isConscious(c);
+        const isTarget = overlay.targets?.has(c.id);
+        const hpPct = hpBarForViewer(st, c);
+        const hidden = c.controller !== 'human' && hasFlag(c.effects, 'invisible'); // never give away a hidden foe
+        const isActor = c.id === actor && !st.over;
+        const proneBadge = has(c, 'prone') && !down;
+        const viewer = sides ? st.combatants[sides.me] : undefined;
+        const lpcFig = lpcOn && n === 1 ? lpcFigureFor(c.sheet?.classId, c.monster?.id) : null;
+        const footY = PAD + c.pos.y * CELL + 36; // feet of an LPC figure
+        const topY = lpcFig ? cy - r - 24 : cy - r; // above the head for label stacks
+        const sideBox = viewer && !hidden && !down && !dormant ? { tag: sideTag(c, viewer) } : null;
+        return (
+          <g key={c.id} className={`token ${isTarget ? 'targetable' : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : 1}
+            onClick={(e) => { e.stopPropagation(); onToken(c.id); }} style={{ cursor: 'pointer' }}>
+            {sideBox && <rect x={PAD + c.pos.x * CELL} y={PAD + c.pos.y * CELL} width={n * CELL} height={n * CELL} fill={sideBox.tag === 'Foe' ? '#d9573f' : '#5b93d6'} opacity={0.3} pointerEvents="none" className="side-tint" />}
+            {lpcFig ? (<>
+              {c.id === actor && !st.over && <ellipse cx={cx} cy={footY} rx={r + 3} ry={(r + 3) * 0.42} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
+              {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke="#ff5a3c" strokeWidth={3} strokeDasharray="5 4" />}
+              {c.id === selectedId && <ellipse cx={cx} cy={footY} rx={r + 1} ry={(r + 1) * 0.42} fill="none" stroke="#fff" strokeWidth={1} />}
+              <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
+              <LpcToken fig={lpcFig} pos={c.pos} team={c.team} down={down || has(c, 'prone')} look={looks[c.id]} x={cx - 40} y={footY - 75} scale={1.25} />
+            </>) : (<>
+            {c.id === actor && !st.over && <circle cx={cx} cy={cy} r={r + 5} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
+            {isTarget && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke="#ff5a3c" strokeWidth={3} strokeDasharray="5 4" />}
+            {c.id === selectedId && <circle cx={cx} cy={cy} r={r + 2} fill="none" stroke="#fff" strokeWidth={1} />}
+            <circle cx={cx} cy={cy} r={r} fill={labels ? `hsl(${c.sb.portrait.hue} 25% ${down ? 10 : 16}%)` : `hsl(${c.sb.portrait.hue} 45% ${down ? 18 : 32}%)`} stroke={ring} strokeWidth={4} transform={has(c, 'prone') ? `rotate(90 ${cx} ${cy})` : undefined} />
+            {lpcFig ? null : labels && art !== 'drawn' ? (
+              <Tile index={charTile(c.sheet?.classId, c.monster?.id, c.sb.portrait.hue)} x={cx - r * 0.82} y={cy - r * 0.86} size={r * 1.64} flip={c.team === 'B'} opacity={down ? 0.5 : 1} />
+            ) : labels ? (
+              <PixelSprite kind={spriteFor(c.sheet?.classId, c.monster?.id)} hue={c.sb.portrait.hue} team={c.team} x={cx - r * 0.78} y={cy - r * 0.8} size={r * 1.56} flip={c.team === 'B'} down={down || has(c, 'prone')} />
+            ) : (
+              <text x={cx} y={cy + (c.sb.portrait.glyph.length > 2 ? 6 : 5)} className="token-label" fontSize={c.sb.portrait.glyph.length <= 2 ? r : 13}>
+                {c.sb.portrait.glyph.length <= 2 ? c.sb.portrait.glyph : c.sb.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('')}
+              </text>
+            )}
+            </>)}
+            {labels && <text x={cx} y={cy + r + 17} className="name-tag">{c.sb.name.split(/\s+/)[0].slice(0, 10)}</text>}
+            {sideBox && <text x={cx} y={cy + r + 28} className="side-tag" pointerEvents="none">{sideBox.tag}</text>}
+            {labels && statusIcons(c).length > 0 && <text x={cx + r - 2} y={lpcFig ? topY + 6 : cy - r + 4} className="status-icons">{statusIcons(c).slice(0, 3).join('')}</text>}
+            {proneBadge && <text x={cx} y={topY - 3} className="badge">PRONE</text>}
+            {!hidden && nums?.[c.id] && (
+              <g pointerEvents="none">
+                <circle cx={cx - r + 2} cy={topY + 2} r={8} fill="#1a130c" stroke={ring} strokeWidth={2} />
+                <text x={cx - r + 2} y={topY + 5.5} className="turn-num">{nums[c.id]}</text>
+              </g>
+            )}
+            {!hidden && aimTags?.[c.id] && (() => {
+              const w = aimTags[c.id].length * 7 + 10, ty = topY - (isActor ? 26 : (proneBadge ? 20 : 8));
+              return (
+                <g pointerEvents="none" className="aim-tag">
+                  <rect x={cx - w / 2} y={ty - 12} width={w} height={15} rx={5} fill="#1a130c" stroke="#d4a24c" strokeWidth={1} />
+                  <text x={cx} y={ty - 1}>{aimTags[c.id]}</text>
+                </g>
+              );
+            })()}
+            {!hidden && caption?.id === c.id && (
+              <text key={caption.key} x={cx} y={topY - 22 - (proneBadge ? 10 : 0)} className="map-caption" pointerEvents="none">{caption.text}</text>
+            )}
+            {!hidden && isActor && <text x={cx} y={topY - (proneBadge ? 16 : 6)} className="turn-mark" pointerEvents="none">▼</text>}
+            {down && <text x={cx} y={lpcFig ? footY - 8 : cy + 6} className="down-x">{isDead(c) ? '☠' : '✕'}</text>}
+            {/* T-H2: "DYING" / "STABLE" under a figure below 0 HP (never for a hidden foe) */}
+            {!hidden && c.hp < 0 && !isDead(c) && (
+              <text x={cx} y={cy + r - 4} className={`fall-label${describeHp(c) === 'dying' ? ' dying' : ''}`} pointerEvents="none">{describeHp(c).toUpperCase()}</text>
+            )}
+            <rect x={cx - r} y={cy + r + 2} width={2 * r} height={5} fill="#000" opacity={0.6} rx={2} />
+            <rect x={cx - r} y={cy + r + 2} width={2 * r * hpPct} height={5} fill={hpPct > 0.5 ? '#5f9e4f' : hpPct > 0.25 ? '#d4a24c' : '#b8432f'} rx={2} />
+            <title>{`${c.sb.name} — ${hpForViewer(st, c)}`}</title>
+          </g>
+        );
+      })}
+      {/* who just attacked whom: an arrow, then the results float up from the target */}
+      {flash && (() => {
+        const seen = new Set<string>();
+        return flash.filter((p) => p.by && p.by !== p.target && !seen.has(`${p.by}>${p.target}`) && seen.add(`${p.by}>${p.target}`)).map((p) => {
+          const a0 = st.combatants[p.by!], b0 = st.combatants[p.target];
+          if (!a0 || !b0 || [a0, b0].some((x) => x.controller !== 'human' && hasFlag(x.effects, 'invisible'))) return null;
+          const c0 = { x: PAD + (a0.pos.x + footprint(a0.sb.size) / 2) * CELL, y: PAD + (a0.pos.y + footprint(a0.sb.size) / 2) * CELL };
+          const c1 = { x: PAD + (b0.pos.x + footprint(b0.sb.size) / 2) * CELL, y: PAD + (b0.pos.y + footprint(b0.sb.size) / 2) * CELL };
+          const d = Math.hypot(c1.x - c0.x, c1.y - c0.y) || 1, ux = (c1.x - c0.x) / d, uy = (c1.y - c0.y) / d;
+          const s = { x: c0.x + ux * 16, y: c0.y + uy * 16 }, e = { x: c1.x - ux * 18, y: c1.y - uy * 18 };
+          return (
+            <g key={`arrow${p.id}`} className="attack-arrow" pointerEvents="none">
+              <line x1={s.x} y1={s.y} x2={e.x} y2={e.y} stroke="#fcfcfc" strokeWidth={2.5} strokeDasharray="5 4" />
+              <polygon points={`${e.x},${e.y} ${e.x - ux * 9 - uy * 5},${e.y - uy * 9 + ux * 5} ${e.x - ux * 9 + uy * 5},${e.y - uy * 9 - ux * 5}`} fill="#fcfcfc" />
+            </g>
+          );
+        });
+      })()}
+      {flash?.map((p, i) => {
+        const t = st.combatants[p.target];
+        if (!t || (t.controller !== 'human' && hasFlag(t.effects, 'invisible'))) return null; // don't give away a hidden foe
+        const n = footprint(t.sb.size);
+        const before = flash.slice(0, i).filter((q) => q.target === p.target).length;
+        const x = PAD + (t.pos.x + n / 2) * CELL, y = PAD + t.pos.y * CELL - 4 - before * 15 - (lpcOn && n === 1 && lpcFigureFor(t.sheet?.classId, t.monster?.id) ? 24 : 0);
+        return <text key={`pop${p.id}`} x={x} y={y} className={`map-pop pop-${p.kind}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text>;
+      })}
+    </svg>
+    </div>
+  );
+}
+
+/** Small icons over a token for the conditions that matter most at a glance. */
+function statusIcons(c: BattleState['combatants'][string]): string[] {
+  const out: string[] = [];
+  const ids = new Set(c.effects.map((e) => e.id));
+  if (ids.has('asleep')) out.push('💤');
+  if (c.effects.some((e) => e.flags?.helpless) && !ids.has('asleep')) out.push('🧊');
+  if (c.effects.some((e) => e.flags?.noActions) && !c.effects.some((e) => e.flags?.helpless)) out.push('💫');
+  if (ids.has('rage')) out.push('😡');
+  if (ids.has('webbed')) out.push('🕸');
+  if (ids.has('entangled')) out.push('🪢');
+  if (c.effects.some((e) => e.dot)) out.push('🔥');
+  if (c.effects.some((e) => e.flags?.blind)) out.push('🌑');
+  if (ids.has('nauseated') || ids.has('sickened')) out.push('🤢');
+  if (c.effects.some((e) => e.flags?.mustFlee) || ids.has('shaken')) out.push('😨');
+  if (c.grapple) out.push('🤼');
+  if (ids.has('mutagen')) out.push('⚗');
+  if (c.effects.some((e) => !e.harmful && e.mods.some((m) => m.target === 'ac' && m.value > 0))) out.push('🛡');
+  return out;
+}
+
+export { key };

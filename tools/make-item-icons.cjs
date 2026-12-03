@@ -1,0 +1,73 @@
+// Cuts a 6x5 AI item-icon sheet (PNG converted from the Gemini jpg) into 32x32 palette-quantized icons:
+// the item is keyed off the dark slate backdrop, fitted into 24x24, given a 1 px #14121f outline and set on a slate slot.
+// Usage: node tools/make-item-icons.cjs <sheet.png> <outDir> [preview.png]
+const fs = require('fs'), path = require('path');
+const { decode, encode } = require('./png-lite.cjs');
+const [sheet, outDir, preview] = process.argv.slice(2);
+fs.mkdirSync(outDir, { recursive: true });
+const IDS = [
+  'longsword', 'greatsword', 'short_sword', 'rapier', 'dagger', 'quarterstaff',
+  'heavy_mace', 'light_mace', 'javelin', 'shortbow', 'light_crossbow', 'sling',
+  'leather', 'studded_leather', 'chain_shirt', 'chainmail', 'breastplate', 'full_plate',
+  'buckler', 'light_shield', 'heavy_shield', 'tower_shield', 'potion_clw', 'potion_shield_of_faith',
+  'potion_mage_armor', 'potion_bulls_strength', 'alchemists_fire', 'tanglefoot_bag', 'smokestick', 'scroll',
+];
+const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+const PAL = ['#14121f', '#1e2433', '#2f3a52', '#3d4560', '#5b6378', '#6f7587', '#8a90a3', '#b4b9c8', '#dfe6ee',
+  '#7a5a3a', '#a9814f', '#c8a96a', '#e6d39a', '#4a3322', '#6b4a2c', '#8b5e34', '#5a3a22',
+  '#2bb3a8', '#7fe0d0', '#c8433a', '#ff7a59', '#8a2a2a', '#b8862f', '#f2c14e', '#ffe9a0',
+  '#1d4f9a', '#2f7fd0', '#4f9fe8', '#a9d1ff', '#4c9a4a', '#9fd36b', '#2f6a35', '#1a3d24', '#ffffff',
+  '#5b3a8a', '#7c56b8', '#8a3a1a', '#c8602a', '#e8a040', '#2a2a30'].map(hex);
+const nearest = (r, g, b) => { let best = 0, bd = 1e9; PAL.forEach((p, i) => { const d = 2 * (r - p[0]) ** 2 + 4 * (g - p[1]) ** 2 + 3 * (b - p[2]) ** 2; if (d < bd) { bd = d; best = i; } }); return PAL[best]; };
+const img = decode(sheet), W = img.w;
+const px = (x, y) => { const i = (y * W + x) * 4; return [img.data[i], img.data[i + 1], img.data[i + 2]]; };
+let THR = 74;
+const LOW = new Set(['chain_shirt', 'chainmail', 'smokestick']); // dark grey items: lower key threshold
+const isItem = (x, y) => { const [r, g, b] = px(x, y); const mx = Math.max(r, g, b), mn = Math.min(r, g, b); return mx > THR || mx - mn > 34; };
+const SLOT = hex('#1e2433'), FRAME = hex('#14121f'), HI = hex('#3d4560');
+const sheetOut = [];
+IDS.forEach((id, n) => {
+  THR = LOW.has(id) ? 56 : 74;
+  const col = n % 6, row = Math.floor(n / 6);
+  const cx = Math.round(100 + 166 * col), cy = Math.round(100 + 197 * row);
+  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (let y = cy - 95; y < cy + 95; y++) for (let x = cx - 80; x < cx + 80; x++) {
+    if (x < 8 || y < 8 || x > 1015 || y > 1015) continue;
+    if (isItem(x, y)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  }
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, s = Math.max(bw, bh) / 22; // fit into 22 px, the 1 px outline makes 24
+  const ow = Math.max(1, Math.round(bw / s)), oh = Math.max(1, Math.round(bh / s));
+  const ox = Math.floor((32 - ow) / 2), oy = Math.floor((32 - oh) / 2);
+  const out = Buffer.alloc(32 * 32 * 4), mask = new Uint8Array(32 * 32), col32 = [];
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+    const i = (y * 32 + x) * 4; const edge = x === 0 || y === 0 || x === 31 || y === 31;
+    const c = edge ? FRAME : (x === 1 || y === 1) ? HI : SLOT;
+    out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2]; out[i + 3] = 255;
+  }
+  for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
+    let r = 0, g = 0, b = 0, cnt = 0, tot = 0;
+    const sx0 = Math.floor(x0 + x * s), sx1 = Math.max(sx0 + 1, Math.floor(x0 + (x + 1) * s)), sy0 = Math.floor(y0 + y * s), sy1 = Math.max(sy0 + 1, Math.floor(y0 + (y + 1) * s));
+    for (let yy = sy0; yy < sy1; yy++) for (let xx = sx0; xx < sx1; xx++) { tot++; if (isItem(xx, yy)) { const p = px(xx, yy); r += p[0]; g += p[1]; b += p[2]; cnt++; } }
+    if (cnt * 2 >= tot) { const q = nearest(r / cnt, g / cnt, b / cnt); mask[(oy + y) * 32 + ox + x] = 1; col32[(oy + y) * 32 + ox + x] = q; }
+  }
+  // fill holes inside the item (flood the outside from the edge; whatever stays unreached is inside)
+  const outside = new Uint8Array(1024), stack = [0];
+  outside[0] = 1;
+  while (stack.length) { const p = stack.pop(), x = p % 32, y = (p - x) / 32; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx > 31 || ny > 31) continue; const q = ny * 32 + nx; if (!outside[q] && !mask[q]) { outside[q] = 1; stack.push(q); } } }
+  for (let k = 0; k < 4; k++) for (let i = 0; i < 1024; i++) if (!mask[i] && !outside[i]) { const x = i % 32, y = (i - x) / 32; const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => col32[(y + dy) * 32 + x + dx]).find(Boolean); if (nb) { col32[i] = nb; mask[i] = 1; } }
+  // outline, then draw
+  const set = (x, y, c) => { const i = (y * 32 + x) * 4; out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2]; };
+  for (let y = 1; y < 31; y++) for (let x = 1; x < 31; x++) if (!mask[y * 32 + x]) {
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => mask[(y + dy) * 32 + x + dx])) set(x, y, FRAME);
+  }
+  for (let i = 0; i < 1024; i++) if (mask[i]) set(i % 32, Math.floor(i / 32), col32[i]);
+  encode({ w: 32, h: 32, data: out }, path.join(outDir, id + '.png'));
+  sheetOut.push({ id, out });
+});
+if (preview) { // contact sheet at 4x
+  const S = 4, pw = 6 * 32 * S, ph = 5 * 32 * S, buf = Buffer.alloc(pw * ph * 4);
+  sheetOut.forEach(({ out }, n) => { const bx = (n % 6) * 32 * S, by = Math.floor(n / 6) * 32 * S;
+    for (let y = 0; y < 32 * S; y++) for (let x = 0; x < 32 * S; x++) { const si = (Math.floor(y / S) * 32 + Math.floor(x / S)) * 4, di = ((by + y) * pw + bx + x) * 4; for (let k = 0; k < 4; k++) buf[di + k] = out[si + k]; } });
+  encode({ w: pw, h: ph, data: buf }, preview);
+}
+console.log('wrote', IDS.length, 'icons');

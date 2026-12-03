@@ -1,0 +1,142 @@
+{
+ "1castle": {
+  "loop": 38.4,
+  "length": 41.4,
+  "notes": 272,
+  "rate": 44100,
+  "gain": 0.688
+ },
+ "1cave": {
+  "loop": 48,
+  "length": 51,
+  "notes": 1528,
+  "rate": 44100,
+  "gain": 0.218
+ },
+ "airship": {
+  "loop": 46.545408,
+  "length": 49.545408,
+  "notes": 1162,
+  "rate": 44100,
+  "gain": 0.37
+ },
+ "battle": {
+  "loop": 79.99992,
+  "length": 82.99992,
+  "notes": 2357,
+  "rate": 44100,
+  "gain": 0.343
+ },
+ "castle": {
+  "loop": 58.8125,
+  "length": 61.8125,
+  "notes": 408,
+  "rate": 44100,
+  "gain": 0.8
+ },
+ "cave": {
+  "loop": 66.20688,
+  "length": 69.20688,
+  "notes": 1382,
+  "rate": 44100,
+  "gain": 0.295
+ },
+ "dungeon": {
+  "loop": 59.208333,
+  "length": 62.208333,
+  "notes": 1417,
+  "rate": 44100,
+  "gain": 0.722
+ },
+ "elfland": {
+  "loop": 114.866118,
+  "length": 117.866118,
+  "notes": 798,
+  "rate": 44100,
+  "gain": 0.506
+ },
+ "epilogue": {
+  "loop": 189.986304,
+  "length": 192.986304,
+  "notes": 2242,
+  "rate": 44100,
+  "gain": 0.25
+ },
+ "eviltemple": {
+  "loop": 51.824272,
+  "length": 54.824272,
+  "notes": 616,
+  "rate": 44100,
+  "gain": 0.787
+ },
+ "floatingcastle": {
+  "loop": 65.545198,
+  "length": 68.545198,
+  "notes": 648,
+  "rate": 44100,
+  "gain": 1.325
+ },
+ "gameover": {
+  "loop": 42.947304,
+  "length": 45.947304,
+  "notes": 295,
+  "rate": 44100,
+  "gain": 0.712
+ },
+ "menu": {
+  "loop": 33.459282,
+  "length": 36.459282,
+  "notes": 260,
+  "rate": 44100,
+  "gain": 0.59
+ },
+ "prelude": {
+  "loop": 76.7875,
+  "length": 79.7875,
+  "notes": 1530,
+  "rate": 44100,
+  "gain": 0.484
+ },
+ "prologue": {
+  "loop": 89.970703,
+  "length": 92.970703,
+  "notes": 802,
+  "rate": 44100,
+  "gain": 0.825
+ },
+ "shop": {
+  "loop": 52.5,
+  "length": 55.5,
+  "notes": 1008,
+  "rate": 44100,
+  "gain": 0.623
+ },
+ "town": {
+  "loop": 42.666624,
+  "length": 45.666624,
+  "notes": 442,
+  "rate": 44100,
+  "gain": 0.597
+ },
+ "underwaterpalace": {
+  "loop": 51.183333,
+  "length": 54.183333,
+  "notes": 482,
+  "rate": 44100,
+  "gain": 0.912
+ },
+ "victory": {
+  "loop": 45.268036,
+  "length": 48.268036,
+  "notes": 422,
+  "rate": 44100,
+  "gain": 0.447
+ },
+ "volcano": {
+  "loop": 67.2,
+  "length": 70.2,
+  "notes": 1211,
+  "rate": 44100,
+  "gain": 0.469
+ }
+}
