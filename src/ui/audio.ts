@@ -17,7 +17,7 @@ function ensure(): AudioContext | null {
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -6; limiter.knee.value = 4; limiter.ratio.value = 12; limiter.attack.value = 0.002; limiter.release.value = 0.2;
     limiter.connect(ctx.destination);
-    master = ctx.createGain(); master.gain.value = 0.85; master.connect(limiter);
+    master = ctx.createGain(); master.gain.value = SILENT ? 0 : 0.85; master.connect(limiter);
     sfxGain = ctx.createGain(); sfxGain.gain.value = 0.7; sfxGain.connect(master);
     // The music bus gets its own gentle compressor (dense MIDI chords stack up many voices).
     const musicComp = ctx.createDynamicsCompressor();
@@ -39,8 +39,23 @@ export function audioNodes(): { ctx: AudioContext; music: GainNode; noise: Audio
   return { ctx: c, music: musicGain, noise: noiseBuf };
 }
 
-/** Dev switch: VITE_MUTE_MUSIC=1 in .env.development.local silences all music on the dev server (sound effects stay). Delete the line to hear music again. */
-export const MUTE_MUSIC = import.meta.env?.VITE_MUTE_MUSIC === '1';
+/** Silent mode for agent testing (user's rule: no music or sound out loud while Claude tests). Everything is silent when
+ *  - VITE_MUTE_MUSIC=1 is set (in .env.development.local, so the dev server is always silent), or
+ *  - the page runs on port 4174 (the agents' production preview, `arena-preview` in .claude/launch.json), or
+ *  - the URL has ?mute (remembered for the rest of the tab session).
+ *  The user's own play (Play Pathfinder Arena.bat on port 4173, and the portal) is never affected. */
+function silentMode(): boolean {
+  if (import.meta.env?.VITE_MUTE_MUSIC === '1') return true;
+  try {
+    if (typeof location === 'undefined') return false;
+    if (location.port === '4174') return true;
+    if (new URLSearchParams(location.search).has('mute')) sessionStorage.setItem('pfarena.mute', '1');
+    return sessionStorage.getItem('pfarena.mute') === '1';
+  } catch { return false; }
+}
+export const SILENT = silentMode();
+/** Kept for the music player's early returns: no music at all in silent mode. */
+export const MUTE_MUSIC = SILENT;
 
 export function setVolumes(sfx: number, music: number) {
   ensure();
@@ -68,6 +83,7 @@ function tone(t: number, dur: number, freq: number, type: OscillatorType, gain: 
 }
 
 export function playSfx(s: Sfx) {
+  if (SILENT) return;
   const c = ensure();
   if (!c) return;
   if (c.state === 'suspended') void c.resume();
