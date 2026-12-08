@@ -33,6 +33,9 @@ export interface EffectFlags {
   noCharge?: boolean; // fatigued: can't charge or run
   knockback?: boolean; // rage power: bull rush without AoO, deals Str damage
   performing?: boolean; // bardic performance running (counts a round per turn)
+  fascinated?: boolean; // bardic fascinate: no actions, -4 Perception; ends with the performance
+  breaksOnThreat?: boolean; // fascinate / suggestion: any hostile act against the creature ends it
+  songSave?: 'fort' | 'ref' | 'will'; // a sonic/language/pattern/figment effect: countersong / distraction give a new save each round (uses saveDC, saveVs)
 }
 
 export interface ActiveEffect {
@@ -64,6 +67,8 @@ export interface ActiveEffect {
   heldSpell?: { id: string; level: number; cl: number; dc: number; meta?: 'intensify' };
   /** Bonus on saves against some kinds of effect (Inspire Courage: morale vs fear and charm). */
   saveBonusVs?: { fear?: boolean; charm?: boolean; value: number; source: string };
+  /** Bardic performance marker: this round's Perform check, and the chosen target / skill (Inspire Competence). */
+  perf?: { check?: number; target?: string; skill?: string };
 }
 
 const pen = (target: Modifier['target'], value: number, source: string): Modifier => ({ target, value, type: 'untyped', source });

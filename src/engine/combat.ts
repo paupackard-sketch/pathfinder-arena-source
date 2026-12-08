@@ -8,7 +8,7 @@ import { WEAPONS } from './data/items';
 import { FAMILIARS, familiarMonster, hasFamiliar } from './data/familiars';
 import { COMPANIONS, companionMonster } from './data/companions';
 import { CLASSES, rageRounds, ragePowersAt, saveFor } from './data/classes';
-import { PERFORMANCES, hasPerformance, inspireCourageBonus, isArchaeologist, luckBonus, luckRounds, performanceRounds, type PerformanceId } from './data/bard';
+import { COMPETENCE_SKILLS, fascinateTargets, hasPerformance, inspireCompetenceBonus, inspireCourageBonus, isArchaeologist, luckBonus, luckRounds, performanceDC, performanceRounds, PERFORMANCES, performBonus, SUGGESTIONS, type PerformanceId, type SuggestionId } from './data/bard';
 import {
   chargeCorridor, distanceFt, footprint, hasLineOfSight, inReach, inside, isFlanking, key, lineSquares, pathCostFt, rangedCover,
   reachable, squaresOf, terrainAt, canStand, type Body, type MoveCtx,
@@ -93,6 +93,9 @@ export interface Combatant {
   rageRun?: number;
   /** Bard: bardic performance rounds left today. */
   perfLeft?: number;
+  /** Bard: this creature was attacked or hit by a hostile spell this bout (fascinate can't catch it: D3), and bards whose fascinate it resisted. */
+  engaged?: boolean;
+  fascSaved?: string[];
   /** Alchemist: bombs left today; whether today's mutagen has been drunk. */
   bombsLeft?: number;
   mutagenUsed?: boolean;
@@ -612,6 +615,7 @@ export interface RollResult { ok: boolean; hit: boolean; crit: boolean; mech: st
 export function attackRoll(st: BattleState, rng: Rng, att: Combatant, tgt: Combatant, p: AttackProfile, o: AttackOpts, label: string): RollResult {
   const ctx = attackContext(st, att, tgt, p, o);
   const mech: string[] = [];
+  if (ctx.ok && hostile(att, tgt)) hostileAct(st, tgt);
   if (!ctx.ok) return { ok: false, hit: false, crit: false, ctx, mech: [`${label}: not possible (${ctx.reason})`] };
   // Love domain Adoration: the cleric may thwart this attack before it is rolled (immediate action, Will negates).
   if (adorationReaction(st, rng, att, tgt, mech)) { pop(st, tgt, 'Ineffective', 'miss', att); return { ok: true, hit: false, crit: false, ctx, mech }; }
@@ -899,7 +903,9 @@ export type Action =
   | { type: 'crossEdge'; to: Pos }
   | { type: 'rage'; on: boolean }
   /** Bardic performance: start one (standard action at 1st-6th level) or end the running one (free). */
-  | { type: 'perform'; id: PerformanceId }
+  | { type: 'perform'; id: PerformanceId; /** Fascinate: first target (more are picked automatically). Inspire Competence: the ally and the skill. */ target?: string; skill?: string }
+  /** Suggestion (6th): standard action on a creature you are fascinating; no performance round. */
+  | { type: 'suggest'; target: string; suggestion: SuggestionId }
   | { type: 'endPerformance' }
   /** Archaeologist's luck: start (swift action) or end (free). */
   | { type: 'luck'; on: boolean }
@@ -1479,9 +1485,45 @@ export function act(prev: BattleState, a: Action): BattleState {
       need((c.sheet?.level ?? 0) >= def.minLevel, `${def.name} needs bard level ${def.minLevel}.`);
       need((c.perfLeft ?? 0) > 0, 'No bardic performance left today.');
       need(performanceOf(c) !== a.id, `Already performing ${def.name}.`);
+      need(a.id !== 'suggestion', 'Suggestion is used on a creature you are fascinating, not started as a performance.');
+      let picks: string[] = [];
+      if (a.id === 'fascinate') {
+        const first = tgtOf(a.target ?? '');
+        const why = fascinateBlock(st, c, first);
+        need(!why, why ?? '');
+        // More targets (1 per 3 levels after 1st): the nearest foes that can be fascinated.
+        const more = Object.values(st.combatants).filter((o) => o.id !== first.id && !fascinateBlock(st, c, o)).sort((x, y) => distanceFt(c.pos, c.sb.size, x.pos, x.sb.size) - distanceFt(c.pos, c.sb.size, y.pos, y.sb.size));
+        picks = [first.id, ...more.map((o) => o.id)].slice(0, fascinateTargets(c.sheet?.level ?? 1));
+      }
+      if (a.id === 'inspire_competence') {
+        const ally = tgtOf(a.target ?? '');
+        need(ally.id !== c.id, 'Inspire Competence never works on the bard himself.');
+        need(!hostile(c, ally) && isConscious(ally), 'Pick a conscious ally.');
+        need(distanceFt(c.pos, c.sb.size, ally.pos, ally.sb.size) <= def.range, 'The ally must be within 30 ft.');
+        need((COMPETENCE_SKILLS as readonly string[]).includes(a.skill ?? ''), 'Pick Acrobatics, Bluff, Perception or Sense Motive (Stealth is not feasible).');
+      }
       useStandard();
       if (performanceOf(c)) endPerformance(st, c, true);
-      startPerformance(st, c, a.id);
+      startPerformance(st, c, a.id, rng, { targets: picks, ally: a.id === 'inspire_competence' ? a.target : undefined, skill: a.skill });
+      break;
+    }
+    case 'suggest': {
+      const sug = SUGGESTIONS[a.suggestion];
+      need(!!sug && hasPerformance(c.sheet) && (c.sheet?.level ?? 0) >= PERFORMANCES.suggestion.minLevel, 'Suggestion needs bard level 6.');
+      need(performanceOf(c) === 'fascinate', 'You must be performing Fascinate.');
+      const tgt = tgtOf(a.target);
+      need(tgt.effects.some((e) => e.id === `fasc_${c.id}`), `${tgt.sb.name} is not fascinated by you.`);
+      need(tgt.sb.mod.int > -4, `${tgt.sb.name} can't understand you (Intelligence 2 or less): language-dependent.`);
+      useStandard();
+      const dc = performanceDC(c.sheet?.level ?? 1, c.sb.mod.cha);
+      const sv = rollSave(st, rng, tgt, 'will', dc, { spell: true, school: 'enchantment', language: true, performance: true });
+      if (sv.ok) {
+        pushLog(st, { kind: 'result', actor: tgt.id, text: `${tgt.sb.name} shakes their head at ${c.sb.name}'s suggestion.`, mech: [`Suggestion (${sug.name}), Will DC ${dc}: ${sv.line}`] });
+      } else {
+        addEffectRaw(st, tgt, { id: `sug_${c.id}`, name: `Suggestion: ${sug.name.toLowerCase()}`, source: c.sb.name, rounds: 600 * (c.sheet?.level ?? 1), total: 600 * (c.sheet?.level ?? 1), harmful: true, mods: [], flags: { noActions: true, wakeOnDamage: true, breaksOnThreat: true } });
+        pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} murmurs a gentle suggestion to ${tgt.sb.name}: "${sug.name}." ${tgt.sb.name} lowers their guard.`, mech: [`Suggestion (${sug.name}), Will DC ${dc}: ${sv.line}`, sug.desc], sfx: 'shield' });
+      }
+      disabledCost();
       break;
     }
     case 'endPerformance': {
@@ -1737,20 +1779,51 @@ export function act(prev: BattleState, a: Action): BattleState {
 export const performanceOf = (c: Combatant): PerformanceId | undefined => c.effects.find((e) => e.id === 'performance')?.flags?.performing ? (c.effects.find((e) => e.id === 'performance')!.source as PerformanceId) : undefined;
 
 /** Starts a performance: the bard's own marker effect, then the aura on everyone in range. */
-export function startPerformance(st: BattleState, c: Combatant, id: PerformanceId) {
+export function startPerformance(st: BattleState, c: Combatant, id: PerformanceId, rng: Rng, o: { targets?: string[]; ally?: string; skill?: string } = {}) {
   const def = PERFORMANCES[id];
-  addEffectRaw(st, c, { id: 'performance', name: `Performing: ${def.name}`, source: id, mods: [], rounds: Infinity, total: Infinity, flags: { performing: true } });
+  addEffectRaw(st, c, { id: 'performance', name: `Performing: ${def.name}`, source: id, mods: [], rounds: Infinity, total: Infinity, flags: { performing: true }, perf: { target: o.ally, skill: o.skill } });
   pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} strikes up a stirring song: ${def.name}!`, mech: [`Bardic performance (standard action): ${def.name}. ${c.perfLeft} round${c.perfLeft === 1 ? '' : 's'} left today (this round counts).`] });
-  applyPerformance(st, c);
+  applyPerformance(st, c, rng);
+  if (id === 'fascinate') fascinate(st, rng, c, o.targets ?? []);
 }
 
-/** Re-applies the running performance's aura to the bard and allies in range (called when it starts and at the start of each of the bard's turns). */
-export function applyPerformance(st: BattleState, c: Combatant) {
+/** Re-applies the running performance's effect (auras, Perform check, fascinate upkeep); called when it starts and at the start of each of the bard's turns. */
+export function applyPerformance(st: BattleState, c: Combatant, rng: Rng) {
   const id = performanceOf(c);
   clearPerformanceAura(st, c);
-  if (id !== 'inspire_courage') return;
+  if (!id) return;
   const def = PERFORMANCES[id];
-  const n = inspireCourageBonus(c.sheet?.level ?? 1);
+  const marker = c.effects.find((x) => x.id === 'performance')!;
+  const lvl = c.sheet?.level ?? 1;
+  if (id === 'countersong' || id === 'distraction') {
+    // One Perform check per round (D5); everyone in 30 ft, foes included, may use it in place of a save (see songCheck in magic.ts).
+    const r = rng.die(20), b = performBonus(lvl, c.sb.mod.cha);
+    marker.perf = { ...marker.perf, check: r + b };
+    pushLog(st, { kind: 'system', actor: c.id, text: `${c.sb.name}'s ${def.name}: Perform check ${r + b}.`, mech: [`${def.name}: Perform d20 (${r}) +${b} (level ${lvl} ranks, Cha, class skill +3) = ${r + b}. Creatures within ${def.range} ft may use it instead of a save against ${id === 'countersong' ? 'sonic and language-dependent' : 'pattern and figment'} effects if it is higher.`] });
+    songRetry(st, rng, c, id);
+    return;
+  }
+  if (id === 'inspire_competence') {
+    const ally = st.combatants[marker.perf?.target ?? ''], skill = marker.perf?.skill;
+    if (!ally || !skill || ally.id === c.id || isDead(ally) || !isConscious(ally) || distanceFt(c.pos, c.sb.size, ally.pos, ally.sb.size) > def.range) return;
+    const n = inspireCompetenceBonus(lvl), src = `Inspire Competence (${c.sb.name})`;
+    addEffectRaw(st, ally, { id: `perf_${c.id}`, name: `Inspire Competence +${n} (${skill})`, source: c.sb.name, rounds: Infinity, total: Infinity, mods: [{ target: `skill:${skill}` as Modifier['target'], value: n, type: 'competence', source: src }] });
+    return;
+  }
+  if (id === 'fascinate') {
+    // Upkeep: a fascinated creature the bard can no longer reach, or who can no longer see the bard, is freed.
+    for (const o of Object.values(st.combatants)) {
+      const e = o.effects.find((x) => x.id === `fasc_${c.id}`);
+      if (!e) continue;
+      if (isDead(o) || !isConscious(o) || distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) > def.range || fx(o, 'blind') || !hasLineOfSight(arenaOf(st), bodyOf(c), bodyOf(o))) {
+        removeEffect(st, o, e);
+        pushLog(st, { kind: 'system', actor: o.id, text: `${o.sb.name} is no longer fascinated.` });
+      }
+    }
+    return;
+  }
+  if (id !== 'inspire_courage') return;
+  const n = inspireCourageBonus(lvl);
   for (const o of Object.values(st.combatants)) {
     if (o.team !== c.team || isDead(o) || !isConscious(o)) continue;
     if (o.id !== c.id && distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) > def.range) continue;
@@ -1769,6 +1842,8 @@ function clearPerformanceAura(st: BattleState, c: Combatant) {
 export function endPerformance(st: BattleState, c: Combatant, quiet = false) {
   const e = c.effects.find((x) => x.id === 'performance');
   clearPerformanceAura(st, c);
+  // Fascination lasts only while the performance does (a Suggestion already given stays).
+  for (const o of Object.values(st.combatants)) { const f = o.effects.find((x) => x.id === `fasc_${c.id}`); if (f) removeEffect(st, o, f); }
   if (!e) return;
   removeEffect(st, c, e);
   if (!quiet) pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name}'s performance ends.`, mech: [`${c.perfLeft ?? 0} round${c.perfLeft === 1 ? '' : 's'} of bardic performance left today.`] });
@@ -1790,6 +1865,61 @@ export function endLuck(st: BattleState, c: Combatant, quiet = false) {
   if (!e) return;
   removeEffect(st, c, e);
   if (!quiet) pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name}'s luck runs out.`, mech: [`${c.perfLeft ?? 0} round${c.perfLeft === 1 ? '' : 's'} of Archaeologist's luck left today.`] });
+}
+
+/** Countersong / Distraction: a creature within 30 ft that is under a lasting sonic or language-dependent (pattern or figment) effect gets a new save each round, using the Perform check. */
+function songRetry(st: BattleState, rng: Rng, c: Combatant, id: 'countersong' | 'distraction') {
+  const match = (e: ActiveEffect) => !!e.flags?.songSave && !!e.flags.saveVs && (id === 'countersong' ? (e.flags.saveVs.sonic || e.flags.saveVs.language) : (e.flags.saveVs.pattern || e.flags.saveVs.figment));
+  for (const o of Object.values(st.combatants)) {
+    if (isDead(o) || (o.id !== c.id && distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) > PERFORMANCES[id].range)) continue;
+    if (id === 'distraction' && fx(o, 'blind')) continue;
+    for (const source of new Set(o.effects.filter(match).map((e) => e.source))) {
+      const group = o.effects.filter((e) => match(e) && e.source === source), first = group[0];
+      const sv = rollSave(st, rng, o, first.flags!.songSave!, first.flags!.saveDC!, first.flags!.saveVs);
+      pushLog(st, { kind: 'result', actor: o.id, text: sv.ok ? `${o.sb.name} shakes off ${first.name.toLowerCase()} to the sound of ${c.sb.name}'s ${PERFORMANCES[id].name}!` : `${o.sb.name} cannot shake off ${first.name.toLowerCase()}.`, mech: [`${PERFORMANCES[id].name} gives a new save: ${sv.line}`] });
+      if (sv.ok) for (const e of group) removeEffect(st, o, e);
+    }
+  }
+}
+
+/** Why `o` can't be fascinated by `c` right now (BARD_PLAN D3: not once it has been attacked, targeted by a hostile spell or has an enemy next to it this bout). */
+export function fascinateBlock(st: BattleState, c: Combatant, o: Combatant): string | undefined {
+  if (!hostile(c, o)) return 'Only foes can be fascinated.';
+  if (isDead(o) || !isConscious(o)) return 'Not standing.';
+  if (o.effects.some((e) => e.flags?.fascinated)) return 'Already fascinated.';
+  if (o.sb.creatureType === 'undead') return 'Undead are immune to mind-affecting effects.';
+  if (o.fascSaved?.includes(c.id)) return 'Resisted this bout already.';
+  if (distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) > PERFORMANCES.fascinate.range) return 'Beyond 90 ft.';
+  if (fx(o, 'blind')) return "Can't see you.";
+  if (!hasLineOfSight(arenaOf(st), bodyOf(c), bodyOf(o))) return 'No line of sight.';
+  if (o.engaged || Object.values(st.combatants).some((f) => f.id !== o.id && hostile(o, f) && !isDead(f) && isConscious(f) && distanceFt(o.pos, o.sb.size, f.pos, f.sb.size) <= 5)) return 'Too caught up in the fight (attacked, or a foe next to it).';
+  return undefined;
+}
+
+/** The Will saves of a fresh Fascinate; failures stand and watch (no actions, -4 Perception) while the performance lasts. */
+function fascinate(st: BattleState, rng: Rng, c: Combatant, ids: string[]) {
+  const dc = performanceDC(c.sheet?.level ?? 1, c.sb.mod.cha);
+  const lines: string[] = [], mech: string[] = [];
+  for (const id of ids) {
+    const o = st.combatants[id];
+    if (!o) continue;
+    const sv = rollSave(st, rng, o, 'will', dc, { school: 'enchantment', performance: true });
+    mech.push(`  ${sv.line}`);
+    if (sv.ok) { (o.fascSaved ??= []).push(c.id); lines.push(`${o.sb.name} looks away.`); continue; }
+    addEffectRaw(st, o, { id: `fasc_${c.id}`, name: 'Fascinated', source: c.sb.name, rounds: Infinity, total: Infinity, harmful: true,
+      mods: [{ target: 'skill:perception', value: -4, type: 'untyped', source: 'Fascinated' }], flags: { noActions: true, fascinated: true, wakeOnDamage: true, breaksOnThreat: true } });
+    lines.push(`${o.sb.name} stands entranced!`);
+  }
+  pushLog(st, { kind: 'result', actor: c.id, text: lines.join(' ') || 'Nobody is close enough to be fascinated.', mech: [`Fascinate, Will DC ${dc} (up to ${fascinateTargets(c.sheet?.level ?? 1)} target${fascinateTargets(c.sheet?.level ?? 1) === 1 ? '' : 's'}):`, ...mech], sfx: 'shield' });
+}
+
+/** A hostile act against `tgt` (an attack, or a hostile spell cast at it): it is now in the fight, and fascination or a suggestion ends. */
+export function hostileAct(st: BattleState, tgt: Combatant) {
+  tgt.engaged = true;
+  for (const e of tgt.effects.filter((x) => x.flags?.breaksOnThreat)) {
+    removeEffect(st, tgt, e);
+    pushLog(st, { kind: 'system', actor: tgt.id, text: `${e.name} ends on ${tgt.sb.name}: they are under threat!` });
+  }
 }
 
 /** Barbarian rage (PF1 Core): +4 morale Str and Con, +2 morale Will, −2 AC; no spells or concentration. Rage powers apply. */
@@ -2070,7 +2200,7 @@ function startTurn(st: BattleState) {
     // (dead, unconscious, paralyzed, stunned, asleep...). The aura is re-applied to whoever is in range now.
     if (performanceOf(c)) {
       if (isDead(c) || !isConscious(c) || fx(c, 'noActions') || fx(c, 'helpless')) endPerformance(st, c);
-      else applyPerformance(st, c);
+      else applyPerformance(st, c, rng);
     }
     if (luckOn(c) && (isDead(c) || !isConscious(c) || fx(c, 'noActions') || fx(c, 'helpless'))) endLuck(st, c);
     c.aooLeft = 1 + (c.sb.flags.combatReflexes ? Math.max(0, c.sb.mod.dex) : 0);

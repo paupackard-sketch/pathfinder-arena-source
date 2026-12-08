@@ -1,4 +1,4 @@
-import { PERFORMANCES, hasPerformance, inspireCourageBonus, isArchaeologist, luckBonus, performancesAt } from './data/bard';
+import { COMPETENCE_SKILLS, fascinateTargets, hasPerformance, inspireCompetenceBonus, inspireCourageBonus, isArchaeologist, luckBonus, performanceDC, PERFORMANCES, STARTABLE, SUGGESTIONS } from './data/bard';
 import {
   attackContext, attackOdds, chargePlan, cmbFor, cmdFor, current, enemiesOf, has, isConscious, isHelpless, movementBudget,
   profileOf, threateners, aooProfile, arenaOf,
@@ -15,7 +15,7 @@ import { canBeWoken, cdgInReach, cdgWeaponOk, feintOdds, fx, hostile, isDead, th
 import { cageSquares } from './data/arenas';
 import { canHide, hideChance } from './stealth';
 import { MANEUVERS, droppedNearby, maneuverOdds, type ManeuverId } from './maneuvers';
-import { luckOn, performanceOf, twfPenalties } from './combat';
+import { fascinateBlock, luckOn, performanceOf, twfPenalties } from './combat';
 import { CONSUMABLES } from './data/consumables';
 import type { AttackProfile } from './types';
 import { bombProfile, bombSaveDC, bombSplash, bombValue, canBomb, splashVictims } from './alchemy';
@@ -298,12 +298,38 @@ export function actionMenu(st: BattleState): MenuEntry[] {
   if (hasPerformance(c.sheet)) {
     const myTurn = st.order[st.turnIdx] === c.id;
     const left = c.perfLeft ?? 0, running = performanceOf(c);
-    for (const p of performancesAt(c.sheet!.level)) {
+    const lvl = c.sheet!.level, dc = performanceDC(lvl, c.sb.mod.cha);
+    const base = (p: (typeof PERFORMANCES)[keyof typeof PERFORMANCES], n = 0) => p.desc.replace('+1 competence', `+${n} competence`).replace('+1 morale', `+${n} morale`) + ` Costs 1 round of bardic performance per round, including this one; keeping it going is free.${running ? ' Starting it ends your current performance.' : ''}`;
+    const noRounds = left <= 0 ? 'No performance left today' : canStd ? undefined : 'No standard action left';
+    const tp = (o: Combatant, ok: boolean, reason: string | undefined, hit: number, notes: string[]): TargetPreview => ({ targetId: o.id, targetName: o.sb.name, ok, reason, hit, crit: 0, needed: 0, dmg: '', expected: 0, parts: [], acParts: [], ac: 0, bonus: 0, notes, aooRisk: [] });
+    for (const p of STARTABLE(lvl)) {
       if (p.id === running) continue;
-      const n = p.id === 'inspire_courage' ? inspireCourageBonus(c.sheet!.level) : 0;
-      out.push({ id: `perf:${p.id}`, label: `🎵 ${p.name} (${left} rounds left)`, cost: 'standard', available: canStd && left > 0, needs: 'none',
-        reason: left <= 0 ? 'No performance left today' : canStd ? undefined : 'No standard action left',
-        hint: p.desc.replace('+1 competence', `+${n} competence`).replace('+1 morale', `+${n} morale`) + ` Costs 1 round of bardic performance per round, including this one; keeping it going is free.${running ? ' Starting it ends your current performance.' : ''}` });
+      const n = p.id === 'inspire_courage' ? inspireCourageBonus(lvl) : 0;
+      if (p.id === 'fascinate') {
+        const foes = Object.values(st.combatants).filter((o) => hostile(c, o) && !isDead(o));
+        out.push({ id: 'perf:fascinate', label: `🎵 Fascinate (${left} rounds left)`, cost: 'standard', available: canStd && left > 0, needs: 'target', group: 'spell', reason: noRounds,
+          hint: `${base(p)} Will DC ${dc}, up to ${fascinateTargets(lvl)} target${fascinateTargets(lvl) === 1 ? '' : 's'} (the others are the nearest foes that qualify).`,
+          targets: foes.map((o) => { const why = fascinateBlock(st, c, o); return tp(o, !why, why, why ? 0 : 1 - saveChance(o, 'will', dc, { school: 'enchantment', performance: true }), [`Will DC ${dc}`]); }) });
+        continue;
+      }
+      if (p.id === 'inspire_competence') {
+        for (const sk of COMPETENCE_SKILLS) {
+          const allies = Object.values(st.combatants).filter((o) => o.id !== c.id && !hostile(c, o) && !isDead(o) && !o.companionOf);
+          out.push({ id: `perf:inspire_competence:${sk}`, label: `🎵 Inspire Competence: ${sk === 'senseMotive' ? 'Sense Motive' : sk[0].toUpperCase() + sk.slice(1)} (${left} rounds left)`, cost: 'standard', available: canStd && left > 0, needs: 'target', reason: noRounds,
+            hint: `${base(p)} +${inspireCompetenceBonus(lvl)} competence on this skill for one ally within 30 ft.`,
+            targets: allies.map((o) => { const far = distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) > p.range; return tp(o, !far && isConscious(o), far ? 'Beyond 30 ft' : isConscious(o) ? undefined : 'Not standing', 1, [`+${inspireCompetenceBonus(lvl)} ${sk}`]); }) });
+        }
+        continue;
+      }
+      out.push({ id: `perf:${p.id}`, label: `🎵 ${p.name} (${left} rounds left)`, cost: 'standard', available: canStd && left > 0, needs: 'none', reason: noRounds, hint: base(p, n) });
+    }
+    if (lvl >= PERFORMANCES.suggestion.minLevel) {
+      const fasc = Object.values(st.combatants).filter((o) => o.effects.some((e) => e.id === `fasc_${c.id}`));
+      const ok = running === 'fascinate' && fasc.length > 0 && canStd;
+      for (const sg of Object.values(SUGGESTIONS)) out.push({ id: `sug:${sg.id}`, label: `🎵 Suggestion: ${sg.name}`, cost: 'standard', available: ok, group: 'spell', needs: 'target',
+        reason: running !== 'fascinate' ? 'Needs Fascinate running' : !fasc.length ? 'Nobody is fascinated' : canStd ? undefined : 'No standard action left',
+        hint: `${PERFORMANCES.suggestion.desc} ${sg.desc} Will DC ${dc}. Costs no performance round.`,
+        targets: fasc.map((o) => { const dumb = o.sb.mod.int <= -4; return tp(o, !dumb, dumb ? "Can't understand you (Int 2 or less)" : undefined, dumb ? 0 : 1 - saveChance(o, 'will', dc, { spell: true, school: 'enchantment', language: true, performance: true }), [sg.desc]); }) });
     }
     if (running) out.push({ id: 'perf:end', label: `End ${PERFORMANCES[running].name} (${left} rounds left)`, cost: 'free', available: myTurn, needs: 'none', hint: 'Stop performing (free action) to save rounds for later.' });
   }

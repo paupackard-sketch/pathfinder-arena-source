@@ -5,6 +5,7 @@ import { SPELLS, DOMAINS, rangeFt, durationRounds, spellLevelFor, spellsPerDay, 
 import { hasRevelation, isSpontaneous, spellsKnownFor } from './data/oracle';
 import { charmedLifeBonus } from './swash';
 import { MUTAGEN_PENALTY, hasMutagen, mutagenRounds } from './data/alchemy';
+import { WELL_VERSED, hasWellVersed } from './data/bard';
 import { condition, hasFlag, maxFlag, type ActiveEffect } from './effects';
 import { distanceFt, footprint, hasLineOfSight, inReach, inside, squaresOf, terrainAt, key } from './grid';
 import { squareLabel } from './data/arenas';
@@ -18,7 +19,7 @@ import type { AttackProfile, Pos, SaveVs } from './types';
 import type { Rng } from './rng';
 import {
   arenaOf, applyDamage, attackRoll, attackContext, attackOdds, bodyOf, hostile, isConscious, isDead, isHelpless, provoke,
-  pushLog, refreshStats, threateners, insertLog, healHp, targetAC, pop, rollAttack,
+  pushLog, refreshStats, threateners, insertLog, healHp, targetAC, pop, rollAttack, hostileAct,
   type BattleState, type Combatant,
 } from './combat';
 
@@ -107,7 +108,11 @@ function raceDcBonus(c: Combatant, school?: string): number {
   return b && school === b.school ? b.value : 0;
 }
 /** What a save against this spell is against, for racial save bonuses. */
-export const spellVs = (spell: { school: string; fear?: boolean }): SaveVs => ({ spell: true, school: spell.school, fear: !!spell.fear });
+export const spellVs = (spell: { school: string; fear?: boolean; descriptors?: string[] }): SaveVs => {
+  const d = spell.descriptors ?? [];
+  return { spell: true, school: spell.school, fear: !!spell.fear, ...(d.includes('sonic') ? { sonic: true } : {}), ...(d.includes('language') ? { language: true } : {}),
+    ...(d.includes('pattern') ? { pattern: true } : {}), ...(d.includes('figment') ? { figment: true } : {}) };
+};
 export const concentrationBonus = (c: Combatant) => (c.sb.caster?.cl ?? 0) + (c.sb.caster?.statMod ?? 0) + (hasTrait(c.sheet, 'focused_mind') ? 2 : 0);
 export const defensiveDC = (level: number) => 15 + 2 * level;
 export const casterLevel = (c: Combatant) => c.sb.caster?.cl ?? c.sb.hd;
@@ -228,10 +233,29 @@ export function rollSave(st: BattleState, rng: Rng, c: Combatant, type: 'fort' |
   const charm = charmedLifeBonus(st, c, c.sb.saves[type] + (race?.value ?? 0), dc);
   const bonus = c.sb.saves[type] + charm + (race?.value ?? 0);
   const total = r + bonus;
-  const ok = r === 20 || (r !== 1 && total >= dc);
+  // Bard: Countersong / Distraction in range: the bard's Perform check replaces the save if it is higher.
+  const song = songCheck(st, c, vs);
+  const viaSong = !!song && song.check > total && song.check >= dc;
+  const ok = viaSong || r === 20 || (r !== 1 && total >= dc);
   const used = c.effects.filter((e) => e.flags?.dischargeOnSave);
   if (used.length) { c.effects = c.effects.filter((e) => !e.flags?.dischargeOnSave); refreshStats(st, c); }
-  return { ok, line: `${c.sb.name} ${type === 'fort' ? 'Fort' : type === 'ref' ? 'Reflex' : 'Will'} DC ${dc}: (${r})${bonus >= 0 ? '+' : ''}${bonus}${race ? ` (incl. +${race.value} ${race.source})` : ''}${charm ? ` (incl. +${charm} charmed life)` : ''} = ${total} ${ok ? '✔' : '✘'}` };
+  return { ok, line: `${c.sb.name} ${type === 'fort' ? 'Fort' : type === 'ref' ? 'Reflex' : 'Will'} DC ${dc}: (${r})${bonus >= 0 ? '+' : ''}${bonus}${race ? ` (incl. +${race.value} ${race.source})` : ''}${charm ? ` (incl. +${charm} charmed life)` : ''} = ${total}${song && song.check > total ? ` — ${song.name}'s Perform check ${song.check} replaces it` : ''} ${ok ? '✔' : '✘'}` };
+}
+
+/** The best Perform check of a Countersong (sonic / language-dependent effects) or Distraction (pattern / figment) running within 30 ft of `c`. */
+export function songCheck(st: BattleState, c: Combatant, vs?: SaveVs): { check: number; name: string } | undefined {
+  if (!vs) return undefined;
+  const want = (vs.sonic || vs.language) ? 'countersong' : (vs.pattern || vs.figment) ? 'distraction' : undefined;
+  if (!want || isDead(c) || !isConscious(c)) return undefined;
+  if (want === 'distraction' && hasFlag(c.effects, 'blind')) return undefined; // visual: blind creatures can't see it
+  let best: { check: number; name: string } | undefined;
+  for (const o of Object.values(st.combatants)) {
+    const e = o.effects.find((x) => x.id === 'performance' && x.flags?.performing && x.source === want);
+    if (!e || e.perf?.check === undefined || isDead(o) || !isConscious(o)) continue;
+    if (o.id !== c.id && distanceFt(o.pos, o.sb.size, c.pos, c.sb.size) > 30) continue;
+    if (!best || e.perf.check > best.check) best = { check: e.perf.check, name: o.sb.name };
+  }
+  return best;
 }
 
 export const saveChance = (c: Combatant, type: 'fort' | 'ref' | 'will', dc: number, vs?: SaveVs) =>
@@ -246,7 +270,9 @@ function specialSaveBonus(c: Combatant, vs?: SaveVs): { value: number; source: s
     const b = x.saveBonusVs;
     if (b && vs && ((b.fear && vs.fear) || (b.charm && vs.charm)) && b.value > (e?.value ?? 0)) e = { value: b.value, source: b.source };
   }
-  const parts = [r, t, e].filter((x): x is { value: number; source: string } => !!x);
+  // Well-versed (bard, 2nd; not archaeologists): +4 against bardic performance, sonic and language-dependent effects.
+  const wv = vs && (vs.performance || vs.sonic || vs.language) && hasWellVersed(c.sheet) ? { value: WELL_VERSED, source: 'Well-versed' } : undefined;
+  const parts = [r, t, e, wv].filter((x): x is { value: number; source: string } => !!x);
   if (!parts.length) return undefined;
   if (parts.length === 1) return parts[0];
   return { value: parts.reduce((s, x) => s + x.value, 0), source: parts.map((x) => x.source).join(', ') };
@@ -491,6 +517,8 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
 
   const saveFor = (t: Combatant) => (spell.save ? rollSave(st, rng, t, spell.save.type, dc, spellVs(spell)) : { ok: false, line: '' });
 
+  // A hostile spell is an obvious threat: it breaks fascination and puts its targets "in the fight" (bard D3).
+  if (prebuffRound === undefined) for (const t of targets) if (t.id !== c.id && hostile(c, t)) hostileAct(st, t);
   // An offensive spell ends the caster's invisibility (attack-roll spells end it in attackRoll, after the bonus).
   if (!spell.attack && hasFlag(c.effects, 'invisible') && (spell.who === 'enemy' || targets.some((t) => hostile(c, t)))) {
     c.effects = c.effects.filter((e) => !e.flags?.invisible);
@@ -673,14 +701,14 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
         }
         if (s.ok && !(eff.kind === 'condition' && eff.onSave)) { lines.push(`${t.sb.name} resists.`); continue; }
         if (eff.kind === 'colorSpray') {
-          if (t.sb.hd <= 2) { const r = rng.die(4) + rng.die(4); addEffect(st, t, condition('unconsciousFx', r, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} collapses, unconscious for ${r} rounds!`); }
-          else if (t.sb.hd <= 4) { const r = rng.die(4); addEffect(st, t, condition('blinded', r, spell.name, { spellLevel: level, cl })); addEffect(st, t, condition('stunned', r, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} is blinded and stunned for ${r} round${r === 1 ? '' : 's'}!`); }
-          else { addEffect(st, t, condition('stunned', 1, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} is stunned for 1 round.`); }
+          if (t.sb.hd <= 2) { const r = rng.die(4) + rng.die(4); addSongFx(st, t, spell, dc, condition('unconsciousFx', r, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} collapses, unconscious for ${r} rounds!`); }
+          else if (t.sb.hd <= 4) { const r = rng.die(4); addSongFx(st, t, spell, dc, condition('blinded', r, spell.name, { spellLevel: level, cl })); addSongFx(st, t, spell, dc, condition('stunned', r, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} is blinded and stunned for ${r} round${r === 1 ? '' : 's'}!`); }
+          else { addSongFx(st, t, spell, dc, condition('stunned', 1, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} is stunned for 1 round.`); }
           continue;
         }
-        if (eff.kind === 'sleep') { addEffect(st, t, condition('asleep', durationRounds({ ...spell, duration: { perLevel: 1, unit: 'minute' } }, cl), spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} slumps to the sand, asleep!`); continue; }
+        if (eff.kind === 'sleep') { addSongFx(st, t, spell, dc, condition('asleep', durationRounds({ ...spell, duration: { perLevel: 1, unit: 'minute' } }, cl), spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} slumps to the sand, asleep!`); continue; }
         // generic condition
-        if (s.ok && eff.onSave) { addEffect(st, t, condition(eff.onSave.cond, eff.onSave.rounds, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} is ${eff.onSave.cond} for ${eff.onSave.rounds} round.`); continue; }
+        if (s.ok && eff.onSave) { addSongFx(st, t, spell, dc, condition(eff.onSave.cond, eff.onSave.rounds, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} is ${eff.onSave.cond} for ${eff.onSave.rounds} round.`); continue; }
         const rr = eff.rounds(cl);
         const rounds = typeof rr === 'string' ? rollDice(parseDice(rr), rng).total : rr;
         const extra: Partial<ActiveEffect> = { spellLevel: level, cl };
@@ -688,7 +716,7 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
         const fx = condition(eff.cond, rounds, spell.name, extra);
         if (eff.eachRound && spell.save) fx.flags = { ...fx.flags, saveEachRound: spell.save.type, saveDC: dc, saveVs: spellVs(spell) };
         if (spell.id === 'slow') fx.mods = [...fx.mods, { target: 'attack', value: -1, type: 'untyped', source: 'Slow' }, { target: 'ac', value: -1, type: 'untyped', source: 'Slow' }, { target: 'ref', value: -1, type: 'untyped', source: 'Slow' }];
-        addEffect(st, t, fx);
+        addSongFx(st, t, spell, dc, fx);
         if (spell.immunityRounds) addEffect(st, t, { id: `${spell.id}_immune`, name: `Immune to ${spell.name}`, source: spell.name, mods: [], rounds: spell.immunityRounds, total: spell.immunityRounds });
         lines.push(`${t.sb.name} is ${fx.name.toLowerCase()}${Number.isFinite(rounds) ? ` for ${rounds} round${rounds === 1 ? '' : 's'}` : ''}!`);
       }
@@ -753,6 +781,12 @@ export function spiritualWeaponAttack(st: BattleState, rng: Rng, c: Combatant) {
   for (let i = 0; i < (crit ? 2 : 1); i++) { const d = rollDice(p.dmg, rng); dmg += d.total; mech.push(`  ↳ force damage${crit ? ` ×${i + 1}` : ''}: ${d.text}`); }
   pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name}'s spiritual weapon strikes ${t.sb.name} for ${dmg}.`, mech, sfx: crit ? 'crit' : 'hit' });
   applyDamage(st, t, dmg, c);
+}
+
+/** addEffect for a save-based spell effect: sonic / language-dependent / pattern / figment effects remember their save, so a Countersong or Distraction can give a new one each round. */
+export function addSongFx(st: BattleState, t: Combatant, spell: SpellDef, dc: number, e: ActiveEffect) {
+  if (spell.save && spell.descriptors?.length && !e.flags?.saveEachRound) e.flags = { ...e.flags, songSave: spell.save.type, saveDC: dc, saveVs: spellVs(spell) };
+  addEffect(st, t, e);
 }
 
 export function addEffect(st: BattleState, t: Combatant, e: ActiveEffect) {

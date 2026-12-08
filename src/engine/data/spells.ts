@@ -54,6 +54,8 @@ export interface SpellDef {
   immunityRounds?: number;
   /** A fear effect (Fearless: halflings get +2 on the save). */
   fear?: boolean;
+  /** Descriptors that matter to bardic performance: countersong (sonic, language), distraction (pattern, figment). */
+  descriptors?: ('sonic' | 'language' | 'pattern' | 'figment')[];
   tags: ('damage' | 'buff' | 'heal' | 'control' | 'debuff' | 'utility')[];
   desc: string;
 }
@@ -127,7 +129,7 @@ const S: SpellDef[] = [
     save: { type: 'will', on: 'partial' }, tags: ['control'],
     effect: { kind: 'condition', cond: 'frightened', rounds: () => '1d4', onSave: { cond: 'shaken', rounds: 1 } },
     desc: 'A creature of 5 HD or less is frightened 1d4 rounds; on a save, shaken 1 round.' },
-  { id: 'command', name: 'Command (Halt)', school: 'enchantment', levels: { cleric: 1, witch: 1 }, cast: 'standard', range: 'close', who: 'enemy',
+  { id: 'command', name: 'Command (Halt)', school: 'enchantment', levels: { cleric: 1, witch: 1 }, descriptors: ['language'], cast: 'standard', range: 'close', who: 'enemy',
     save: { type: 'will', on: 'negates' }, tags: ['control'], effect: { kind: 'condition', cond: 'halted', rounds: () => 1 },
     desc: '"Halt!" — the target takes no actions on its next turn (Will negates).' },
   { id: 'doom', name: 'Doom', school: 'necromancy', levels: { cleric: 1 }, fear: true, cast: 'standard', range: 'medium', who: 'enemy', save: { type: 'will', on: 'negates' },
@@ -144,7 +146,7 @@ const S: SpellDef[] = [
   { id: 'burning_hands', name: 'Burning Hands', school: 'evocation', levels: { wizard: 1, magus: 1, witch: 1 }, cast: 'standard', range: 'personal', who: 'enemy',
     area: { shape: 'cone', ft: 15, origin: 'caster' }, save: { type: 'ref', on: 'half' }, tags: ['damage'],
     effect: { kind: 'damage', dice: (cl, up = 0) => `${minCl(cl, 5 + up)}d4`, capped: true, energy: 'fire' }, desc: '15-ft cone: 1d4 fire per level (max 5d4), Reflex half.' },
-  { id: 'color_spray', name: 'Color Spray', school: 'illusion', levels: { wizard: 1, magus: 1 }, cast: 'standard', range: 'personal', who: 'enemy',
+  { id: 'color_spray', name: 'Color Spray', school: 'illusion', levels: { wizard: 1, magus: 1 }, descriptors: ['pattern'], cast: 'standard', range: 'personal', who: 'enemy',
     area: { shape: 'cone', ft: 15, origin: 'caster' }, save: { type: 'will', on: 'negates' }, tags: ['control'], effect: { kind: 'colorSpray' },
     desc: '15-ft cone. ≤2 HD: unconscious 2d4 rounds; 3–4 HD: blinded & stunned 1d4 rounds; 5+ HD: stunned 1 round. Will negates. Blind creatures are immune.' },
   { id: 'sleep', name: 'Sleep', school: 'enchantment', levels: { wizard: 1, witch: 1, bard: 1 }, cast: 'full', range: 'medium', who: 'enemy',
@@ -232,7 +234,7 @@ const S: SpellDef[] = [
     desc: 'Humanoid paralyzed (helpless) 1 round/level; new Will save each round (full-round action).' },
   { id: 'scorching_ray', name: 'Scorching Ray', school: 'evocation', levels: { wizard: 2, magus: 2 }, cast: 'standard', range: 'close', who: 'enemy', attack: 'rangedTouch', tags: ['damage'],
     effect: { kind: 'damage', dice: () => '4d6', energy: 'fire' }, desc: 'Ranged touch ray: 4d6 fire (a second ray needs CL 7 — beyond E6).' },
-  { id: 'mirror_image', name: 'Mirror Image', school: 'illusion', levels: { wizard: 2, magus: 2, bard: 2 }, cast: 'standard', range: 'personal', who: 'self',
+  { id: 'mirror_image', name: 'Mirror Image', school: 'illusion', levels: { wizard: 2, magus: 2, bard: 2 }, descriptors: ['figment'], cast: 'standard', range: 'personal', who: 'self',
     duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', images: (cl) => `1d4+${Math.min(8, Math.floor(cl / 3))}` },
     desc: '1d4 + 1 per three levels illusory doubles; attacks may strike an image instead.' },
   { id: 'blur', name: 'Blur', school: 'illusion', levels: { wizard: 2, alchemist: 2, magus: 2, bard: 2 }, cast: 'standard', range: 'touch', who: 'ally', duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'],
@@ -273,10 +275,10 @@ const S: SpellDef[] = [
   { id: 'cacophonous_call', name: 'Cacophonous Call', school: 'enchantment', levels: { bard: 2 }, cast: 'standard', range: 'close', who: 'enemy',
     save: { type: 'will', on: 'negates' }, tags: ['control'], effect: { kind: 'condition', cond: 'nauseated', rounds: (cl) => cl },
     desc: 'A blaring cacophony in the mind: nauseated (a move action only) for 1 round/level (Will negates).' },
-  { id: 'distressing_tone', name: 'Distressing Tone', school: 'evocation', levels: { bard: 2 }, cast: 'standard', range: 'close', who: 'enemy',
+  { id: 'distressing_tone', name: 'Distressing Tone', school: 'evocation', levels: { bard: 2 }, descriptors: ['sonic'], cast: 'standard', range: 'close', who: 'enemy',
     save: { type: 'fort', on: 'negates' }, tags: ['debuff'], effect: { kind: 'condition', cond: 'sickened', rounds: (cl) => cl },
     desc: 'A tone that vibrates living flesh: sickened for 1 round/level (Fort negates). (One target here, the rules allow 1d4.)' },
-  { id: 'piercing_shriek', name: 'Piercing Shriek', school: 'evocation', levels: { bard: 2 }, cast: 'standard', range: 'medium', who: 'enemy',
+  { id: 'piercing_shriek', name: 'Piercing Shriek', school: 'evocation', levels: { bard: 2 }, descriptors: ['sonic'], cast: 'standard', range: 'medium', who: 'enemy',
     save: { type: 'fort', on: 'negates' }, tags: ['control'], effect: { kind: 'condition', cond: 'staggered', rounds: (cl) => cl },
     desc: 'A shriek only the target hears: staggered (one move or standard action a turn) for 1 round/level (Fort negates).' },
 

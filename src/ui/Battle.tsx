@@ -323,6 +323,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       kind === 'item' ? { type: 'useItem', item: weapon, target } :
       kind === 'bomb' ? { type: 'bomb', target, variant: weapon as BombVariant } :
       kind === 'bond' ? { type: 'huntersBond', target } :
+      kind === 'perf' ? { type: 'perform', id: weapon as Extract<Action, { type: 'perform' }>['id'], target, skill: lvl || undefined } :
+      kind === 'sug' ? { type: 'suggest', target, suggestion: weapon as Extract<Action, { type: 'suggest' }>['suggestion'] } :
       kind === 'flurry' ? { type: 'flurry', target, ki: weapon === 'ki', weapon: (actor.sb.weapons.find((w) => w.key === actor.wielded && w.kind === 'melee') ?? actor.sb.weapons.find((w) => w.weaponId === 'unarmed'))?.key ?? actor.wielded } :
       kind === 'sc' ?{ type: 'spellCombat', target, spell: weapon, level: +lvl, weapon: (actor.sb.weapons.find((w) => w.key === actor.wielded && w.kind === 'melee' && w.weaponId !== 'unarmed') ?? actor.sb.weapons.find((w) => w.kind === 'melee' && w.weaponId !== 'unarmed'))?.key ?? actor.wielded } :
       { type: 'trip', target };
@@ -356,7 +358,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     if (e.id === 'rage:on' || e.id === 'rage:off') return doAct({ type: 'rage', on: e.id === 'rage:on' });
     if (e.id === 'perf:end') return doAct({ type: 'endPerformance' });
     if (e.id === 'luck:on' || e.id === 'luck:off') return doAct({ type: 'luck', on: e.id === 'luck:on' });
-    if (e.id.startsWith('perf:')) return doAct({ type: 'perform', id: e.id.slice(5) as 'inspire_courage' });
+    if (e.id.startsWith('perf:')) return doAct({ type: 'perform', id: e.id.slice(5) as Extract<Action, { type: 'perform' }>['id'] });
     if (e.id.startsWith('sla:'))return doAct({ type: 'sla', spell: e.id.slice(4) });
     if (e.id.startsWith('edge:')) {
       if (!window.confirm('Cross the death-ward cage? Your magic is dispelled and you take 100 damage (and 100 more each round you stay). This will almost certainly kill your gladiator.')) return;

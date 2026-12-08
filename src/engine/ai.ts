@@ -11,7 +11,7 @@ import { droppedNearby, maneuverOdds, type ManeuverId } from './maneuvers';
 import { iterativeOffsets as iterativeOffsetsAi } from './character';
 import { planHex, castableSpells, channelInfo, concentrationBonus, defensiveDC, activeDomainPowers, planSpell, removable, saveChance, selectiveExclusions, spellExpectation } from './magic';
 import { SPELLS, rangeFt } from './data/spells';
-import { hostile, luckOn, performanceOf } from './combat';
+import { fascinateBlock, hostile, luckOn, performanceOf } from './combat';
 import type { AttackProfile, Pos } from './types';
 import { bombValue, canBomb, isAlchemist } from './alchemy';
 import { canSpellCombat, isMagus } from './magus';
@@ -56,6 +56,9 @@ function chooseTarget(st: BattleState, c: Combatant, foes: Combatant[]): Combata
     // familiars don't decide the bout either: only swat one that's in the way
     const real = foes.filter((f) => !f.companionOf);
     if (real.length) foes = real;
+    // Leave fascinated or "stand down" foes alone (an attack would free them) while others can be fought.
+    const calm = foes.filter((f) => f.effects.some((e) => e.flags?.breaksOnThreat));
+    if (calm.length && calm.length < foes.length) foes = foes.filter((f) => !calm.includes(f));
     const rivals = foes.filter((f) => f.team !== 'beast');
     const beastOnMe = foes.find((f) => f.team === 'beast' && (f.lastAttackedBy === c.id || threatens(f, c)));
     if (rivals.length && !(beastOnMe && c.ai !== 'brute' && dist(beastOnMe) < Math.min(...rivals.map(dist)))) foes = rivals;
@@ -84,6 +87,36 @@ export function nextAiAction(st: BattleState): Action {
     return st.turn.standard && !c.grapple ? { type: 'escape' } : { type: 'endTurn' };
   }
   return a;
+}
+
+/** Bard (BARD_PLAN 6.4): Suggestion on a fascinated foe; Countersong / Distraction against a lasting effect on its side; Fascinate on a foe not yet in the fight; otherwise Inspire Courage. */
+function bardAction(st: BattleState, c: Combatant, foes: Combatant[]): Action | undefined {
+  const lvl = c.sheet?.level ?? 1, running = performanceOf(c), left = c.perfLeft ?? 0;
+  const dist = (o: Combatant) => distanceFt(c.pos, c.sb.size, o.pos, o.sb.size);
+  const fascinated = foes.filter((o) => o.effects.some((e) => e.id === `fasc_${c.id}`));
+  if (running === 'fascinate') {
+    if (lvl >= 6) {
+      const t = fascinated.find((o) => o.sb.mod.int > -4 && !o.effects.some((e) => e.id === `sug_${c.id}`));
+      if (t) return { type: 'suggest', target: t.id, suggestion: 'stand_down' };
+    }
+    if (fascinated.length && lvl < 6) return undefined; // keep them entranced (free); allies leave them alone
+  }
+  // Countersong / Distraction only when a lasting effect of that kind is on the bard or a friend in range.
+  const needs = (kind: 'countersong' | 'distraction') => Object.values(st.combatants).some((o) => o.team === c.team && !o.companionOf && (o.id === c.id || dist(o) <= 30)
+    && o.effects.some((e) => e.flags?.songSave && (kind === 'countersong' ? e.flags.saveVs?.sonic || e.flags.saveVs?.language : e.flags.saveVs?.pattern || e.flags.saveVs?.figment)));
+  const want = needs('countersong') ? 'countersong' : needs('distraction') ? 'distraction' : undefined;
+  if (want && running !== want && left >= 2) return { type: 'perform', id: want };
+  if (want && running === want) return undefined;
+  // Fascinate: a foe that has not been drawn into the fight (D3), while its friends can be fought without it.
+  if (!running && left >= 3 && (c.ai === 'tactician' || c.ai === 'mastermind') && foes.length >= 2) {
+    const pick = foes.filter((f) => !fascinateBlock(st, c, f) && dist(f) >= 20).sort((x, y) => y.sb.hpMax - x.sb.hpMax)[0];
+    if (pick) return { type: 'perform', id: 'fascinate', target: pick.id };
+  }
+  if (running !== 'inspire_courage' && left >= 2) {
+    const near = foes.some((f) => dist(f) <= c.sb.speed * 2 + 30);
+    if (near) return { type: 'perform', id: 'inspire_courage' };
+  }
+  return undefined;
 }
 
 function decide(st: BattleState): Action {
@@ -123,9 +156,9 @@ function decide(st: BattleState): Action {
 
   // Bard: start Inspire Courage (standard action) once the fight is close, if enough rounds are left to matter
   // (BARD_PLAN 6.4). Kept up for free afterwards; the engine ends it when the rounds run out.
-  if (hasPerformance(c.sheet) && !performanceOf(c) && (c.perfLeft ?? 0) >= 2 && t.standard && !fx(c, 'stuck') && !c.grapple) {
-    const near = foes.some((f) => distanceFt(c.pos, c.sb.size, f.pos, f.sb.size) <= c.sb.speed * 2 + 30);
-    if (near) return { type: 'perform', id: 'inspire_courage' };
+  if (hasPerformance(c.sheet) && t.standard && !fx(c, 'stuck') && !c.grapple) {
+    const b = bardAction(st, c, foes);
+    if (b) return b;
   }
 
   // Archaeologist: luck (swift) once a foe is close, like rage; kept up until the rounds run out (BARD_PLAN 6.4 #8).

@@ -7,6 +7,7 @@ import { nextAiAction } from './ai';
 import { arenaOf } from './combat';
 import { squareLabel } from './data/arenas';
 import { SPELLS } from './data/spells';
+import { SUGGESTIONS } from './data/bard';
 import { CONSUMABLES } from './data/consumables';
 import { MANEUVERS } from './maneuvers';
 import { diceAvg } from './dice';
@@ -148,7 +149,13 @@ function explain(st: BattleState, c: Combatant, a: Action): string {
     case 'martialFlex': return `Martial flexibility: borrow the ${featName(a.feat)} technique for the next 10 rounds (it takes a move action). Brawlers can learn a new trick in the middle of a fight!`;
     case 'mutagen': return 'Drink your mutagen: it makes you stronger (or quicker, or tougher) and toughens your skin for the whole fight.';
     case 'rage': return a.on ? 'Rage! You get stronger and tougher, but a little easier to hit, and you can\'t cast spells. Afterwards you\'ll be tired.' : 'Stop raging (you\'ll be tired for a while).';
-    case 'perform': return 'Sing to inspire your side: you and your friends hit a little more often and a little harder, and are braver against fear.';
+    case 'perform':
+      return a.id === 'countersong' ? 'Sing a countersong: friends and foes near you can use your song instead of a saving throw against sound and word magic, if it is better.'
+        : a.id === 'distraction' ? 'Perform a distraction: creatures near you who can see you can use your act instead of a saving throw against illusions of patterns and figments, if it is better.'
+        : a.id === 'fascinate' ? `Fascinate ${a.target ? name(a.target) : 'a foe'}: if they fail the save they stand and stare at you instead of fighting. It only works on someone not yet in the fight, and any attack on them breaks the spell.`
+        : a.id === 'inspire_competence' ? `Inspire competence in ${a.target ? name(a.target) : 'a friend'}: a bonus on one skill while they hear you (not on yourself).`
+        : 'Sing to inspire your side: you and your friends hit a little more often and a little harder, and are braver against fear.';
+    case 'suggest': return `Whisper a suggestion to the fascinated ${name(a.target)}: "${SUGGESTIONS[a.suggestion].name}". If they fail the save they stop fighting until someone hurts them.`;
     case 'luck': return a.on ? 'Call on your luck: for a while everything you try goes a little better (attacks, damage, saves and skills).' : 'Save the rest of your luck for later.';
     case 'endPerformance': return 'Stop your song to save it for later.';
     case 'sla': return 'Use your race\'s magic power.';
