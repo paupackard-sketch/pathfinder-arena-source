@@ -2,7 +2,7 @@ import { parseDice, rollDice, diceAvg } from './dice';
 import { sneakSidesFor } from './data/archetypes';
 import { METAMAGIC, canIntensify, capUp, parsePrepared, type Metamagic } from './data/spells';
 import { SPELLS, DOMAINS, rangeFt, durationRounds, spellLevelFor, spellsPerDay, bonusSpells, type SpellDef, type DomainPower } from './data/spells';
-import { hasRevelation, isSpontaneous, oracleKnown } from './data/oracle';
+import { hasRevelation, isSpontaneous, spellsKnownFor } from './data/oracle';
 import { charmedLifeBonus } from './swash';
 import { MUTAGEN_PENALTY, hasMutagen, mutagenRounds } from './data/alchemy';
 import { condition, hasFlag, maxFlag, type ActiveEffect } from './effects';
@@ -34,12 +34,14 @@ export interface Slot { spell: string; level: number; used: boolean; meta?: Meta
 export function buildSlots(c: Combatant): Slot[] {
   const sheet = c.sheet;
   if (sheet && isSpontaneous(sheet.classId)) {
-    c.known = oracleKnown(sheet);
+    c.known = spellsKnownFor(sheet);
     const perDay = spellsPerDay(sheet.classId, sheet.level);
     const mod = c.sb.caster?.statMod ?? 0;
     const slots: Slot[] = [];
+    // PF1: a caster needs a casting score of 10 + spell level to cast a spell of that level.
+    const score = c.sb.abilities?.[c.sb.caster?.stat ?? 'cha'] ?? 99;
     if (c.known[0]?.length) slots.push({ spell: '*', level: 0, used: false });
-    for (let L = 1; L < perDay.length; L++) for (let i = 0; i < perDay[L] + bonusSpells(mod, L); i++) slots.push({ spell: '*', level: L, used: false });
+    for (let L = 1; L < perDay.length; L++) { if (score < 10 + L) break; for (let i = 0; i < perDay[L] + bonusSpells(mod, L); i++) slots.push({ spell: '*', level: L, used: false }); }
     return slots;
   }
   const prepared = sheet?.spells ?? [];

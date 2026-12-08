@@ -14,7 +14,7 @@ import { featName } from '../engine/data/feats';
 import { WEAPONS } from '../engine/data/items';
 import { CONSUMABLES } from '../engine/data/consumables';
 import { SPELLS, canIntensify, durationRounds, spellLevelFor, spellsPerDay } from '../engine/data/spells';
-import { CURSES, MYSTERIES, ORACLE_KNOWN, activeRevelations, isSpontaneous, oracleKnown } from '../engine/data/oracle';
+import { CURSES, MYSTERIES, activeRevelations, isSpontaneous, knownCountsFor, spellsKnownFor } from '../engine/data/oracle';
 import { FAVORED_ENEMIES } from '../engine/data/ranger';
 import { TRAINABLE_MANEUVERS, maneuverLabel } from '../engine/maneuvers';
 import { ABILITIES, type Ability, type CharacterSheet } from '../engine/types';
@@ -346,7 +346,7 @@ function Train({ state, mutate }: { state: CampaignState; mutate: (f: (s: Campai
   const isCaster = !!casterStatFor(g.classId);
   const alch = g.classId === 'alchemist';
   const spont = isSpontaneous(g.classId);
-  const knownNow = spont ? oracleKnown(g) : [];
+  const knownNow = spont ? spellsKnownFor(g) : [];
   const perDay = spellsPerDay(g.classId, g.level, g.archetype);
   return (
     <div className="train">
@@ -405,7 +405,7 @@ function Train({ state, mutate }: { state: CampaignState; mutate: (f: (s: Campai
             const list = [...Object.values(SPELLS).filter((s) => spellLevelFor(s, g.classId) === L), ...intensified];
             return (
               <div key={L} className="spell-level">
-                <b>{L === 0 ? 'Cantrips / orisons' : `Level ${L}`}</b> <span className="small muted">{spont ? `known (${knownNow[L]?.length ?? 0}/${ORACLE_KNOWN[Math.max(1, Math.min(6, g.level))][L] ?? 0}${L > 0 ? ' + cure' : ''}): ${(knownNow[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}` : `prepared: ${(g.spells?.[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}`}</span>
+                <b>{L === 0 ? 'Cantrips / orisons' : `Level ${L}`}</b> <span className="small muted">{spont ? `known (${knownNow[L]?.length ?? 0}/${knownCountsFor(g.classId, g.level)[L] ?? 0}${L > 0 && g.classId === 'oracle' ? ' + cure' : ''}): ${(knownNow[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}` : `prepared: ${(g.spells?.[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}`}</span>
                 <div className="chips">
                   {list.map((s) => (
                     <button key={s.id} className={`chip ${pri.includes(s.id) ? 'on' : ''}`} title={s.desc}
@@ -536,7 +536,7 @@ function PreBuffs({ state, mutate }: { state: CampaignState; mutate: (f: (s: Cam
     ...(hasMutagen(g) ? [{ id: 'mutagen', name: 'Mutagen' }] : []),
     ...(activeRevelations(g).includes('ice_armor') ? [{ id: 'ice_armor', name: 'Ice Armor (revelation)' }] : []),
     // Spontaneous casters: known spells that are buffs lasting at least 1 minute.
-    ...(isSpontaneous(g.classId) ? [...new Set(oracleKnown(g).flat())].filter((id) => SPELLS[id]?.tags.includes('buff') && durationRounds(SPELLS[id], g.level) >= 10).map((id) => ({ id, name: SPELLS[id].name })) : []),
+    ...(isSpontaneous(g.classId) ? [...new Set(spellsKnownFor(g).flat())].filter((id) => SPELLS[id]?.tags.includes('buff') && durationRounds(SPELLS[id], g.level) >= 10).map((id) => ({ id, name: SPELLS[id].name })) : []),
     ...(RACES[g.raceId]?.spellLike ?? []).filter((id) => SPELLS[id] && durationRounds(SPELLS[id], g.level) >= 10).map((id) => ({ id: `sla:${id}`, name: `${SPELLS[id].name} (racial)` })),
     ...[...new Set((g.spells ?? []).flat())].filter((id) => SPELLS[id]?.tags.includes('buff') && durationRounds(SPELLS[id], cl) >= 10).map((id) => ({ id, name: SPELLS[id].name })),
     ...[...new Set(g.items ?? [])].filter((id) => {

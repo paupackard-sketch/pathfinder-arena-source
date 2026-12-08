@@ -178,6 +178,20 @@ const STYLES: Style[] = [
     spells: [['guidance', 'resistance', 'virtue', 'stabilize'], ['obscuring_mist', 'shield_of_faith', 'bless', 'doom'],
       ['hold_person', 'spiritual_weapon', 'aid'], ['searing_light', 'blindness']],
     preBuffs: ['shield_of_faith', 'bless'] },
+  { id: 'warsinger', label: 'Warsinger', classId: 'bard', abilities: { str: 12, dex: 14, con: 12, int: 10, wis: 10, cha: 17 },
+    weapons: [{ id: 'rapier' }, { id: 'shortbow' }], armorPrefs: ['chain_shirt', 'studded_leather', 'leather'], shield: 'buckler',
+    feats: ['weapon_finesse', 'dodge', 'improved_initiative', 'toughness', 'iron_will', 'weapon_focus:rapier'],
+    races: ['human', 'half_elf', 'elf', 'drow', 'tiefling', 'aasimar'], items: ['potion_clw', 'potion_clw'],
+    spells: [['daze', 'resistance', 'flare'], ['cure_light_wounds', 'cause_fear', 'sleep', 'vanish', 'expeditious_retreat'],
+      ['heroism', 'mirror_image', 'hold_person', 'cats_grace', 'blur'], []],
+    preBuffs: ['resistance', 'heroism', 'cats_grace'] },
+  { id: 'enchanter_bard', label: 'Enchanter bard', classId: 'bard', abilities: { str: 10, dex: 14, con: 12, int: 10, wis: 10, cha: 18 },
+    weapons: [{ id: 'light_crossbow' }, { id: 'rapier' }], armorPrefs: ['chain_shirt', 'studded_leather', 'leather'],
+    feats: ['dodge', 'improved_initiative', 'toughness', 'iron_will', 'point_blank_shot'],
+    races: ['human', 'half_elf', 'elf', 'drow', 'tiefling'], items: ['potion_clw', 'potion_clw'],
+    spells: [['daze', 'resistance', 'flare'], ['sleep', 'cause_fear', 'cure_light_wounds', 'grease', 'vanish'],
+      ['hold_person', 'glitterdust', 'heroism', 'mirror_image', 'blindness', 'blur'], []],
+    preBuffs: ['resistance', 'heroism'] },
   { id: 'fencer', label: 'Fencer', classId: 'swashbuckler', abilities: { str: 10, dex: 17, con: 14, int: 10, wis: 10, cha: 16 },
     weapons: [{ id: 'rapier' }, { id: 'light_crossbow' }], armorPrefs: ['studded_leather', 'leather'],
     feats: ['dodge', 'weapon_focus:rapier', 'combat_reflexes', 'improved_initiative', 'mobility', 'toughness'],
@@ -231,7 +245,8 @@ const STYLES: Style[] = [
     preBuffs: ['mage_armor', 'false_life', 'mirror_image', 'shield'], familiar: 'weasel' },
 ];
 
-export const STYLE_LIST = STYLES.map((s) => ({ id: s.id, label: s.label, classId: s.classId }));
+// Styles of a class that is still hidden (not playable yet, e.g. the bard) are not offered to the campaign or league.
+export const STYLE_LIST = STYLES.filter((s) => CLASSES[s.classId].playable).map((s) => ({ id: s.id, label: s.label, classId: s.classId }));
 
 /** Styles a player can start from (campaign creator): the full template for a style id. */
 export function styleTemplate(id: string) {
@@ -288,6 +303,10 @@ const ENTRANCES: Record<string, string[]> = {
   swashbuckler: [
     '{n} vaults onto the barrier, sweeps a feathered hat to the stands, and drops lightly onto the sand. "En garde!"',
     'A flourish of the blade, a wink to the crowd: {n} has arrived, and knows it.',
+  ],
+  bard: [
+    '{n} strides in humming, tunes a lute no one else could afford, and bows to every corner of the stands.',
+    'A flourish of the cloak and a rhyme for the crowd: {n} is here to make the arena sing.',
   ],
   oracle: [
     '{n} drifts in, eyes unfocused, murmuring to a voice no one else can hear. The air turns damp and cold.',

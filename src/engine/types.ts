@@ -117,7 +117,7 @@ export interface ClassDef {
   hd: number;
   bab: 'full' | 'threeQuarter' | 'half';
   goodSaves: ('fort' | 'ref' | 'will')[];
-  weaponProf: 'simple' | 'martial' | 'rogue' | 'wizard' | 'cleric' | 'monk' | 'brawler';
+  weaponProf: 'simple' | 'martial' | 'rogue' | 'wizard' | 'cleric' | 'monk' | 'brawler' | 'bard';
   armorProf: ('light' | 'medium' | 'heavy' | 'shield' | 'tower')[];
   bonusFeatLevels?: number[];
   role: string;

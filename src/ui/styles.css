@@ -400,7 +400,7 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 @media (min-width: 1100px) {
   .battle {
     height: calc(100dvh - 52px); max-width: none; overflow: hidden; padding: 8px; gap: 8px;
-    grid-template-columns: minmax(0, 1fr) clamp(360px, 31vw, 480px);
+    grid-template-columns: minmax(0, 1fr) clamp(330px, 27vw, 480px);
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas: 'init init' 'map deck' 'log deck';
   }
@@ -623,3 +623,13 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .resume-bout .resume-why { color: var(--red); margin-top: 4px; }
 .resume-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 760px) { .resume-actions { width: 100%; } .resume-actions button { flex: 1; min-height: 44px; } }
+
+/* ---------- battle result pop-ups (popups.ts): red damage, pixel look, quick while speeding up ---------- */
+.map-pop.pop-dmg { fill: #ff4a3a; }
+.map-pop.pop-hits { fill: #fcfcfc; font-size: 13px; }
+.map-pop.pop-save { fill: #58f898; font-size: 13px; }
+.map-pop.pop-fail { fill: #f87858; font-size: 13px; }
+.map-pop.pop-ineffective { fill: #c8c8c8; font-size: 13px; }
+.pops-fast .map-pop, .pops-fast .attack-arrow { animation-duration: 0.45s; }
+@keyframes popFade { 0% { opacity: 0; } 12% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .map-pop { animation-name: popFade; } .attack-arrow { animation: none; opacity: 0.9; } .mw-line, .mw-crit { animation: none; } }

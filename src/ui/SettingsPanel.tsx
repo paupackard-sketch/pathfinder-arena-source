@@ -35,8 +35,8 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
         <label className="row"><span>Message windows (foes · what just happened · your party)</span>
           <input type="checkbox" checked={settings.messageWindows} onChange={(e) => set('messageWindows', e.target.checked)} />
         </label>
-        <label className="row"><span>Full battle log (scrolling)</span>
-          <input type="checkbox" checked={settings.showLog} onChange={(e) => set('showLog', e.target.checked)} />
+        <label className="row"><span>Full battle log (scrolling; off = message windows only, the log opens from a button)</span>
+          <input type="checkbox" checked={settings.fullLog} onChange={(e) => set('fullLog', e.target.checked)} />
         </label>
         <label className="row"><span>Map labels: names, status icons, damage pop-ups</span>
           <input type="checkbox" checked={settings.mapLabels} onChange={(e) => set('mapLabels', e.target.checked)} />

@@ -11,7 +11,7 @@ export interface Settings {
   humanRoundCap: number; // draw after N rounds when a human plays (0 = no limit)
   coach: boolean; // suggested move + plain-words lesson on your turn
   heroPointsSandbox: boolean; // hero points for human gladiators in Sandbox (PF1 APG optional rule)
-  showLog: boolean; // the continuous battle log (the message windows always show the latest action)
+  fullLog: boolean; // the full scrolling battle log under the map (off: only the message windows; the log opens from a button). New key; the old showLog is ignored
   messageWindows: boolean; // retro message windows under the map: foes, the action in sequence, your party
   mapLabels: boolean; // name tags, status icons and floating results on the map
   victoryScene: boolean; // pixel-art victory / defeat scene at the end of a bout
@@ -20,7 +20,7 @@ export interface Settings {
   artStyle: 'arena' | 'tiles' | 'drawn'; // 'arena' = new AI-made arena tileset (characters still Kenney for now); 'tiles' = Kenney Tiny Dungeon (CC0) map tiles and characters; 'drawn' = the code-drawn look
 }
 
-export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, showLog: true, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc' };
+export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc' };
 
 const KEY = 'pfarena.settings.v1';
 const ART_MIGRATED = 'pfarena.artStyle.arenaDefault';

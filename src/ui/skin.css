@@ -242,13 +242,14 @@ button.game-card:hover { border-image: none; }
 @media (min-width: 1100px) {
   .battle .map-wrap { gap: 6px; }
   .battle .map-stage { flex: 1 1 auto; }
-  .battle .map-fit { flex: 1 1 0; overflow: hidden; }
+  .battle .map-fit { flex: 1 1 0; overflow: hidden; min-height: 240px; }
   .battle .map-fit > .map { height: auto; }
   .map-side { flex: none; }
 }
-/* wide screens: forecast and message windows sit beside the map instead of under it */
-@media (min-width: 1300px) {
-  .battle .map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) clamp(250px, 26vw, 340px); grid-template-rows: minmax(0, 1fr); gap: 8px; }
+/* docked layout (1100 px and up): forecast and message windows sit beside the map instead of under it.
+   Below 1300 px they used to stack under the map and squeeze the board to nothing (check of 2026-12-08). */
+@media (min-width: 1100px) {
+  .battle .map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) clamp(230px, 20vw, 340px); grid-template-rows: minmax(0, 1fr); gap: 8px; }
   .battle .map-side { min-height: 0; overflow-y: auto; }
   .map-side .forecast { grid-template-columns: 1fr; }
   .map-side .forecast .fc-box { order: -1; }

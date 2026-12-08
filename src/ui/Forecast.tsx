@@ -110,7 +110,7 @@ export function Forecast({ st, actor, other, entry, tp, aimed, area, onBack, onC
               <button className="ghost" onClick={onBack}>◂ Back</button>
               {area.aimed && <button className="primary" onClick={onConfirm}>Confirm ⏎</button>}
             </div>
-            {area.allies && <div className="small muted">{area.aimed ? `Click ${area.at} again, or Confirm, to cast anyway.` : `Click ${area.at} to aim, then again to cast.`}</div>}
+<div className="small muted">{area.aimed ? `Click ${area.at} again, or Confirm, to cast${area.allies ? ' anyway' : ''}. Esc cancels.` : `Click ${area.at} to aim, then again to cast.`}</div>
           </>
         ) : entry && tp && !tp.ok ? (
           <><div className="small muted">{entry.label.split(' — ')[0]} → {tp.targetName}</div><div className="warn small">{tp.reason ?? 'Not a valid target.'}</div></>

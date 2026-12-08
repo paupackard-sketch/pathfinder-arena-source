@@ -1,5 +1,6 @@
 import type { CharacterSheet } from '../types';
 import { SPELLS, spellLevelFor } from './spells';
+import { bardKnownCounts } from './bard';
 
 // PF1 Advanced Player's Guide oracle (OGL), levels 1–6 (E6). The oracle casts spontaneously from the cleric list.
 
@@ -8,10 +9,12 @@ import { SPELLS, spellLevelFor } from './spells';
 export const ORACLE_KNOWN: Record<number, number[]> = { 1: [4, 2], 2: [5, 2], 3: [5, 3], 4: [6, 3, 1], 5: [6, 4, 2], 6: [7, 4, 2, 1] };
 
 /** Classes that cast spontaneously (spells known + free slots). */
-export const SPONTANEOUS = new Set(['oracle']);
+export const SPONTANEOUS = new Set(['oracle', 'bard']);
 export const isSpontaneous = (classId?: string) => !!classId && SPONTANEOUS.has(classId);
 /** Which class list a spontaneous caster uses. */
-export const SPELL_LIST_OF: Record<string, string> = { oracle: 'cleric' };
+export const SPELL_LIST_OF: Record<string, string> = { oracle: 'cleric', bard: 'bard' };
+/** Spells known per spell level (index = spell level) for a spontaneous class at a level. */
+export const knownCountsFor = (classId: string, level: number): number[] => (classId === 'bard' ? bardKnownCounts(level) : ORACLE_KNOWN[Math.max(1, Math.min(6, level))]);
 
 /** Cure or inflict spells the oracle knows for free (chosen at 1st level: `channel` positive = cure, negative = inflict). */
 const CURE = ['cure_light_wounds', 'cure_moderate_wounds', 'cure_serious_wounds'];
@@ -70,14 +73,20 @@ export function activeRevelations(sheet?: CharacterSheet): string[] {
 export const flickerUses = (sheet: CharacterSheet) => Math.max(1, Math.floor(sheet.level / 2)) + (sheet.feats ?? []).filter((f) => f === 'abundant_revelations' || f.startsWith('abundant_revelations:')).length;
 export const hasRevelation = (sheet: CharacterSheet | undefined, id: string) => activeRevelations(sheet).includes(id);
 
-/** All spells known per spell level: chosen spells (trimmed to the table) plus the free cure/inflict spells. */
-export function oracleKnown(sheet: CharacterSheet): string[][] {
-  const counts = ORACLE_KNOWN[Math.max(1, Math.min(6, sheet.level))];
+/**
+ * All spells known per spell level for a spontaneous caster (oracle or bard): the chosen spells (only those on the
+ * class's own list at that level, trimmed to the table). The oracle also knows a free cure/inflict spell per level.
+ */
+export function spellsKnownFor(sheet: CharacterSheet): string[][] {
+  const counts = knownCountsFor(sheet.classId, sheet.level);
+  const oracle = sheet.classId === 'oracle';
   const free = sheet.channel === 'negative' ? INFLICT : CURE;
   return counts.map((n, L) => {
-    // Only spells on the oracle (cleric) list at this level count.
-    const chosen = [...new Set(sheet.spellsKnown?.[L] ?? [])].filter((id) => SPELLS[id] && spellLevelFor(SPELLS[id], 'oracle') === L).slice(0, n);
-    const bonus = L >= 1 && free[L - 1] && SPELLS[free[L - 1]] ? [free[L - 1]] : [];
+    // Only spells on the class's list at this level count.
+    const chosen = [...new Set(sheet.spellsKnown?.[L] ?? [])].filter((id) => SPELLS[id] && spellLevelFor(SPELLS[id], sheet.classId) === L).slice(0, n);
+    const bonus = oracle && L >= 1 && free[L - 1] && SPELLS[free[L - 1]] ? [free[L - 1]] : [];
     return [...new Set([...chosen, ...bonus])];
   });
 }
+/** Kept under its old name for the oracle's call sites. */
+export const oracleKnown = spellsKnownFor;

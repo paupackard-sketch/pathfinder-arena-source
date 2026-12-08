@@ -79,6 +79,13 @@ const C: ClassDef[] = [
     blurb: 'Prepared arcane spells (Int) kept in her familiar, and hexes: Slumber, Evil Eye and more — supernatural curses that need no spell slot. A patron adds spells.',
     playable: true, primary: ['int', 'dex', 'con', 'wis', 'cha', 'str'], unlockWins: 19,
   },
+  {
+    id: 'bard', name: 'Bard', hd: 8, bab: 'threeQuarter', goodSaves: ['ref', 'will'], weaponProf: 'bard',
+    armorProf: ['light', 'shield'], role: 'Arcane caster',
+    blurb: 'Spontaneous arcane spells (Cha) from the bard list, cast in light armor without spell failure, and a sword at your side. Bardic performance arrives in a later update.',
+    // Hidden from the class picker until bardic performance is built (planning/BARD_PLAN.md 6.6); the engine already runs it.
+    playable: false, primary: ['cha', 'dex', 'con', 'str', 'wis', 'int'], unlockWins: 21,
+  },
   // ---- PF1 Core NPC classes: the arena's trainees on the easiest settings (never offered to players) ----
   {
     id: 'warrior', name: 'Warrior', hd: 10, bab: 'full', goodSaves: ['fort'], weaponProf: 'martial',
@@ -94,7 +101,7 @@ const C: ClassDef[] = [
 
 /** The ability score a class prepares spells or extracts with. */
 export const casterStatFor = (classId: string): 'int' | 'wis' | 'cha' | undefined =>
-  classId === 'cleric' || classId === 'ranger' ? 'wis' : classId === 'wizard' || classId === 'witch' || classId === 'alchemist' || classId === 'magus' ? 'int' : classId === 'oracle' ? 'cha' : undefined;
+  classId === 'cleric' || classId === 'ranger' ? 'wis' : classId === 'wizard' || classId === 'witch' || classId === 'alchemist' || classId === 'magus' ? 'int' : classId === 'oracle' || classId === 'bard' ? 'cha' : undefined;
 
 // ---- Magus (PF1 Ultimate Magic) ----
 /** Arcane pool: ½ magus level (minimum 1) + Int modifier. */
@@ -130,6 +137,8 @@ export function saveFor(c: ClassDef, save: 'fort' | 'ref' | 'will', level: numbe
 
 const ROGUE_WEAPONS = ['dagger', 'heavy_mace', 'morningstar', 'quarterstaff', 'spear', 'longspear', 'javelin', 'sling', 'light_crossbow', 'rapier', 'short_sword', 'shortbow', 'unarmed'];
 const CLERIC_WEAPONS = ['dagger', 'heavy_mace', 'morningstar', 'quarterstaff', 'spear', 'longspear', 'javelin', 'sling', 'light_crossbow', 'unarmed'];
+// Bard: simple weapons plus longsword, rapier, sap, short sword, shortbow (composite too), whip (the game has no sap, whip or composite shortbow yet).
+const BARD_WEAPONS = ['longsword', 'rapier', 'sap', 'short_sword', 'shortbow', 'composite_shortbow', 'whip'];
 const WIZARD_WEAPONS = ['dagger', 'quarterstaff', 'light_crossbow', 'unarmed'];
 // Monk: club, crossbows, dagger, handaxe, javelin, kama, nunchaku, quarterstaff, sai, shortspear, short sword, shuriken, siangham, sling, spear.
 const MONK_WEAPONS = ['club', 'light_crossbow', 'heavy_crossbow', 'dagger', 'handaxe', 'javelin', 'kama', 'nunchaku', 'quarterstaff', 'sai', 'shortspear', 'short_sword', 'shuriken', 'siangham', 'sling', 'spear', 'unarmed'];
@@ -167,6 +176,7 @@ export function isProficient(c: ClassDef, weaponId: string, weaponProf: 'simple'
     case 'rogue': return ROGUE_WEAPONS.includes(weaponId);
     case 'cleric': return CLERIC_WEAPONS.includes(weaponId);
     case 'wizard': return WIZARD_WEAPONS.includes(weaponId);
+    case 'bard': return weaponProf === 'simple' || BARD_WEAPONS.includes(weaponId);
     case 'monk': return MONK_WEAPONS.includes(weaponId);
     // Brawler: simple weapons, handaxe, short sword, and the close weapon group (cestus, gauntlets, shield bash…).
     case 'brawler': return weaponProf === 'simple' || ['handaxe', 'short_sword', 'cestus', 'spiked_gauntlet', 'punching_dagger', 'unarmed'].includes(weaponId);

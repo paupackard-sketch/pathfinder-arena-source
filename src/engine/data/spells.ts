@@ -2,6 +2,7 @@ import type { Modifier } from '../types';
 import type { ConditionId, EffectFlags } from '../effects';
 import { EXTRACTS_PER_DAY } from './alchemy';
 import { RANGER_PER_DAY } from './ranger';
+import { BARD_PER_DAY } from './bard';
 import { archetypePerDay } from './archetypes';
 // Oracle per-day table (inlined to avoid a circular import with data/oracle.ts, which reads SPELLS).
 const ORACLE_PER_DAY: Record<number, number[]> = { 1: [0, 3], 2: [0, 4], 3: [0, 5], 4: [0, 6, 3], 5: [0, 6, 4], 6: [0, 6, 5, 3] };
@@ -37,7 +38,7 @@ export interface SpellDef {
   name: string;
   school: string;
   /** Spell level per class list (alchemist = extract formula level). */
-  levels: { cleric?: number; wizard?: number; alchemist?: number; magus?: number; ranger?: number; witch?: number };
+  levels: { cleric?: number; wizard?: number; alchemist?: number; magus?: number; ranger?: number; witch?: number; bard?: number };
   cast: 'standard' | 'full';
   range: SpellRange;
   who: Who;
@@ -85,7 +86,7 @@ const S: SpellDef[] = [
     duration: { base: 1, unit: 'minute' }, tags: ['buff'],
     effect: { kind: 'buff', mods: () => [m('attack', 1, 'competence', 'Guidance'), m('fort', 1, 'competence', 'Guidance'), m('ref', 1, 'competence', 'Guidance'), m('will', 1, 'competence', 'Guidance')], flags: { dischargeOnAttack: true, dischargeOnSave: true } },
     desc: '+1 competence on your next attack roll or saving throw (1 min or until used).' },
-  { id: 'resistance', name: 'Resistance', school: 'abjuration', levels: { cleric: 0, wizard: 0, witch: 0 }, cast: 'standard', range: 'touch', who: 'ally',
+  { id: 'resistance', name: 'Resistance', school: 'abjuration', levels: { cleric: 0, wizard: 0, witch: 0, bard: 0 }, cast: 'standard', range: 'touch', who: 'ally',
     duration: { base: 1, unit: 'minute' }, tags: ['buff'],
     effect: { kind: 'buff', mods: () => [m('fort', 1, 'resistance', 'Resistance'), m('ref', 1, 'resistance', 'Resistance'), m('will', 1, 'resistance', 'Resistance')] },
     desc: '+1 resistance bonus on saves for 1 minute.' },
@@ -93,14 +94,14 @@ const S: SpellDef[] = [
     duration: { base: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', tempHp: () => '1' }, desc: '+1 temporary hit point for 1 minute.' },
   { id: 'stabilize', name: 'Stabilize', school: 'conjuration', levels: { cleric: 0, witch: 0 }, cast: 'standard', range: 'close', who: 'any', tags: ['heal'],
     effect: { kind: 'stabilize' }, desc: 'A dying creature becomes stable.' },
-  { id: 'daze', name: 'Daze', school: 'enchantment', levels: { wizard: 0, magus: 0, witch: 0 }, cast: 'standard', range: 'close', who: 'enemy', humanoidOnly: true, maxHd: 4,
+  { id: 'daze', name: 'Daze', school: 'enchantment', levels: { wizard: 0, magus: 0, witch: 0, bard: 0 }, cast: 'standard', range: 'close', who: 'enemy', humanoidOnly: true, maxHd: 4,
     save: { type: 'will', on: 'negates' }, tags: ['control'], effect: { kind: 'condition', cond: 'dazed', rounds: () => 1 }, immunityRounds: 10,
     desc: 'A humanoid of 4 HD or less is dazed for 1 round (Will negates); then immune to Daze for 1 minute.' },
   { id: 'ray_of_frost', name: 'Ray of Frost', school: 'evocation', levels: { wizard: 0, magus: 0 }, cast: 'standard', range: 'close', who: 'enemy', attack: 'rangedTouch',
     tags: ['damage'], effect: { kind: 'damage', dice: () => '1d3', energy: 'cold' }, desc: 'Ranged touch: 1d3 cold.' },
   { id: 'acid_splash', name: 'Acid Splash', school: 'conjuration', levels: { wizard: 0, magus: 0 }, cast: 'standard', range: 'close', who: 'enemy', attack: 'rangedTouch',
     tags: ['damage'], effect: { kind: 'damage', dice: () => '1d3', energy: 'acid' }, desc: 'Ranged touch: 1d3 acid.' },
-  { id: 'flare', name: 'Flare', school: 'evocation', levels: { wizard: 0, magus: 0 }, cast: 'standard', range: 'close', who: 'enemy', save: { type: 'fort', on: 'negates' },
+  { id: 'flare', name: 'Flare', school: 'evocation', levels: { wizard: 0, magus: 0, bard: 0 }, cast: 'standard', range: 'close', who: 'enemy', save: { type: 'fort', on: 'negates' },
     tags: ['debuff'], effect: { kind: 'condition', cond: 'dazzled', rounds: () => 10 }, desc: 'Dazzled (−1 attack) for 1 minute (Fort negates).' },
 
   // ---------------- level 1 ----------------
@@ -114,15 +115,15 @@ const S: SpellDef[] = [
     duration: { base: 1, unit: 'minute' }, tags: ['buff'],
     effect: { kind: 'buff', mods: (cl) => { const b = Math.max(1, Math.min(3, Math.floor(cl / 3))); return [m('attack', b, 'luck', 'Divine Favor'), m('damage', b, 'luck', 'Divine Favor')]; } },
     desc: '+1 luck on attack and weapon damage per 3 levels (min +1, max +3) for 1 minute.' },
-  { id: 'cure_light_wounds', name: 'Cure Light Wounds', school: 'conjuration', levels: { cleric: 1, alchemist: 1, witch: 1 }, cast: 'standard', range: 'touch', who: 'ally', tags: ['heal'],
+  { id: 'cure_light_wounds', name: 'Cure Light Wounds', school: 'conjuration', levels: { cleric: 1, alchemist: 1, witch: 1, bard: 1 }, cast: 'standard', range: 'touch', who: 'ally', tags: ['heal'],
     effect: { kind: 'heal', dice: (cl) => `1d8+${minCl(cl, 5)}` }, desc: 'Heal 1d8 + CL (max +5).' },
   { id: 'inflict_light_wounds', name: 'Inflict Light Wounds', school: 'necromancy', levels: { cleric: 1, witch: 1 }, cast: 'standard', range: 'touch', who: 'enemy', attack: 'meleeTouch',
     save: { type: 'will', on: 'half' }, tags: ['damage'], effect: { kind: 'damage', dice: (cl) => `1d8+${minCl(cl, 5)}`, energy: 'negative energy' },
     desc: 'Melee touch: 1d8 + CL (max +5) negative energy, Will half.' },
-  { id: 'remove_fear', name: 'Remove Fear', school: 'abjuration', levels: { cleric: 1 }, cast: 'standard', range: 'close', who: 'ally', tags: ['utility'],
+  { id: 'remove_fear', name: 'Remove Fear', school: 'abjuration', levels: { cleric: 1, bard: 1 }, cast: 'standard', range: 'close', who: 'ally', tags: ['utility'],
     effect: { kind: 'remove', ends: [{ id: 'frightened' }, { id: 'shaken' }] },
     desc: 'Ends fear on one ally (shaken, frightened). The +4 morale bonus against later fear is not in the game yet.' },
-  { id: 'cause_fear', name: 'Cause Fear', school: 'necromancy', levels: { cleric: 1, wizard: 1, witch: 1 }, cast: 'standard', range: 'close', who: 'enemy', maxHd: 5, fear: true,
+  { id: 'cause_fear', name: 'Cause Fear', school: 'necromancy', levels: { cleric: 1, wizard: 1, witch: 1, bard: 1 }, cast: 'standard', range: 'close', who: 'enemy', maxHd: 5, fear: true,
     save: { type: 'will', on: 'partial' }, tags: ['control'],
     effect: { kind: 'condition', cond: 'frightened', rounds: () => '1d4', onSave: { cond: 'shaken', rounds: 1 } },
     desc: 'A creature of 5 HD or less is frightened 1d4 rounds; on a save, shaken 1 round.' },
@@ -146,7 +147,7 @@ const S: SpellDef[] = [
   { id: 'color_spray', name: 'Color Spray', school: 'illusion', levels: { wizard: 1, magus: 1 }, cast: 'standard', range: 'personal', who: 'enemy',
     area: { shape: 'cone', ft: 15, origin: 'caster' }, save: { type: 'will', on: 'negates' }, tags: ['control'], effect: { kind: 'colorSpray' },
     desc: '15-ft cone. ≤2 HD: unconscious 2d4 rounds; 3–4 HD: blinded & stunned 1d4 rounds; 5+ HD: stunned 1 round. Will negates. Blind creatures are immune.' },
-  { id: 'sleep', name: 'Sleep', school: 'enchantment', levels: { wizard: 1, witch: 1 }, cast: 'full', range: 'medium', who: 'enemy',
+  { id: 'sleep', name: 'Sleep', school: 'enchantment', levels: { wizard: 1, witch: 1, bard: 1 }, cast: 'full', range: 'medium', who: 'enemy',
     area: { shape: 'burst', ft: 10, origin: 'point' }, save: { type: 'will', on: 'negates' }, maxHd: 4, tags: ['control'],
     effect: { kind: 'sleep', hdTotal: 4 }, desc: '4 HD of creatures (≤4 HD each) in a 10-ft burst fall asleep for 1 min/level. Full-round to cast.' },
   { id: 'enlarge_person', name: 'Enlarge Person', school: 'transmutation', levels: { wizard: 1, alchemist: 1, magus: 1, witch: 1 }, cast: 'full', range: 'close', who: 'ally', humanoidOnly: true,
@@ -183,7 +184,7 @@ const S: SpellDef[] = [
     effect: { kind: 'damage', dice: (cl, up = 0) => `${minCl(cl, 5 + up)}d6`, capped: true, energy: 'cold', rider: { cond: 'staggered', rounds: 1, save: 'fort' } },
     desc: 'Ranged touch: 1d6 cold per level (max 5d6); Fort or staggered 1 round.' },
 
-  { id: 'grease', name: 'Grease', school: 'conjuration', levels: { wizard: 1, magus: 1 }, cast: 'standard', range: 'close', who: 'enemy',
+  { id: 'grease', name: 'Grease', school: 'conjuration', levels: { wizard: 1, magus: 1, bard: 1 }, cast: 'standard', range: 'close', who: 'enemy',
     area: { shape: 'square', ft: 10, origin: 'point' }, save: { type: 'ref', on: 'negates' }, duration: { perLevel: 1, unit: 'minute' }, tags: ['control'],
     effect: { kind: 'zone', zone: 'grease' },
     desc: '10-ft square of slick grease (1 min/level): creatures there fall prone (Reflex negates); difficult terrain; entering it means another Reflex save or fall.' },
@@ -193,10 +194,10 @@ const S: SpellDef[] = [
     desc: '20-ft fog around you (1 min/level): concealment (20%) within 5 ft, total concealment (50%, can\'t be targeted by spells) beyond.' },
 
   // ---------------- level 2 ----------------
-  { id: 'invisibility', name: 'Invisibility', school: 'illusion', levels: { wizard: 2, alchemist: 2, magus: 2 }, cast: 'standard', range: 'touch', who: 'ally',
+  { id: 'invisibility', name: 'Invisibility', school: 'illusion', levels: { wizard: 2, alchemist: 2, magus: 2, bard: 2 }, cast: 'standard', range: 'touch', who: 'ally',
     duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', flags: { invisible: true } },
     desc: 'Invisible (1 min/level): attacks against you have 50% miss chance, no AoOs against you, spells can\'t target you; your attacks get +2 and deny Dex. Ends when you attack.' },
-  { id: 'vanish', name: 'Vanish', school: 'illusion', levels: { wizard: 1 }, cast: 'standard', range: 'touch', who: 'ally',
+  { id: 'vanish', name: 'Vanish', school: 'illusion', levels: { wizard: 1, bard: 1 }, cast: 'standard', range: 'touch', who: 'ally',
     duration: { perLevel: 1, unit: 'round', max: 5 }, tags: ['buff'], effect: { kind: 'buff', flags: { invisible: true } },
     desc: 'As invisibility, but only 1 round/level (max 5). Ends when you attack.' },
   { id: 'web', name: 'Web', school: 'conjuration', levels: { wizard: 2, magus: 2, witch: 2 }, cast: 'standard', range: 'medium', who: 'enemy',
@@ -210,7 +211,7 @@ const S: SpellDef[] = [
     duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', mods: () => [m('ability:str', 4, 'enhancement', "Bull's Strength")] }, desc: '+4 enhancement to Strength.' },
   { id: 'bears_endurance', name: "Bear's Endurance", school: 'transmutation', levels: { cleric: 2, wizard: 2, alchemist: 2, magus: 2 }, cast: 'standard', range: 'touch', who: 'ally',
     duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', mods: () => [m('ability:con', 4, 'enhancement', "Bear's Endurance")] }, desc: '+4 enhancement to Constitution (+2 HP/level).' },
-  { id: 'cats_grace', name: "Cat's Grace", school: 'transmutation', levels: { wizard: 2, alchemist: 2, magus: 2 }, cast: 'standard', range: 'touch', who: 'ally',
+  { id: 'cats_grace', name: "Cat's Grace", school: 'transmutation', levels: { wizard: 2, alchemist: 2, magus: 2, bard: 2 }, cast: 'standard', range: 'touch', who: 'ally',
     duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', mods: () => [m('ability:dex', 4, 'enhancement', "Cat's Grace")] }, desc: '+4 enhancement to Dexterity.' },
   { id: 'barkskin', name: 'Barkskin', school: 'transmutation', levels: { alchemist: 2 }, cast: 'standard', range: 'touch', who: 'ally',
     duration: { perLevel: 10, unit: 'minute' }, tags: ['buff'],
@@ -218,7 +219,7 @@ const S: SpellDef[] = [
     desc: '+2 enhancement bonus to natural armor (+1 per three levels above 3rd, max +5). Stacks with a mutagen\'s natural armor; no help vs touch.' },
   { id: 'aid', name: 'Aid', school: 'enchantment', levels: { cleric: 2 }, cast: 'standard', range: 'touch', who: 'ally', duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'],
     effect: { kind: 'buff', mods: () => [m('attack', 1, 'morale', 'Aid')], tempHp: (cl) => `1d8+${minCl(cl, 10)}` }, desc: '+1 morale on attacks and 1d8 + CL temporary HP.' },
-  { id: 'cure_moderate_wounds', name: 'Cure Moderate Wounds', school: 'conjuration', levels: { cleric: 2, alchemist: 2, witch: 2 }, cast: 'standard', range: 'touch', who: 'ally', tags: ['heal'],
+  { id: 'cure_moderate_wounds', name: 'Cure Moderate Wounds', school: 'conjuration', levels: { cleric: 2, alchemist: 2, witch: 2, bard: 2 }, cast: 'standard', range: 'touch', who: 'ally', tags: ['heal'],
     effect: { kind: 'heal', dice: (cl) => `2d8+${minCl(cl, 10)}` }, desc: 'Heal 2d8 + CL (max +10).' },
   { id: 'inflict_moderate_wounds', name: 'Inflict Moderate Wounds', school: 'necromancy', levels: { cleric: 2, witch: 2 }, cast: 'standard', range: 'touch', who: 'enemy', attack: 'meleeTouch',
     save: { type: 'will', on: 'half' }, tags: ['damage'], effect: { kind: 'damage', dice: (cl) => `2d8+${minCl(cl, 10)}`, energy: 'negative energy' },
@@ -226,25 +227,58 @@ const S: SpellDef[] = [
   { id: 'remove_paralysis', name: 'Remove Paralysis', school: 'conjuration', levels: { cleric: 2 }, cast: 'standard', range: 'close', who: 'ally', tags: ['utility'],
     effect: { kind: 'remove', ends: [{ id: 'paralyzed' }, { id: 'staggered', magic: true }] },
     desc: 'Frees one creature from temporary paralysis (hold person) or magic that staggers it (slow, snowball). (Two to four targets with new saves is not in the game.)' },
-  { id: 'hold_person', name: 'Hold Person', school: 'enchantment', levels: { cleric: 2, wizard: 3, witch: 2 }, cast: 'standard', range: 'medium', who: 'enemy', humanoidOnly: true,
+  { id: 'hold_person', name: 'Hold Person', school: 'enchantment', levels: { cleric: 2, wizard: 3, witch: 2, bard: 2 }, cast: 'standard', range: 'medium', who: 'enemy', humanoidOnly: true,
     save: { type: 'will', on: 'negates' }, tags: ['control'], effect: { kind: 'condition', cond: 'paralyzed', rounds: (cl) => cl, eachRound: true },
     desc: 'Humanoid paralyzed (helpless) 1 round/level; new Will save each round (full-round action).' },
   { id: 'scorching_ray', name: 'Scorching Ray', school: 'evocation', levels: { wizard: 2, magus: 2 }, cast: 'standard', range: 'close', who: 'enemy', attack: 'rangedTouch', tags: ['damage'],
     effect: { kind: 'damage', dice: () => '4d6', energy: 'fire' }, desc: 'Ranged touch ray: 4d6 fire (a second ray needs CL 7 — beyond E6).' },
-  { id: 'mirror_image', name: 'Mirror Image', school: 'illusion', levels: { wizard: 2, magus: 2 }, cast: 'standard', range: 'personal', who: 'self',
+  { id: 'mirror_image', name: 'Mirror Image', school: 'illusion', levels: { wizard: 2, magus: 2, bard: 2 }, cast: 'standard', range: 'personal', who: 'self',
     duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', images: (cl) => `1d4+${Math.min(8, Math.floor(cl / 3))}` },
     desc: '1d4 + 1 per three levels illusory doubles; attacks may strike an image instead.' },
-  { id: 'blur', name: 'Blur', school: 'illusion', levels: { wizard: 2, alchemist: 2, magus: 2 }, cast: 'standard', range: 'touch', who: 'ally', duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'],
+  { id: 'blur', name: 'Blur', school: 'illusion', levels: { wizard: 2, alchemist: 2, magus: 2, bard: 2 }, cast: 'standard', range: 'touch', who: 'ally', duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'],
     effect: { kind: 'buff', flags: { concealment: 20 } }, desc: '20% concealment (miss chance).' },
-  { id: 'glitterdust', name: 'Glitterdust', school: 'conjuration', levels: { wizard: 2, magus: 2 }, cast: 'standard', range: 'medium', who: 'enemy',
+  { id: 'glitterdust', name: 'Glitterdust', school: 'conjuration', levels: { wizard: 2, magus: 2, bard: 2 }, cast: 'standard', range: 'medium', who: 'enemy',
     area: { shape: 'burst', ft: 10, origin: 'point' }, save: { type: 'will', on: 'negates' }, tags: ['control'],
     effect: { kind: 'condition', cond: 'blinded', rounds: (cl) => cl, eachRound: true }, desc: 'Creatures in a 10-ft spread blinded 1 round/level (Will negates; new save each round).' },
   { id: 'acid_arrow', name: 'Acid Arrow', school: 'conjuration', levels: { wizard: 2, magus: 2 }, cast: 'standard', range: 'long', who: 'enemy', attack: 'rangedTouch', tags: ['damage'],
     effect: { kind: 'dot', first: '2d4', then: '2d4', extraRounds: (cl) => Math.floor(cl / 3), energy: 'acid' }, desc: 'Ranged touch: 2d4 acid now and for 1 more round per three levels.' },
   { id: 'false_life', name: 'False Life', school: 'necromancy', levels: { wizard: 2, alchemist: 2, witch: 2 }, cast: 'standard', range: 'personal', who: 'self', duration: { perLevel: 1, unit: 'hour' },
     tags: ['buff'], effect: { kind: 'buff', tempHp: (cl) => `1d10+${minCl(cl, 10)}` }, desc: '1d10 + CL temporary hit points.' },
-  { id: 'blindness', name: 'Blindness/Deafness', school: 'necromancy', levels: { cleric: 3, wizard: 2, witch: 2 }, cast: 'standard', range: 'medium', who: 'enemy',
+  { id: 'blindness', name: 'Blindness/Deafness', school: 'necromancy', levels: { cleric: 3, wizard: 2, witch: 2, bard: 2 }, cast: 'standard', range: 'medium', who: 'enemy',
     save: { type: 'fort', on: 'negates' }, tags: ['control'], effect: { kind: 'condition', cond: 'blinded', rounds: () => Infinity }, desc: 'Blinded for the rest of the bout (Fort negates).' },
+
+  // ---------------- bard spells (Core Rulebook, Advanced Player's Guide, Ultimate Magic, Ultimate Combat) ----------------
+  // Only the bard has these in the game so far. Spells that hit several targets in the rules (Scare, Distressing Tone,
+  // Cacophonous Call) affect one creature here, as most of the game's single-target spells do.
+  { id: 'expeditious_retreat', name: 'Expeditious Retreat', school: 'transmutation', levels: { bard: 1 }, cast: 'standard', range: 'personal', who: 'self',
+    duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', mods: () => [m('speed', 30, 'enhancement', 'Expeditious Retreat')] },
+    desc: '+30 ft enhancement bonus to your base land speed (1 min/level).' },
+  { id: 'heightened_awareness', name: 'Heightened Awareness', school: 'divination', levels: { bard: 1 }, cast: 'standard', range: 'personal', who: 'self',
+    duration: { perLevel: 10, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', mods: () => [m('skill:perception', 2, 'competence', 'Heightened Awareness')] },
+    desc: '+2 competence bonus on Perception checks (10 min/level). The Knowledge bonus and the +4 initiative option are not in the game.' },
+  { id: 'anticipate_peril', name: 'Anticipate Peril', school: 'divination', levels: { bard: 1 }, cast: 'standard', range: 'touch', who: 'ally',
+    duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', mods: (cl) => [m('init', Math.min(5, cl), 'insight', 'Anticipate Peril')] },
+    desc: 'Insight bonus on your first initiative check equal to caster level (max +5): cast it before the bout.' },
+  { id: 'eagles_splendor', name: "Eagle's Splendor", school: 'transmutation', levels: { bard: 2 }, cast: 'standard', range: 'touch', who: 'ally',
+    duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', mods: () => [m('ability:cha', 4, 'enhancement', "Eagle's Splendor")] }, desc: '+4 enhancement to Charisma.' },
+  { id: 'foxs_cunning', name: "Fox's Cunning", school: 'transmutation', levels: { bard: 2 }, cast: 'standard', range: 'touch', who: 'ally',
+    duration: { perLevel: 1, unit: 'minute' }, tags: ['buff'], effect: { kind: 'buff', mods: () => [m('ability:int', 4, 'enhancement', "Fox's Cunning")] }, desc: '+4 enhancement to Intelligence.' },
+  { id: 'daze_monster', name: 'Daze Monster', school: 'enchantment', levels: { bard: 2 }, cast: 'standard', range: 'medium', who: 'enemy', maxHd: 6,
+    save: { type: 'will', on: 'negates' }, tags: ['control'], effect: { kind: 'condition', cond: 'dazed', rounds: () => 1 },
+    desc: 'Any one creature of 6 HD or less is dazed for 1 round (Will negates). Like Daze, but not only humanoids.' },
+  { id: 'scare', name: 'Scare', school: 'necromancy', levels: { bard: 2 }, cast: 'standard', range: 'medium', who: 'enemy', maxHd: 5, fear: true,
+    save: { type: 'will', on: 'partial' }, tags: ['control'],
+    effect: { kind: 'condition', cond: 'frightened', rounds: (cl) => cl, onSave: { cond: 'shaken', rounds: 1 } },
+    desc: 'A creature of 5 HD or less is frightened for 1 round/level; on a save, shaken 1 round. (One target here, the rules allow one per three levels.)' },
+  { id: 'cacophonous_call', name: 'Cacophonous Call', school: 'enchantment', levels: { bard: 2 }, cast: 'standard', range: 'close', who: 'enemy',
+    save: { type: 'will', on: 'negates' }, tags: ['control'], effect: { kind: 'condition', cond: 'nauseated', rounds: (cl) => cl },
+    desc: 'A blaring cacophony in the mind: nauseated (a move action only) for 1 round/level (Will negates).' },
+  { id: 'distressing_tone', name: 'Distressing Tone', school: 'evocation', levels: { bard: 2 }, cast: 'standard', range: 'close', who: 'enemy',
+    save: { type: 'fort', on: 'negates' }, tags: ['debuff'], effect: { kind: 'condition', cond: 'sickened', rounds: (cl) => cl },
+    desc: 'A tone that vibrates living flesh: sickened for 1 round/level (Fort negates). (One target here, the rules allow 1d4.)' },
+  { id: 'piercing_shriek', name: 'Piercing Shriek', school: 'evocation', levels: { bard: 2 }, cast: 'standard', range: 'medium', who: 'enemy',
+    save: { type: 'fort', on: 'negates' }, tags: ['control'], effect: { kind: 'condition', cond: 'staggered', rounds: (cl) => cl },
+    desc: 'A shriek only the target hears: staggered (one move or standard action a turn) for 1 round/level (Fort negates).' },
 
   // ---------------- level 3 ----------------
   { id: 'magic_vestment', name: 'Magic Vestment', school: 'transmutation', levels: { cleric: 3 }, cast: 'standard', range: 'touch', who: 'ally', duration: { perLevel: 1, unit: 'hour' },
@@ -274,7 +308,7 @@ const S: SpellDef[] = [
     desc: '+1 attack, +1 dodge AC and Reflex, +30 ft speed, one extra attack on a full attack.' },
   { id: 'slow', name: 'Slow', school: 'transmutation', levels: { wizard: 3 }, cast: 'standard', range: 'close', who: 'enemy', save: { type: 'will', on: 'negates' }, tags: ['control'],
     effect: { kind: 'condition', cond: 'staggered', rounds: (cl) => cl }, desc: 'Staggered with −1 attack, AC and Reflex for 1 round/level (Will negates).' },
-  { id: 'heroism', name: 'Heroism', school: 'enchantment', levels: { wizard: 3, witch: 3 }, cast: 'standard', range: 'touch', who: 'ally', duration: { perLevel: 10, unit: 'minute' }, tags: ['buff'],
+  { id: 'heroism', name: 'Heroism', school: 'enchantment', levels: { wizard: 3, witch: 3, bard: 2 }, cast: 'standard', range: 'touch', who: 'ally', duration: { perLevel: 10, unit: 'minute' }, tags: ['buff'],
     effect: { kind: 'buff', mods: () => [m('attack', 2, 'morale', 'Heroism'), m('fort', 2, 'morale', 'Heroism'), m('ref', 2, 'morale', 'Heroism'), m('will', 2, 'morale', 'Heroism')] },
     desc: '+2 morale on attack rolls and saves.' },
   { id: 'displacement', name: 'Displacement', school: 'illusion', levels: { wizard: 3 }, cast: 'standard', range: 'touch', who: 'ally', duration: { perLevel: 1, unit: 'round' }, tags: ['buff'],
@@ -304,6 +338,7 @@ function basePerDay(classId: string, level: number): number[] {
   if (classId === 'alchemist') return EXTRACTS_PER_DAY[Math.max(1, Math.min(6, level))];
   if (classId === 'magus') return MAGUS_PER_DAY[Math.max(1, Math.min(6, level))];
   if (classId === 'oracle') return ORACLE_PER_DAY[Math.max(1, Math.min(6, level))];
+  if (classId === 'bard') return BARD_PER_DAY[Math.max(1, Math.min(6, level))];
   if (classId === 'ranger') return level >= 4 ? RANGER_PER_DAY[Math.min(6, level)] : [];
   if (classId !== 'cleric' && classId !== 'wizard' && classId !== 'witch') return [];
   return PER_DAY[Math.max(1, Math.min(6, level))];

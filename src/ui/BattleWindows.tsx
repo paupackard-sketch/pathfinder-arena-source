@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { hpForViewer, isConscious, isDead, type BattleState, type Combatant, type LogEntry, type Pop } from '../engine/combat';
 import { SPRITES, palette } from './sprites';
+import { summarizeTarget, type PopTone } from './popups';
 
 // ---------------- frames: one per action, shown in sequence ----------------
 
-export interface FrameLine { who: string; text: string; kind: Pop['kind'] | 'head' }
+export interface FrameLine { who: string; text: string; kind: PopTone | 'head' }
 export interface Frame { key: string; who: string; team: string; what: string; lines: FrameLine[] }
 
 const short = (s: string, n = 46) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -34,15 +35,8 @@ export function buildFrames(st: BattleState, fromLog: number, afterPopId: number
   const name = (id: string) => st.combatants[id]?.sb.name ?? id;
   const summarize = (list: Pop[]): FrameLine[] => {
     const out: FrameLine[] = [];
-    const targets = [...new Set(list.map((p) => p.target))];
-    for (const t of targets) {
-      const mine = list.filter((p) => p.target === t);
-      const dmg = mine.filter((p) => p.kind === 'dmg');
-      const total = dmg.reduce((s, p) => s + (parseInt(p.text, 10) || 0), 0);
-      if (dmg.length > 1) out.push({ who: name(t), text: `${dmg.length} Hits! ${total} DMG`, kind: 'dmg' });
-      else if (dmg.length === 1) out.push({ who: name(t), text: dmg[0].text, kind: 'dmg' });
-      else if (mine.some((p) => p.kind === 'miss')) out.push({ who: name(t), text: mine.find((p) => p.kind === 'miss')!.text, kind: 'miss' });
-      for (const p of mine.filter((x) => x.kind !== 'dmg' && x.kind !== 'miss')) out.push({ who: name(t), text: p.text, kind: p.kind });
+    for (const t of [...new Set(list.map((p) => p.target))]) {
+      for (const l of summarizeTarget(list.filter((p) => p.target === t))) out.push({ who: name(t), text: l.text, kind: l.tone });
     }
     return out;
   };
@@ -87,7 +81,7 @@ export function useFrameQueue(st: BattleState, msPerFrame: number): Frame | null
   return shown;
 }
 
-const KIND_CLASS: Record<string, string> = { dmg: 'mw-dmg', crit: 'mw-crit', miss: 'mw-miss', heal: 'mw-heal', down: 'mw-down', status: 'mw-status', info: 'mw-info', head: '' };
+const KIND_CLASS: Record<string, string> = { hits: 'mw-dmg', save: 'mw-heal', fail: 'mw-down', ineffective: 'mw-info', dmg: 'mw-dmg', crit: 'mw-crit', miss: 'mw-miss', heal: 'mw-heal', down: 'mw-down', status: 'mw-status', info: 'mw-info', head: '' };
 
 export function MessageBar({ st, frame }: { st: BattleState; frame: Frame | null }) {
   const humans = Object.values(st.combatants).filter((c) => c.controller === 'human' && !c.companionOf);

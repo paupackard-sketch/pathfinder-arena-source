@@ -7,9 +7,10 @@ import { actTab, commandTop, defaultTab, deckView, entryForAction, type DeckTab 
 import { canUndoMove, UNDOABLE } from '../engine/undo';
 import {
   act, arenaOf, current, hpForViewer, enemiesOf, has, isConscious, movementBudget, reachableSquares, threatens, moveCtx,
-  IllegalAction, type Action, type BattleState, type LogEntry, type Pop,
+  IllegalAction, type Action, type BattleState, type LogEntry,
 } from '../engine/combat';
 import { BattleTour } from './BattleTour';
+import { popViews, popHold, type PopView } from './popups';
 import { MessageBar, VictoryScene, boutSummary, useFrameQueue, type Frame } from './BattleWindows';
 import { spriteFor } from './sprites';
 import { nextAiAction } from '../engine/ai';
@@ -76,6 +77,9 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const [showAll, setShowAll] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  // The full log is a setting; with it off, the log button opens it for a look.
+  const [logPeek, setLogPeek] = useState(false);
+  const logShown = settings.fullLog || logPeek;
   const [ruleCard, setRuleCard] = useState<CardData | null>(null);
   const [deckOpen, setDeckOpen] = useState(false);
   // Two-step targeting: the first click on a lit figure aims (forecast shown), the second click or Confirm acts.
@@ -85,7 +89,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   // Undo move: the state from before the last move of this turn, while that move rolled and revealed nothing.
   const [undo, setUndo] = useState<{ snap: BattleState; ok: boolean; reason?: string } | null>(null);
   // T-H4: the goal banner at the start of a bout. It closes on a click, on the first human action, or after 5 s.
-  const [bannerOpen, setBannerOpen] = useState(true);
+  const [bannerOpen, setBannerOpen] = useState(() => initial.round === 1 && !(initial.pops?.length) && !initial.log.some((e) => e.kind === 'narration' && e.actor)); // only at the real start of a bout, not after Resume
   useEffect(() => {
     if (!bannerOpen) return;
     const t = setTimeout(() => setBannerOpen(false), 5000);
@@ -109,13 +113,15 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const frame = useFrameQueue(st, fast || settings.aiSpeed === 'instant' ? 120 : Math.max(650, AI_DELAY[settings.aiSpeed] * 1.4));
   // Map pop-ups: results from the latest step float over the tokens for a moment.
   const popSeen = useRef(initial.popSeq ?? 0);
-  const [flash, setFlash] = useState<Pop[]>([]);
+  const fastRef = useRef(false);
+  fastRef.current = fast;
+  const [flash, setFlash] = useState<PopView[]>([]);
   useEffect(() => {
     const fresh = (st.pops ?? []).filter((p) => p.id > popSeen.current);
     popSeen.current = st.popSeq ?? 0;
     if (!fresh.length) return;
-    setFlash(fresh.slice(-8));
-    const tm = setTimeout(() => setFlash([]), 1700);
+    setFlash(popViews(fresh).slice(-8));
+    const tm = setTimeout(() => setFlash([]), popHold(fastRef.current));
     return () => clearTimeout(tm);
   }, [st]);
   const menu = useMemo(() => (humanTurn ? actionMenu(st) : []), [st, humanTurn]);
@@ -258,9 +264,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const onSquare = (p: Pos) => {
     if (mode?.kind === 'square' && mode.entry.id.startsWith('cast:')) {
       const [, spell, level] = mode.entry.id.split(':');
-      // Allies in the area: the first click aims, a second click on the same square casts.
-      const c = areaCatch(st, actor, spell, p);
-      if (c.harmful && c.allies.length && !(aimSquare && key(aimSquare) === key(p))) return setAimSquare(p);
+      // The first click aims (the preview shows who is caught); a second click on the same square casts.
+      if (!(aimSquare && key(aimSquare) === key(p))) return setAimSquare(p);
       return doAct({ type: 'cast', spell, level: +level, point: p });
     }
     if (mode?.kind === 'square' && mode.entry.id === 'mnv:reposition') {
@@ -524,7 +529,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       </aside>
 
       <section className="map-wrap panel">
-        <div className="map-stage">
+        <div className={`map-stage${fast ? ' pops-fast' : ''}`}>
         <div className="map-status">
           {st.over ? <b>{st.over.reason}</b> : humanTurn ? <span><b>{actor.sb.name}</b>, your turn.{mode ? ` ${mode.entry.label}: ${mode.kind === 'target' ? 'click a highlighted foe.' : 'click a square.'}` : ''}</span> : <span><b>{actor.sb.name}</b> is acting…</span>}
           <span className="spacer" />
@@ -695,9 +700,9 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         )}
       </section>
 
-      <section className={`log panel ${settings.showLog ? '' : 'log-collapsed'} ${logOpen ? 'log-open' : ''}`}>
-        <button className="ghost small log-toggle" onClick={() => setLogOpen(!logOpen)} aria-expanded={logOpen}>{logOpen ? '▾ Shrink log' : '▴ Full log'}</button>
-        {settings.showLog ? (
+      <section className={`log panel ${logShown ? '' : 'log-collapsed'} ${logOpen ? 'log-open' : ''}`}>
+        <button className="ghost small log-toggle" onClick={() => (settings.fullLog ? setLogOpen(!logOpen) : setLogPeek(!logPeek))} aria-expanded={settings.fullLog ? logOpen : logPeek}>{settings.fullLog ? (logOpen ? '▾ Shrink log' : '▴ Full log') : (logPeek ? '▾ Hide battle log' : '▴ Battle log')}</button>
+        {logShown ? (
           <div className="log-scroll" ref={logRef} aria-live="polite">
             {entries.map((x) => x.type === 'log' ? <LogLine key={`l${x.e.id}`} e={x.e} st={st} showDice={settings.showDice} /> : (
               <div key={x.m.id} className={`log-local ${x.m.error ? 'error' : ''}`}>{x.m.text}</div>
@@ -708,7 +713,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           <div className="log-scroll log-mini">
             {local.slice(-3).map((m) => <div key={m.id} className={`log-local ${m.error ? 'error' : ''}`}>{m.text}</div>)}
             {st.over && <div className="log-summary">{boutSummary(st).map((l, i) => <div key={i}>{l}</div>)}</div>}
-            <div className="small muted">The full battle log is off (Settings → Full battle log).</div>
+            <div className="small muted">The scrolling battle log is hidden: use the Battle log button, or turn it on in Settings → Full battle log.</div>
           </div>
         )}
         {interp && (

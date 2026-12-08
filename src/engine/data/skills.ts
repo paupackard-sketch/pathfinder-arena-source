@@ -30,6 +30,8 @@ export const CLASS_SKILLS: Record<string, { points: number; classSkills: SkillId
   swashbuckler: { points: 4, classSkills: ['acrobatics', 'bluff', 'perception', 'senseMotive'], priority: ['acrobatics', 'perception', 'bluff', 'senseMotive'] },
   ranger: { points: 6, classSkills: ['perception', 'stealth'], priority: ['perception', 'stealth', 'acrobatics'] },
   witch: { points: 2, classSkills: [], priority: ['perception'] },
+  // Bard: 6 + Int skill points; Acrobatics, Bluff, Perception, Sense Motive and Stealth are all bard class skills (Core Rulebook).
+  bard: { points: 6, classSkills: ['acrobatics', 'bluff', 'perception', 'senseMotive', 'stealth'], priority: ['perception', 'bluff', 'acrobatics'] },
   warrior: { points: 2, classSkills: [], priority: ['perception'] },
   commoner: { points: 2, classSkills: ['perception'], priority: ['perception'] },
 };

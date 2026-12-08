@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { arenaOf, describeHp, has, hpBarForViewer, hpForViewer, isConscious, isDead, type BattleState, type Pop } from '../engine/combat';
+import { arenaOf, describeHp, has, hpBarForViewer, hpForViewer, isConscious, isDead, type BattleState } from '../engine/combat';
+import type { PopView } from './popups';
 import { PixelSprite, spriteFor } from './sprites';
 import { TERRAIN_TILE, Tile, charTile } from './tiles';
 import { ArenaTile, sandFloorFor } from './arenaTiles';
@@ -36,6 +37,7 @@ const Terrain = memo(function Terrain({ st, art }: { arenaId: string; st: Battle
   const cage = cageSquares(a); // the death-ward cage (forum rule) glows faintly
   const sand = a.style === 'sand';
   const cells = [];
+  const shadows: JSX.Element[] = [];
   const tt = TERRAIN_TILE[sand ? 'sand' : 'stone'];
   for (let y = 0; y < a.height; y++) {
     for (let x = 0; x < a.width; x++) {
@@ -48,6 +50,7 @@ const Terrain = memo(function Terrain({ st, art }: { arenaId: string; st: Battle
         if (t === 'wall') {
           const below = y + 1 < a.height ? a.cells[y + 1][x] : 'wall';
           cells.push(<ArenaTile key={`${x},${y}`} name={below === 'wall' ? 'wall_top' : 'wall_front'} x={px} y={py} size={CELL} />);
+          if (below !== 'wall') cells.push(<rect key={`${x},${y},rim`} x={px} y={py + CELL - 3} width={CELL} height={3} fill="#0b0814" opacity={0.45} />);
           if (cage.has(`${x},${y}`)) cells.push(<rect key={`${x},${y},c`} x={px + 1} y={py + 1} width={CELL - 2} height={CELL - 2} fill="#7a4fd6" opacity={0.18} />);
           continue;
         }
@@ -55,6 +58,11 @@ const Terrain = memo(function Terrain({ st, art }: { arenaId: string; st: Battle
         if (t === 'pit') cells.push(<ArenaTile key={`${x},${y},p`} name="pit" x={px} y={py} size={CELL} />);
         if (t === 'stairs') cells.push(<ArenaTile key={`${x},${y},s`} name="stairs" x={px} y={py} size={CELL} />);
         if (t === 'difficult') cells.push(<ArenaTile key={`${x},${y},r`} name="rubble" x={px} y={py} size={CELL} />);
+        // depth (2026-12-08): light from the top left, so walls above and to the left cast soft shadows onto the floor
+        const wallAt = (dx: number, dy: number) => { const yy = y + dy, xx = x + dx; return yy >= 0 && xx >= 0 && yy < a.height && xx < a.width && a.cells[yy][xx] === 'wall'; };
+        if (wallAt(0, -1)) shadows.push(<rect key={`${x},${y},sh`} x={px} y={py} width={CELL} height={CELL * 0.55} fill="url(#shade-down)" />);
+        if (wallAt(-1, 0)) shadows.push(<rect key={`${x},${y},sl`} x={px} y={py} width={CELL * 0.35} height={CELL} fill="url(#shade-right)" />);
+        else if (wallAt(-1, -1) && !wallAt(0, -1)) shadows.push(<path key={`${x},${y},sc`} d={`M${px} ${py}h${CELL * 0.35}l${-CELL * 0.35} ${CELL * 0.35}z`} fill="#0b0814" opacity={0.35} />);
         continue;
       }
       if (art === 'tiles') {
@@ -93,7 +101,23 @@ const Terrain = memo(function Terrain({ st, art }: { arenaId: string; st: Battle
   const labels = [];
   for (let x = 0; x < a.width; x++) labels.push(<text key={`c${x}`} x={PAD + x * CELL + CELL / 2} y={PAD - 7} className="coord">{colLabel(a, x)}</text>);
   for (let y = 0; y < a.height; y++) labels.push(<text key={`r${y}`} x={PAD - 11} y={PAD + y * CELL + CELL / 2 + 4} className="coord">{rowLabel(a, y)}</text>);
-  return <g>{cells}{labels}</g>;
+  const fw = a.width * CELL, fh = a.height * CELL;
+  return (
+    <g>
+      <defs>
+        <linearGradient id="shade-down" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0b0814" stopOpacity="0.55" /><stop offset="1" stopColor="#0b0814" stopOpacity="0" /></linearGradient>
+        <linearGradient id="shade-right" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#0b0814" stopOpacity="0.4" /><stop offset="1" stopColor="#0b0814" stopOpacity="0" /></linearGradient>
+        <radialGradient id="vignette" cx="0.5" cy="0.5" r="0.75"><stop offset="0.55" stopColor="#0b0814" stopOpacity="0" /><stop offset="1" stopColor="#0b0814" stopOpacity="0.5" /></radialGradient>
+        <radialGradient id="sun" cx="0.3" cy="0.2" r="0.9"><stop offset="0" stopColor="#ffcf7a" stopOpacity="0.18" /><stop offset="1" stopColor="#ffcf7a" stopOpacity="0" /></radialGradient>
+      </defs>
+      {cells}
+      {shadows}
+      {/* mood (Sea of Stars direction): warm light from the top left and a dark vignette at the edges */}
+      {art === 'arena' && <rect x={PAD} y={PAD} width={fw} height={fh} fill="url(#sun)" opacity={sand ? 1 : 0.6} pointerEvents="none" />}
+      {art === 'arena' && <rect x={PAD} y={PAD} width={fw} height={fh} fill="url(#vignette)" pointerEvents="none" />}
+      {labels}
+    </g>
+  );
 }, (a, b) => a.arenaId === b.arenaId && a.art === b.art);
 
 /**
@@ -130,7 +154,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
   st: BattleState; overlay: Overlay; selectedId?: string;
   onSquare: (p: Pos) => void; onToken: (id: string) => void; onHover: (p: Pos | null) => void;
   /** Results of the latest step, floated over the tokens. */
-  flash?: Pop[];
+  flash?: PopView[];
   /** Pixel sprites, name tags and status icons. */
   labels?: boolean;
   /** New arena tileset, Kenney pixel tiles, or the simple drawn map. */
@@ -241,6 +265,9 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
               {c.id === selectedId && <ellipse cx={cx} cy={footY} rx={r + 1} ry={(r + 1) * 0.42} fill="none" stroke="#fff" strokeWidth={1} />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
               <LpcToken fig={lpcFig} pos={c.pos} team={c.team} down={down || has(c, 'prone')} look={looks[c.id]} x={cx - 40} y={footY - 75} scale={1.25} />
+              {/* the figure is taller than its square: an invisible box over head and body so a click there picks this figure, not the square above */}
+              <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58} width={CELL - 8} height={PAD + (c.pos.y + 1) * CELL - (footY - 58)} fill="transparent" pointerEvents="all"
+                onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />
             </>) : (<>
             {c.id === actor && !st.over && <circle cx={cx} cy={cy} r={r + 5} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
             {isTarget && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke="#ff5a3c" strokeWidth={3} strokeDasharray="5 4" />}
@@ -314,7 +341,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
         const n = footprint(t.sb.size);
         const before = flash.slice(0, i).filter((q) => q.target === p.target).length;
         const x = PAD + (t.pos.x + n / 2) * CELL, y = PAD + t.pos.y * CELL - 4 - before * 15 - (lpcOn && n === 1 && lpcFigureFor(t.sheet?.classId, t.monster?.id) ? 24 : 0);
-        return <text key={`pop${p.id}`} x={x} y={y} className={`map-pop pop-${p.kind}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text>;
+        return <text key={`pop${p.id}`} x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text>;
       })}
     </svg>
     </div>
