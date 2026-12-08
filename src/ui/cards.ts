@@ -340,6 +340,7 @@ export function cardIdForMenu(menuId: string): string {
     case 'bomb': case 'mutagen': return 'class:alchemist';
     case 'rage': return 'class:barbarian';
     case 'perf': case 'sug': return 'class:bard';
+    case 'luck': return 'class:archetype_archaeologist';
     case 'flurry': case 'stun': case 'ko': case 'ki': return 'class:monk';
     case 'arcane': return 'class:magus';
     case 'swash': return 'class:swashbuckler';
@@ -424,6 +425,7 @@ export function menuIcon(id: string, group?: string): number {
     case 'mutagen': return 125;
     case 'rage': return 87;
     case 'perf': case 'sug': return 105;
+    case 'luck': return 105;
     case 'hide': case 'search': case 'feint': return 85;
     case 'wake': return 121;
     case 'swash': return 105;

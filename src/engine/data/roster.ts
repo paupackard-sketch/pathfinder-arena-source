@@ -13,7 +13,7 @@ export interface ForumGladiator {
   /** "Alex1983" for the DM's own characters; "forum build" for renamed builds inspired by other players. */
   origin: string;
   level: number;
-  classId: 'fighter' | 'rogue' | 'cleric' | 'wizard' | 'barbarian' | 'alchemist' | 'magus' | 'monk' | 'brawler' | 'oracle' | 'swashbuckler' | 'ranger' | 'witch';
+  classId: 'fighter' | 'rogue' | 'cleric' | 'wizard' | 'barbarian' | 'alchemist' | 'magus' | 'monk' | 'brawler' | 'oracle' | 'swashbuckler' | 'ranger' | 'witch' | 'bard';
   raceId: string;
   styleId: string;
   ai: AiIntel;
@@ -94,6 +94,12 @@ export const FORUM_ROSTER: ForumGladiator[] = [
       spells: [[], ['shield', 'true_strike', 'reduce_person', 'cure_light_wounds'], ['invisibility', 'cats_grace', 'blur']],
       preBuffs: ['mutagen', 'item:potion_mage_armor', 'shield'], items: ['potion_mage_armor', 'potion_clw', 'potion_clw'] } },
   // ---- oracles ----
+  { id: 'nyx', name: 'Nyx', origin: 'Alex1983', level: 3, classId: 'bard', raceId: 'drow', styleId: 'archaeologist', ai: 'mastermind', sheet: 84864,
+    notes: 'Nyx (profiler sheet 84864, 3500 XP): drow Archaeologist bard, no bardic performance but Archaeologist’s luck (9 rounds, +2 with Fate’s Favored), uncanny dodge and Clever Explorer. Composite shortbow (+1), longsword, chain shirt and buckler; Point Blank Shot and Rapid Shot; traits Fate’s Favored and Reactionary. Not in the game yet: Haunted Fey Aspect and Night Blindness (Grease and Flare stand in), Detect Magic, Read Magic, Mage Hand, her ioun stone, bloodvine rope, special arrows and scrolls; trap sense.',
+    override: { abilities: { str: 13, dex: 16, con: 12, int: 10, wis: 10, cha: 18 }, archetype: 'archaeologist',
+      weapons: [{ id: 'composite_shortbow', compositeRating: 1 }, { id: 'longsword' }], armorPrefs: ['chain_shirt'], shield: 'buckler',
+      feats: ['point_blank_shot', 'rapid_shot'], traits: ['fates_favored', 'reactionary'],
+      spells: [['daze', 'resistance', 'flare'], ['sleep', 'cause_fear', 'vanish', 'grease']], preBuffs: ['resistance'], items: ['potion_clw'] } },
   { id: 'clymene', name: 'Clymene', origin: 'Alex1983', level: 2, classId: 'oracle', raceId: 'drow', styleId: 'mist_oracle', ai: 'mastermind', sheet: 84753,
     notes: 'Clymene the Covetous (profiler sheet 84753): drow oracle of the Waves, Spirit Guide (no archetype effect before 3rd level). Ylimancha’s longbow (proficient by forum ruling as her deity’s favored weapon), masterwork studded leather, Improved Initiative; sees through her own Obscuring Mist (Water Sight).',
     override: { abilities: { str: 14, dex: 17, con: 14, int: 12, wis: 12, cha: 14 }, weapons: [{ id: 'composite_longbow', compositeRating: 2 }], favoredWeapon: 'composite_longbow',

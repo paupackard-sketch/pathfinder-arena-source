@@ -17,7 +17,7 @@ describe('forum roster', () => {
   it('Aldric is proficient with Iomedae\'s longsword; Galdor brings a familiar; only the DM\'s own characters keep forum names', () => {
     expect(forumSheet('aldric').favoredWeapon).toBe('longsword');
     expect(forumSheet('galdor').familiar).toBe('toad');
-    expect(FORUM_ROSTER.filter((g) => g.origin === 'Alex1983').map((g) => g.name)).toEqual(['Ate', 'Xaphan', 'Clymene', 'Artemisa', 'Corleth', 'Ganon', 'Baba Yaga']);
+    expect(FORUM_ROSTER.filter((g) => g.origin === 'Alex1983').map((g) => g.name)).toEqual(['Ate', 'Xaphan', 'Nyx', 'Clymene', 'Artemisa', 'Corleth', 'Ganon', 'Baba Yaga']);
   });
 
   it('playtest: round-robin at a common level (prints a forum-style ladder)', () => {

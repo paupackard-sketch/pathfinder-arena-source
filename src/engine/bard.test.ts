@@ -38,9 +38,10 @@ describe('bard', () => {
     expect(CLASS_UNLOCKS.map((u) => u.wins).every((w) => w % 2 === 1)).toBe(true);
     expect(c.unlockWins).toBeGreaterThan(CLASSES.witch.unlockWins!);
     expect(Object.values(RACES).map((r) => r.unlockWins).filter(Boolean).every((w) => w! % 2 === 0)).toBe(true);
-    // Hidden from the class picker until bardic performance exists (playable: false); the engine already runs it.
-    expect(c.playable).toBe(false);
-    expect(unlockedClasses(21)).not.toContain('bard');
+    // Playable since bardic performance exists (2026-12-08): offered from 21 wins.
+    expect(c.playable).toBe(true);
+    expect(unlockedClasses(20)).not.toContain('bard');
+    expect(unlockedClasses(21)).toContain('bard');
     expect(c.hd).toBe(8);
     expect([1, 2, 3, 4, 5, 6].map((l) => babFor(c, l))).toEqual([0, 1, 2, 3, 3, 4]);
     expect([1, 2, 3, 4, 5, 6].map((l) => saveFor(c, 'fort', l))).toEqual([0, 0, 1, 1, 1, 2]);

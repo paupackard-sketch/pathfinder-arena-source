@@ -25,6 +25,7 @@ const W: WeaponDef[] = [
   { id: 'light_crossbow', name: 'Light crossbow', dmg: '1d8', critRange: 19, critMult: 2, kind: 'ranged', hands: 'two', prof: 'simple', dtype: 'P', cost: 35, rangeInc: 80, crossbow: true, strToDamage: 'none', group: 'crossbows' },
   { id: 'shortbow', name: 'Shortbow', dmg: '1d6', critRange: 20, critMult: 3, kind: 'ranged', hands: 'two', prof: 'martial', dtype: 'P', cost: 30, rangeInc: 60, strToDamage: 'none', group: 'bows' },
   { id: 'longbow', name: 'Longbow', dmg: '1d8', critRange: 20, critMult: 3, kind: 'ranged', hands: 'two', prof: 'martial', dtype: 'P', cost: 75, rangeInc: 100, strToDamage: 'none', group: 'bows' },
+  { id: 'composite_shortbow', name: 'Composite shortbow', dmg: '1d6', critRange: 20, critMult: 3, kind: 'ranged', hands: 'two', prof: 'martial', dtype: 'P', cost: 75, rangeInc: 70, strToDamage: 'composite', group: 'bows' },
   { id: 'composite_longbow', name: 'Composite longbow', dmg: '1d8', critRange: 20, critMult: 3, kind: 'ranged', hands: 'two', prof: 'martial', dtype: 'P', cost: 100, rangeInc: 110, strToDamage: 'composite', group: 'bows' },
   // more Core Rulebook simple and martial weapons (market)
   { id: 'club', name: 'Club', dmg: '1d6', critRange: 20, critMult: 2, kind: 'melee', hands: 'one', prof: 'simple', dtype: 'B', cost: 0, rangeInc: 10, group: 'hammers' },

@@ -82,9 +82,8 @@ const C: ClassDef[] = [
   {
     id: 'bard', name: 'Bard', hd: 8, bab: 'threeQuarter', goodSaves: ['ref', 'will'], weaponProf: 'bard',
     armorProf: ['light', 'shield'], role: 'Arcane caster',
-    blurb: 'Spontaneous arcane spells (Cha) from the bard list, cast in light armor without spell failure, and a sword at your side. Bardic performance arrives in a later update.',
-    // Hidden from the class picker until bardic performance is built (planning/BARD_PLAN.md 6.6); the engine already runs it.
-    playable: false, primary: ['cha', 'dex', 'con', 'str', 'wis', 'int'], unlockWins: 21,
+    blurb: 'Spontaneous arcane spells (Cha) from the bard list, cast in light armor without spell failure, and a sword at your side. Bardic performance: Inspire Courage, Countersong, Distraction, Fascinate, Inspire Competence (3rd) and Suggestion (6th). The Archaeologist trades performance for Archaeologist’s luck.',
+    playable: true, primary: ['cha', 'dex', 'con', 'str', 'wis', 'int'], unlockWins: 21,
   },
   // ---- PF1 Core NPC classes: the arena's trainees on the easiest settings (never offered to players) ----
   {

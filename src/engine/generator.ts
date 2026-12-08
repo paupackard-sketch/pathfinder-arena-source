@@ -28,6 +28,8 @@ interface Style {
   domains?: string[];
   channel?: 'positive' | 'negative';
   preBuffs?: string[];
+  /** Character traits (data/traits.ts), for forum sheets that list them. */
+  traits?: string[];
   familiar?: string; // wizard arcane bond
   exploits?: string[]; // exploiter wizard
   favoredWeapon?: string; // cleric: deity's favored weapon (proficient)
@@ -479,6 +481,7 @@ export function generateGladiator(o: GenOptions): CharacterSheet {
     mutagen: cls.id === 'alchemist' || style.archetype === 'mutagenic_mauler' ? style.mutagen ?? 'str' : undefined,
     maneuverTraining: cls.id === 'brawler' ? style.maneuverTraining ?? 'grapple' : undefined,
     archetype: style.archetype,
+    ...(style.traits ? { traits: [...style.traits] } : {}),
     exploits: cls.id === 'wizard' && style.archetype === 'exploiter' ? [...(style.exploits ?? [])] : undefined,
     martialWeapon: style.martialWeapon,
     spellsKnown,
