@@ -191,7 +191,7 @@ describe('AI vs AI simulation (smoke + sanity)', () => {
       const level = 1 + (seed % 6);
       const a = generateGladiator({ level, seed: seed * 11 });
       const b = generateGladiator({ level, seed: seed * 13 + 1 });
-      const arena = ['colosseum', 'tiny', 'medium_rare'][seed % 3];
+      const arena = ['colosseum', 'tiny', 'medium_rare', 'wide_enough'][seed % 4];
       const st = runAI(duel(seed, a, b, arena, seed % 2 === 0));
       expect(st.over, `seed ${seed} did not finish by round ${st.round}`).toBeTruthy();
       // Slow bouts are legal (e.g. a spent wizard vs a light-weapon rogue); they must still end by the 100-round cap.

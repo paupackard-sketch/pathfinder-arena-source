@@ -59,6 +59,7 @@ export const ARENA_TRACK: Record<string, string> = {
   colosseum: 'battle',
   tiny: 'castle', // caged room at the bottom of a tower
   medium_rare: 'dungeon', // indoor worked-stone hall
+  wide_enough: 'dungeon', // the same kind of hall, wider
   // planned arenas
   cavern: '1cave', deathly_hollows: 'eviltemple', water_hazards: 'underwaterpalace', treetops: 'elfland',
   castle: '1castle', pit_o_blades: 'volcano', campsite: 'cave', siberia: 'floatingcastle', edgeless: 'airship',

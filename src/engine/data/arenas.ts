@@ -85,6 +85,21 @@ const mediumRare = parse([
   '################',
 ]);
 
+// Arena 3 "Wide enough for you?": like Medium Rare but wider, walls along columns B and T and rows 0 and 9.
+// (The opening post says "b and I"; the entrances A9 and U9 and the posted squares put the east wall at T. See RULES_REVIEW 10.)
+const wideEnough = parse([
+  '###################',
+  '#.................#',
+  '#.................#',
+  '#a...............b#',
+  '#a...............b#',
+  '#a...............b#',
+  '#a...............b#',
+  '#.................#',
+  '#.................#',
+  '###################',
+]);
+
 export const ARENAS: Record<string, ArenaDef> = {
   colosseum: {
     id: 'colosseum', number: 15, name: 'The Colosseum', width: 21, height: 17, colOffset: 0, rowOffset: 1,
@@ -113,6 +128,15 @@ export const ARENAS: Record<string, ArenaDef> = {
     rules: [
       'Walls along columns B and Q and rows 0 and 7 are 25 ft high, with a 3-ft ledge on top (ledges arrive with climbing).',
       'Walls: Climb DC 20.',
+    ],
+  },
+  wide_enough: {
+    id: 'wide_enough', number: 3, name: 'Wide enough for you?', width: 19, height: 10, colOffset: 1, rowOffset: 0,
+    ...wideEnough, lighting: 'Normal magical ambient light', style: 'stone', approximate: true,
+    description: 'An indoor worked-stone hall, wider than Medium Rare, with a 50 ft ceiling.',
+    rules: [
+      'Walls along columns B and T and rows 0 and 9 are 25 ft high, with a 3-ft ledge on top (ledges arrive with climbing).',
+      'Walls: Climb DC 20. Ceiling 50 ft for creatures above Medium and flyers.',
     ],
   },
 };

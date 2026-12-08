@@ -17,7 +17,7 @@ export const LEAGUE_BOUTS_PER_ROUND = 4;
 /** An NPC retires after earning this much XP past level 6 (two wins' worth of P6 experience and more). */
 export const RETIRE_XP = XP_FOR_LEVEL[6] + 10000;
 const NEWS_KEPT = 12;
-const LEAGUE_ARENAS = ['colosseum', 'medium_rare', 'tiny'];
+const LEAGUE_ARENAS = ['colosseum', 'medium_rare', 'tiny', 'wide_enough'];
 
 const ROOKIE_NAMES = ['Cassia Rook', 'Bram Tallow', 'Ojo the Quiet', 'Neve Halloran', 'Turk Barrow', 'Isra Vey', 'Pell Garrick', 'Wren Ashdown', 'Dov Kettle', 'Mara Flint', 'Sabin Crow', 'Lio Marsh'];
 
@@ -106,7 +106,7 @@ export function leagueRound(st: CampaignState, skip: string[] = [], bouts = LEAG
 /** One line of League news in plain words. */
 export function newsLine(r: LeagueResult): string {
   if (r.rounds === 0 && r.note) return r.note;
-  const where = { colosseum: 'the Colosseum', medium_rare: 'Medium Rare', tiny: 'the Tiny arena' }[r.arenaId] ?? r.arenaId;
+  const where = { colosseum: 'the Colosseum', medium_rare: 'Medium Rare', tiny: 'the Tiny arena', wide_enough: 'Wide Enough' }[r.arenaId] ?? r.arenaId;
   const head = r.winner === null
     ? `${r.a} (L${r.levels[0]}) and ${r.b} (L${r.levels[1]}) fought to a draw in ${where}`
     : `${r.winner === 'a' ? r.a : r.b} (L${r.levels[r.winner === 'a' ? 0 : 1]}) beat ${r.winner === 'a' ? r.b : r.a} (L${r.levels[r.winner === 'a' ? 1 : 0]}) in ${where}`;
