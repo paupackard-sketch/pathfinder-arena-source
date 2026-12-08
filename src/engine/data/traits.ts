@@ -44,6 +44,7 @@ const LIST: TraitDef[] = [
   T({ id: 'fencer', name: 'Fencer', type: 'combat', status: 'later', rule: '+1 trait bonus on attacks of opportunity made with daggers, swords and similar bladed weapons.' }),
   T({ id: 'killer', name: 'Killer', type: 'combat', status: 'in', rule: "On a critical hit with a weapon, extra damage equal to the weapon's critical multiplier (added once, not multiplied)." }),
   T({ id: 'reactionary', name: 'Reactionary', type: 'combat', status: 'in', rule: '+2 trait bonus on initiative checks.', mods: [tb('init', 2, 'Reactionary')] }),
+  T({ id: 'fates_favored', name: "Fate's Favored", type: 'faith', status: 'in', rule: 'Whenever you are under a luck bonus of any kind, that bonus increases by 1.', note: 'In the game it raises Archaeologist’s luck; other luck bonuses are not raised yet.' }),
   T({ id: 'resilient', name: 'Resilient', type: 'combat', status: 'in', rule: '+1 trait bonus on Fortitude saves.', mods: [tb('fort', 1, 'Resilient')] }),
   // ---- Faith ----
   T({ id: 'birthmark', name: 'Birthmark', type: 'faith', status: 'in', rule: 'Your birthmark is a divine focus; +2 trait bonus on saves against charm and compulsion effects.', saveVs: [{ vs: 'charm', value: 2 }] }),

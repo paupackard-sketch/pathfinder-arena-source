@@ -69,7 +69,7 @@ export type TraitStatus = 'in' | 'flavour' | 'later';
 export interface RacialTrait { name: string; text: string; status: TraitStatus; note?: string }
 /** What a saving throw is against, for racial save bonuses. */
 export type SaveVsKind = 'spells' | 'enchantment' | 'illusion' | 'poison' | 'fear';
-export interface SaveVs { spell?: boolean; school?: string; poison?: boolean; fear?: boolean }
+export interface SaveVs { spell?: boolean; school?: string; poison?: boolean; fear?: boolean; charm?: boolean }
 
 export interface RaceDef {
   id: string;

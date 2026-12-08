@@ -3,6 +3,8 @@ import { keyHints } from './keyHints';
 
 const base = { humanTurn: true, cmd: 'top' as const, mode: 'none' as const, aimed: false, canUndo: false };
 
+const extra = ['Tab Look at figures', 'Space Back to you', 'F Show sides'];
+
 describe('keyHints (T-H3)', () => {
   it('nothing when it is not your turn', () => {
     expect(keyHints({ ...base, humanTurn: false })).toEqual([]);
@@ -10,13 +12,13 @@ describe('keyHints (T-H3)', () => {
   });
 
   it('the top menu lists the four keys, and U only after a move', () => {
-    expect(keyHints(base)).toEqual(['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status']);
-    expect(keyHints({ ...base, canUndo: true })).toEqual(['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status', 'U Undo move']);
+    expect(keyHints(base)).toEqual(['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status', ...extra]);
+    expect(keyHints({ ...base, canUndo: true })).toEqual(['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status', ...extra, 'U Undo move']);
   });
 
   it('inside Move or Act with no card chosen, the card keys', () => {
-    expect(keyHints({ ...base, cmd: 'move' })).toEqual(['1–9 Pick a card', 'Esc Back']);
-    expect(keyHints({ ...base, cmd: 'act' })).toEqual(['1–9 Pick a card', 'Esc Back']);
+    expect(keyHints({ ...base, cmd: 'move' })).toEqual(['1–9 Pick a card', 'Esc Back', 'Tab Look at figures']);
+    expect(keyHints({ ...base, cmd: 'act' })).toEqual(['1–9 Pick a card', 'Esc Back', 'Tab Look at figures']);
   });
 
   it('a target card not yet aimed: aim, then confirm or un-aim', () => {

@@ -354,6 +354,9 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     if (e.id === 'flicker') return doAct({ type: 'flicker' });
     if (e.id.startsWith('recall:')) { const [, spell, level] = e.id.split(':'); return doAct({ type: 'spellRecall', spell, level: +level }); }
     if (e.id === 'rage:on' || e.id === 'rage:off') return doAct({ type: 'rage', on: e.id === 'rage:on' });
+    if (e.id === 'perf:end') return doAct({ type: 'endPerformance' });
+    if (e.id === 'luck:on' || e.id === 'luck:off') return doAct({ type: 'luck', on: e.id === 'luck:on' });
+    if (e.id.startsWith('perf:')) return doAct({ type: 'perform', id: e.id.slice(5) as 'inspire_courage' });
     if (e.id.startsWith('sla:'))return doAct({ type: 'sla', spell: e.id.slice(4) });
     if (e.id.startsWith('edge:')) {
       if (!window.confirm('Cross the death-ward cage? Your magic is dispelled and you take 100 damage (and 100 more each round you stay). This will almost certainly kill your gladiator.')) return;

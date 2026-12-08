@@ -32,6 +32,7 @@ export interface EffectFlags {
   raging?: boolean; // barbarian rage: no spellcasting or concentration
   noCharge?: boolean; // fatigued: can't charge or run
   knockback?: boolean; // rage power: bull rush without AoO, deals Str damage
+  performing?: boolean; // bardic performance running (counts a round per turn)
 }
 
 export interface ActiveEffect {
@@ -61,6 +62,8 @@ export interface ActiveEffect {
   grantFeats?: string[];
   /** A held touch spell (magus spellstrike): discharged by the caster's next melee weapon hit. */
   heldSpell?: { id: string; level: number; cl: number; dc: number; meta?: 'intensify' };
+  /** Bonus on saves against some kinds of effect (Inspire Courage: morale vs fear and charm). */
+  saveBonusVs?: { fear?: boolean; charm?: boolean; value: number; source: string };
 }
 
 const pen = (target: Modifier['target'], value: number, source: string): Modifier => ({ target, value, type: 'untyped', source });

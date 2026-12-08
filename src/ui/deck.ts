@@ -85,6 +85,9 @@ export function entryForAction(menu: MenuEntry[], a: Action): string | undefined
     case 'flurry': return find((id) => id.startsWith('flurry:'));
     case 'totalDefense': return find((id) => id === 'totalDefense');
     case 'rage': return find((id) => id === (x.on ? 'rage:on' : 'rage:off'));
+    case 'perform': return find((id) => id === `perf:${x.id}`);
+    case 'endPerformance': return find((id) => id === 'perf:end');
+    case 'luck': return find((id) => id === (x.on ? 'luck:on' : 'luck:off'));
     case 'draw': return find((id) => id === `draw:${x.weapon}`);
     default: return undefined;
   }

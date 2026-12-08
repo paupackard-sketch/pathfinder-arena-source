@@ -8,11 +8,11 @@ export function keyHints(s: {
 }): string[] {
   if (!s.humanTurn) return [];
   if (s.cmd === 'top') {
-    const out = ['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status'];
+    const out = ['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status', 'Tab Look at figures', 'Space Back to you', 'F Show sides'];
     if (s.canUndo) out.push('U Undo move');
     return out;
   }
-  if (s.mode === 'none') return ['1–9 Pick a card', 'Esc Back'];
+  if (s.mode === 'none') return ['1–9 Pick a card', 'Esc Back', 'Tab Look at figures'];
   if (s.mode === 'target') {
     return s.aimed ? ['Click again or ⏎: confirm', 'Esc Un-aim'] : ['Click a lit figure: aim', 'Esc Back'];
   }

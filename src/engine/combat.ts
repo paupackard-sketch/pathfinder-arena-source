@@ -8,6 +8,7 @@ import { WEAPONS } from './data/items';
 import { FAMILIARS, familiarMonster, hasFamiliar } from './data/familiars';
 import { COMPANIONS, companionMonster } from './data/companions';
 import { CLASSES, rageRounds, ragePowersAt, saveFor } from './data/classes';
+import { PERFORMANCES, hasPerformance, inspireCourageBonus, isArchaeologist, luckBonus, luckRounds, performanceRounds, type PerformanceId } from './data/bard';
 import {
   chargeCorridor, distanceFt, footprint, hasLineOfSight, inReach, inside, isFlanking, key, lineSquares, pathCostFt, rangedCover,
   reachable, squaresOf, terrainAt, canStand, type Body, type MoveCtx,
@@ -90,6 +91,8 @@ export interface Combatant {
   /** Barbarian: rage rounds left today, and rounds raged in the current rage (fatigue lasts twice that). */
   rageLeft?: number;
   rageRun?: number;
+  /** Bard: bardic performance rounds left today. */
+  perfLeft?: number;
   /** Alchemist: bombs left today; whether today's mutagen has been drunk. */
   bombsLeft?: number;
   mutagenUsed?: boolean;
@@ -231,6 +234,7 @@ export function createBattle(opts: { arenaId: string; fighters: FighterSetup[]; 
       aiHesitate: f.hesitate, heroPoints: f.heroPoints,
       sla: RACES[f.sheet.raceId]?.spellLike ? Object.fromEntries(RACES[f.sheet.raceId].spellLike!.map((s) => [s, 1])) : undefined,
       rageLeft: f.sheet.classId === 'barbarian' ? rageRounds(f.sheet.level, sb.mod.con) : undefined,
+      perfLeft: hasPerformance(f.sheet) ? performanceRounds(f.sheet.level, sb.mod.cha) : isArchaeologist(f.sheet) ? luckRounds(sb.mod.cha) : undefined,
       bombsLeft: f.sheet.classId === 'alchemist' ? bombsPerDay(f.sheet.level, sb.mod.int) : undefined,
       arcanePool: f.sheet.classId === 'magus' ? arcanePoolSize(f.sheet.level, sb.mod.int) : undefined,
       ki: f.sheet.classId === 'monk' ? kiPoolSize(f.sheet.level, sb.mod.wis) : undefined,
@@ -894,6 +898,11 @@ export type Action =
   | { type: 'sla'; spell: string }
   | { type: 'crossEdge'; to: Pos }
   | { type: 'rage'; on: boolean }
+  /** Bardic performance: start one (standard action at 1st-6th level) or end the running one (free). */
+  | { type: 'perform'; id: PerformanceId }
+  | { type: 'endPerformance' }
+  /** Archaeologist's luck: start (swift action) or end (free). */
+  | { type: 'luck'; on: boolean }
   | { type: 'bomb'; target: string; variant?: BombVariant }
   | { type: 'mutagen' }
   | { type: 'arcaneEnhance' }
@@ -1464,6 +1473,37 @@ export function act(prev: BattleState, a: Action): BattleState {
       break;
     }
 
+    case 'perform': {
+      const def = PERFORMANCES[a.id];
+      need(!!def && hasPerformance(c.sheet), 'Only bards perform.');
+      need((c.sheet?.level ?? 0) >= def.minLevel, `${def.name} needs bard level ${def.minLevel}.`);
+      need((c.perfLeft ?? 0) > 0, 'No bardic performance left today.');
+      need(performanceOf(c) !== a.id, `Already performing ${def.name}.`);
+      useStandard();
+      if (performanceOf(c)) endPerformance(st, c, true);
+      startPerformance(st, c, a.id);
+      break;
+    }
+    case 'endPerformance': {
+      need(!!performanceOf(c), 'You are not performing.');
+      endPerformance(st, c);
+      break;
+    }
+    case 'luck': {
+      need(isArchaeologist(c.sheet), "Only archaeologists have Archaeologist's luck.");
+      if (a.on) {
+        need(!luckOn(c), 'Your luck is already running.');
+        need((c.perfLeft ?? 0) > 0, "No Archaeologist's luck left today.");
+        need(st.turn.swift, 'No swift action left.');
+        st.turn.swift = false;
+        startLuck(st, c);
+      } else {
+        need(luckOn(c), 'Your luck is not running.');
+        endLuck(st, c);
+      }
+      break;
+    }
+
     case 'crossEdge': {
       // Forum rule: crossing the death-ward cage voluntarily dispels your magic and deals 100 damage per round.
       need(cageSquares(arena).has(key(a.to)), 'That square is not the arena edge.');
@@ -1691,6 +1731,65 @@ export function act(prev: BattleState, a: Action): BattleState {
   checkGrapples(st);
   checkVictory(st);
   return st;
+}
+
+/** The bardic performance this creature is running, if any. */
+export const performanceOf = (c: Combatant): PerformanceId | undefined => c.effects.find((e) => e.id === 'performance')?.flags?.performing ? (c.effects.find((e) => e.id === 'performance')!.source as PerformanceId) : undefined;
+
+/** Starts a performance: the bard's own marker effect, then the aura on everyone in range. */
+export function startPerformance(st: BattleState, c: Combatant, id: PerformanceId) {
+  const def = PERFORMANCES[id];
+  addEffectRaw(st, c, { id: 'performance', name: `Performing: ${def.name}`, source: id, mods: [], rounds: Infinity, total: Infinity, flags: { performing: true } });
+  pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} strikes up a stirring song: ${def.name}!`, mech: [`Bardic performance (standard action): ${def.name}. ${c.perfLeft} round${c.perfLeft === 1 ? '' : 's'} left today (this round counts).`] });
+  applyPerformance(st, c);
+}
+
+/** Re-applies the running performance's aura to the bard and allies in range (called when it starts and at the start of each of the bard's turns). */
+export function applyPerformance(st: BattleState, c: Combatant) {
+  const id = performanceOf(c);
+  clearPerformanceAura(st, c);
+  if (id !== 'inspire_courage') return;
+  const def = PERFORMANCES[id];
+  const n = inspireCourageBonus(c.sheet?.level ?? 1);
+  for (const o of Object.values(st.combatants)) {
+    if (o.team !== c.team || isDead(o) || !isConscious(o)) continue;
+    if (o.id !== c.id && distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) > def.range) continue;
+    const src = `Inspire Courage (${c.sb.name})`;
+    addEffectRaw(st, o, { id: `perf_${c.id}`, name: `Inspire Courage +${n}`, source: c.sb.name, rounds: Infinity, total: Infinity,
+      mods: [{ target: 'attack', value: n, type: 'competence', source: src }, { target: 'damage', value: n, type: 'competence', source: src }],
+      saveBonusVs: { fear: true, charm: true, value: n, source: src } });
+  }
+}
+function clearPerformanceAura(st: BattleState, c: Combatant) {
+  for (const o of Object.values(st.combatants)) {
+    const e = o.effects.find((x) => x.id === `perf_${c.id}`);
+    if (e) removeEffect(st, o, e);
+  }
+}
+export function endPerformance(st: BattleState, c: Combatant, quiet = false) {
+  const e = c.effects.find((x) => x.id === 'performance');
+  clearPerformanceAura(st, c);
+  if (!e) return;
+  removeEffect(st, c, e);
+  if (!quiet) pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name}'s performance ends.`, mech: [`${c.perfLeft ?? 0} round${c.perfLeft === 1 ? '' : 's'} of bardic performance left today.`] });
+}
+
+/** Archaeologist's luck is running (it counts as a bardic performance: rounds per day, ends when the bard can't act). */
+export const luckOn = (c: Combatant) => c.effects.some((e) => e.id === 'arch_luck');
+export function startLuck(st: BattleState, c: Combatant) {
+  const n = luckBonus(c.sheet!);
+  const src = "Archaeologist's luck";
+  const m = (target: Modifier['target']): Modifier => ({ target, value: n, type: 'luck', source: src });
+  const mods: Modifier[] = [m('attack'), m('damage'), m('fort'), m('ref'), m('will'),
+    m('skill:acrobatics'), m('skill:bluff'), m('skill:perception'), m('skill:senseMotive'), m('skill:stealth')];
+  addEffectRaw(st, c, { id: 'arch_luck', name: `Archaeologist's luck +${n}`, source: c.sb.name, mods, rounds: Infinity, total: Infinity, flags: { performing: true } });
+  pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} grins: fortune favours the bold.`, mech: [`Archaeologist's luck (swift action): +${n} luck on attack rolls, saves, skill checks and weapon damage. ${c.perfLeft} round${c.perfLeft === 1 ? '' : 's'} left today (this round counts).`] });
+}
+export function endLuck(st: BattleState, c: Combatant, quiet = false) {
+  const e = c.effects.find((x) => x.id === 'arch_luck');
+  if (!e) return;
+  removeEffect(st, c, e);
+  if (!quiet) pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name}'s luck runs out.`, mech: [`${c.perfLeft ?? 0} round${c.perfLeft === 1 ? '' : 's'} of Archaeologist's luck left today.`] });
 }
 
 /** Barbarian rage (PF1 Core): +4 morale Str and Con, +2 morale Will, −2 AC; no spells or concentration. Rage powers apply. */
@@ -1967,6 +2066,13 @@ function startTurn(st: BattleState) {
       for (const e of ending) { removeEffect(st, o, e); pushLog(st, { kind: 'system', actor: o.id, text: `${e.name} ends on ${o.sb.name}.` }); }
     }
     zonesStartTurn(st, rng, c);
+    // Bardic performance: kept up for free each round; it ends if the bard can't take free actions
+    // (dead, unconscious, paralyzed, stunned, asleep...). The aura is re-applied to whoever is in range now.
+    if (performanceOf(c)) {
+      if (isDead(c) || !isConscious(c) || fx(c, 'noActions') || fx(c, 'helpless')) endPerformance(st, c);
+      else applyPerformance(st, c);
+    }
+    if (luckOn(c) && (isDead(c) || !isConscious(c) || fx(c, 'noActions') || fx(c, 'helpless'))) endLuck(st, c);
     c.aooLeft = 1 + (c.sb.flags.combatReflexes ? Math.max(0, c.sb.mod.dex) : 0);
     if (isDead(c)) { advance(st); continue; }
     if (c.dormantUntilRound && st.round < c.dormantUntilRound) { advance(st); continue; }
@@ -2060,6 +2166,15 @@ function endTurn(st: BattleState, rng: Rng) {
     c.rageLeft = Math.max(0, (c.rageLeft ?? 0) - 1);
     c.rageRun = (c.rageRun ?? 0) + 1;
     if (c.rageLeft === 0 && isConscious(c)) endRage(st, c);
+  }
+  // Bardic performance: one round per round it runs (the starting round counts); at 0 it ends.
+  if (performanceOf(c)) {
+    c.perfLeft = Math.max(0, (c.perfLeft ?? 0) - 1);
+    if (c.perfLeft === 0) endPerformance(st, c);
+  }
+  if (luckOn(c)) {
+    c.perfLeft = Math.max(0, (c.perfLeft ?? 0) - 1);
+    if (c.perfLeft === 0) endLuck(st, c);
   }
   // An unused feint lapses at the end of the feinter's next turn.
   for (const o of Object.values(st.combatants)) if (o.feint?.by === c.id && o.feint.untilRound <= st.round) o.feint = undefined;

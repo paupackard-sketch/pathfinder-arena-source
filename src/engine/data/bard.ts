@@ -10,3 +10,37 @@ export const BARD_KNOWN: Record<number, number[]> = { 1: [4, 2], 2: [5, 3], 3: [
 
 /** Bard spells known at a level: counts per spell level (clamped to the arena's 1-6). */
 export const bardKnownCounts = (level: number) => BARD_KNOWN[Math.max(1, Math.min(6, level))];
+
+// ---------------- bardic performance (step 3 of planning/BARD_PLAN.md) ----------------
+
+export type PerformanceId = 'inspire_courage';
+
+export interface PerformanceDef {
+  id: PerformanceId; name: string; minLevel: number;
+  components: ('audible' | 'visual')[];
+  /** Feet. Inspire Courage has no range in the rules; 60 ft is the arena default until ruled (RULES_REVIEW 11, D4). */
+  range: number;
+  desc: string;
+}
+
+export const PERFORMANCES: Record<PerformanceId, PerformanceDef> = {
+  inspire_courage: {
+    id: 'inspire_courage', name: 'Inspire Courage', minLevel: 1, components: ['audible'], range: 60,
+    desc: 'You and allies who hear you: +1 competence on attack and weapon damage rolls, +1 morale on saves against charm and fear (+2 at 5th level).',
+  },
+};
+
+/** PF1 Core: 4 + Cha modifier rounds per day at 1st level, +2 for each level after 1st. */
+export const performanceRounds = (level: number, chaMod: number) => Math.max(0, 4 + chaMod + 2 * (Math.max(1, level) - 1));
+export const inspireCourageBonus = (level: number) => (level >= 5 ? 2 : 1);
+/** The Archaeologist archetype replaces bardic performance (Advanced Player's Guide; council ruling, BARD_PLAN §2). */
+export const hasPerformance = (sheet?: { classId: string; archetype?: string }) => sheet?.classId === 'bard' && sheet.archetype !== 'archaeologist';
+export const performancesAt = (level: number) => Object.values(PERFORMANCES).filter((p) => level >= p.minLevel);
+
+// ---------------- Archaeologist's luck (Ultimate Combat p. 32) ----------------
+
+export const isArchaeologist = (sheet?: { classId: string; archetype?: string }) => sheet?.classId === 'bard' && sheet.archetype === 'archaeologist';
+/** 4 + Cha modifier rounds a day, with no increase per level. */
+export const luckRounds = (chaMod: number) => Math.max(0, 4 + chaMod);
+/** +1 luck, +2 at 5th level (E6 stops there); the Fate's Favored trait adds 1. */
+export const luckBonus = (sheet: { level: number; traits?: string[] }) => (sheet.level >= 5 ? 2 : 1) + (sheet.traits?.includes('fates_favored') ? 1 : 0);

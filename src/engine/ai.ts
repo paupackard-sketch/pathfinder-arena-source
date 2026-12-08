@@ -1,3 +1,4 @@
+import { hasPerformance, isArchaeologist } from './data/bard';
 import {
   aooProfile, attackContext, attackOdds, chargePlan, current, enemiesOf, has, isConscious, isHelpless, movementBudget,
   profileOf, cdgInReach, cdgWeaponOk, reachableSquares, threateners, threatens, cmbFor, cmdFor, arenaOf, canBeWoken, isDead, fx, feintOdds, flankedBy, thrownProfile, twfPenalties,
@@ -10,7 +11,7 @@ import { droppedNearby, maneuverOdds, type ManeuverId } from './maneuvers';
 import { iterativeOffsets as iterativeOffsetsAi } from './character';
 import { planHex, castableSpells, channelInfo, concentrationBonus, defensiveDC, activeDomainPowers, planSpell, removable, saveChance, selectiveExclusions, spellExpectation } from './magic';
 import { SPELLS, rangeFt } from './data/spells';
-import { hostile } from './combat';
+import { hostile, luckOn, performanceOf } from './combat';
 import type { AttackProfile, Pos } from './types';
 import { bombValue, canBomb, isAlchemist } from './alchemy';
 import { canSpellCombat, isMagus } from './magus';
@@ -118,6 +119,19 @@ function decide(st: BattleState): Action {
   if (c.sheet?.classId === 'barbarian' && !fx(c, 'raging') && (c.rageLeft ?? 0) > 0 && !c.effects.some((e) => e.id === 'fatigued')) {
     const near = foes.some((f) => distanceFt(c.pos, c.sb.size, f.pos, f.sb.size) <= c.sb.speed * 2 + 10);
     if (near) return { type: 'rage', on: true };
+  }
+
+  // Bard: start Inspire Courage (standard action) once the fight is close, if enough rounds are left to matter
+  // (BARD_PLAN 6.4). Kept up for free afterwards; the engine ends it when the rounds run out.
+  if (hasPerformance(c.sheet) && !performanceOf(c) && (c.perfLeft ?? 0) >= 2 && t.standard && !fx(c, 'stuck') && !c.grapple) {
+    const near = foes.some((f) => distanceFt(c.pos, c.sb.size, f.pos, f.sb.size) <= c.sb.speed * 2 + 30);
+    if (near) return { type: 'perform', id: 'inspire_courage' };
+  }
+
+  // Archaeologist: luck (swift) once a foe is close, like rage; kept up until the rounds run out (BARD_PLAN 6.4 #8).
+  if (isArchaeologist(c.sheet) && !luckOn(c) && (c.perfLeft ?? 0) > 0 && t.swift) {
+    const near = foes.some((f) => distanceFt(c.pos, c.sb.size, f.pos, f.sb.size) <= c.sb.speed * 2 + 30);
+    if (near) return { type: 'luck', on: true };
   }
 
   // Stuck in a web: break free unless a foe is already in reach (then fight from where you are).
@@ -455,6 +469,17 @@ function decide(st: BattleState): Action {
   return end;
 }
 
+/** True when a cloud of this kind already covers the caster (fog) or most of the squares a new one would fill. */
+export function cloudCovers(st: BattleState, c: Combatant, spellId: string, squares?: string[]): boolean {
+  const kind = SPELLS[spellId]?.effect;
+  if (!kind || kind.kind !== 'zone') return false;
+  const same = (st.zones ?? []).filter((z) => z.kind === kind.zone);
+  if (!same.length) return false;
+  if (!squares) return kind.zone === 'fog' && zonesOn(st, c).some((z) => z.kind === 'fog');
+  const covered = squares.filter((q) => same.some((z) => z.squares.includes(q))).length;
+  return squares.length > 0 && covered * 2 >= squares.length;
+}
+
 /** Scores every castable spell × target and returns the action to take (may be a prelude: step or toggle). */
 function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee?: AttackProfile, ranged?: AttackProfile): Action | null {
   const t = st.turn;
@@ -478,6 +503,8 @@ function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee
     if (k.left <= 0) continue;
     const s = k.spell;
     if (s.cast === 'full' && !canFull) continue;
+    // Fog / cloud spells: never stack another of the same kind on top of one we stand in.
+    if (s.effect.kind === 'zone' && cloudCovers(st, c, s.id)) continue;
     const add = (score: number, action: Action) => { if (score > 0.5) opts.push({ score, action, provokes: true, level: k.level }); };
     const base = { type: 'cast' as const, spell: s.id, level: k.level };
     // Remove fear / remove paralysis: free an ally (or yourself) from what the spell ends; a held ally is the big one.

@@ -126,10 +126,11 @@ export function buildStatBlock(sheet: CharacterSheet, effects: ActiveEffect[] = 
     improvedTrip: has('improved_trip'),
     rapidShot: has('rapid_shot'),
     // Barbarian: uncanny dodge (2nd) — not denied Dex for being flat-footed or by unseen attackers; improved (5th) — can't be flanked.
-    uncannyDodge: cls.id === 'barbarian' && level >= 2,
+    // Archaeologist bard: uncanny dodge at 2nd (replaces well-versed), evasion at 6th.
+    uncannyDodge: (cls.id === 'barbarian' || (cls.id === 'bard' && sheet.archetype === 'archaeologist')) && level >= 2,
     improvedUncannyDodge: cls.id === 'barbarian' && level >= 5,
     // Evasion (rogue 2nd, monk 2nd): no damage on a successful Reflex save for half — in light or no armor.
-    evasion: (cls.id === 'rogue' || cls.id === 'monk') && level >= 2 && (!armor || armor.weight === 'light'),
+    evasion: ((cls.id === 'rogue' || cls.id === 'monk') && level >= 2 || (cls.id === 'bard' && sheet.archetype === 'archaeologist' && level >= 6)) && (!armor || armor.weight === 'light'),
   };
 
   const atkAll = sumModifiers(mods, 'attack');
@@ -154,11 +155,14 @@ export function buildStatBlock(sheet: CharacterSheet, effects: ActiveEffect[] = 
   const expert = armor && hasTrait(sheet, 'armor_expert') ? 1 : 0;
   const acp = (Math.min(0, (armor?.acp ?? 0) + ff.armorTraining + expert) * (sheet.armor?.broken ? 2 : 1)) + (shield?.acp ?? 0) * (sheet.shield?.broken ? 2 : 1);
   const sizeSteps = ({ tiny: 2, small: 1, medium: 0, large: -1 } as const)[size];
+  const arch = cls.id === 'bard' && sheet.archetype === 'archaeologist';
   const skills = Object.fromEntries(SKILL_IDS.map((s) => {
     const def = SKILLS[s];
     const ranks = ranked.has(s) ? level : 0;
     const classBonus = ranks && classSkills.includes(s) ? 3 : 0;
-    const v = ranks + classBonus + mod[def.ability] + (def.acp ? acp : 0) + (def.size ? def.size * sizeSteps : 0) + sumModifiers(mods, `skill:${s}`);
+    const v = ranks + classBonus + mod[def.ability] + (def.acp ? acp : 0) + (def.size ? def.size * sizeSteps : 0) + sumModifiers(mods, `skill:${s}`)
+      // Archaeologist (bard) Clever Explorer, 2nd level: + half bard level on Perception (and Disable Device, not in the game).
+      + (s === 'perception' && arch && level >= 2 ? Math.floor(level / 2) : 0);
     return [s, v];
   })) as StatBlock['skills'];
 

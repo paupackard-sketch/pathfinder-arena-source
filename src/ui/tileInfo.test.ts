@@ -25,11 +25,18 @@ function setup(): BattleState {
 }
 
 describe('tileInfo (T-S1)', () => {
-  it('plain floor: the square name only', () => {
+  it('plain floor: the square name and the floor type', () => {
     const st = setup();
     const t = tileInfo(st, { x: 7, y: 4 }, st.combatants.g1);
     expect(t.name).toBe('H4');
-    expect(t.lines).toEqual([]);
+    expect(t.lines).toEqual(['Stone floor']);
+  });
+
+  it('a sand arena calls its floor Sand', () => {
+    const st = setup();
+    ARENAS['tile-room'].style = 'sand';
+    expect(tileInfo(st, { x: 7, y: 4 }, st.combatants.g1).lines).toEqual(['Sand']);
+    ARENAS['tile-room'].style = 'stone';
   });
 
   it('difficult terrain, stairs, pit and wall each say what they do', () => {
@@ -53,7 +60,7 @@ describe('tileInfo (T-S1)', () => {
     const st = setup();
     st.zones = [{ id: 'z1', spell: 'grease', name: 'Grease', kind: 'grease', casterId: 'g1', squares: ['3,3'], rounds: 4, dc: 12, cl: 1, spellLevel: 1 }];
     const t = tileInfo(st, { x: 3, y: 3 }, st.combatants.g1);
-    expect(t.lines[0]).toBe('Grease (Grease): 4 rounds left. Counts as difficult terrain.');
+    expect(t.lines[1]).toBe('Grease (Grease): 4 rounds left. Counts as difficult terrain.');
   });
 
   it('a square next to a foe is threatened by it; a far one is not', () => {
@@ -68,10 +75,10 @@ describe('tileInfo (T-S1)', () => {
     const me = st.combatants.g1;
     const foe = st.combatants.g2;
     foe.effects.push({ id: 'invisibility', name: 'Invisibility', source: 'g2', mods: [], rounds: 5, total: 5, flags: { invisible: true } });
-    expect(tileInfo(st, { x: 5, y: 0 }, me).lines).toEqual([]);
-    expect(tileInfo(st, { x: 4, y: 1 }, me).lines).toEqual([]);
+    expect(tileInfo(st, { x: 5, y: 0 }, me).lines).toEqual(['Stone floor']);
+    expect(tileInfo(st, { x: 4, y: 1 }, me).lines).toEqual(['Stone floor']);
     foe.effects = [{ id: 'hide', name: 'Hidden', source: 'g2', mods: [], rounds: Infinity, total: 1, flags: { hidden: true } }];
-    expect(tileInfo(st, { x: 5, y: 0 }, me).lines).toEqual([]);
-    expect(tileInfo(st, { x: 4, y: 1 }, me).lines).toEqual([]);
+    expect(tileInfo(st, { x: 5, y: 0 }, me).lines).toEqual(['Stone floor']);
+    expect(tileInfo(st, { x: 4, y: 1 }, me).lines).toEqual(['Stone floor']);
   });
 });

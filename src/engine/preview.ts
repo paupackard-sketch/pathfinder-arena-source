@@ -1,3 +1,4 @@
+import { PERFORMANCES, hasPerformance, inspireCourageBonus, isArchaeologist, luckBonus, performancesAt } from './data/bard';
 import {
   attackContext, attackOdds, chargePlan, cmbFor, cmdFor, current, enemiesOf, has, isConscious, isHelpless, movementBudget,
   profileOf, threateners, aooProfile, arenaOf,
@@ -14,7 +15,7 @@ import { canBeWoken, cdgInReach, cdgWeaponOk, feintOdds, fx, hostile, isDead, th
 import { cageSquares } from './data/arenas';
 import { canHide, hideChance } from './stealth';
 import { MANEUVERS, droppedNearby, maneuverOdds, type ManeuverId } from './maneuvers';
-import { twfPenalties } from './combat';
+import { luckOn, performanceOf, twfPenalties } from './combat';
 import { CONSUMABLES } from './data/consumables';
 import type { AttackProfile } from './types';
 import { bombProfile, bombSaveDC, bombSplash, bombValue, canBomb, splashVictims } from './alchemy';
@@ -292,6 +293,28 @@ export function actionMenu(st: BattleState): MenuEntry[] {
         reason: fatigued ? 'Fatigued — rest first' : left <= 0 ? 'No rage left today' : myTurn ? undefined : 'Only on your turn',
         hint: '+4 Str, +4 Con, +2 Will, −2 AC. No spells while raging. Afterwards you are fatigued (−2 Str/Dex, no charging).' });
     }
+  }
+  // ---- bardic performance ----
+  if (hasPerformance(c.sheet)) {
+    const myTurn = st.order[st.turnIdx] === c.id;
+    const left = c.perfLeft ?? 0, running = performanceOf(c);
+    for (const p of performancesAt(c.sheet!.level)) {
+      if (p.id === running) continue;
+      const n = p.id === 'inspire_courage' ? inspireCourageBonus(c.sheet!.level) : 0;
+      out.push({ id: `perf:${p.id}`, label: `🎵 ${p.name} (${left} rounds left)`, cost: 'standard', available: canStd && left > 0, needs: 'none',
+        reason: left <= 0 ? 'No performance left today' : canStd ? undefined : 'No standard action left',
+        hint: p.desc.replace('+1 competence', `+${n} competence`).replace('+1 morale', `+${n} morale`) + ` Costs 1 round of bardic performance per round, including this one; keeping it going is free.${running ? ' Starting it ends your current performance.' : ''}` });
+    }
+    if (running) out.push({ id: 'perf:end', label: `End ${PERFORMANCES[running].name} (${left} rounds left)`, cost: 'free', available: myTurn, needs: 'none', hint: 'Stop performing (free action) to save rounds for later.' });
+  }
+  // ---- Archaeologist's luck ----
+  if (isArchaeologist(c.sheet)) {
+    const myTurn = st.order[st.turnIdx] === c.id;
+    const left = c.perfLeft ?? 0, n = luckBonus(c.sheet!);
+    if (luckOn(c)) out.push({ id: 'luck:off', label: `End Archaeologist's luck (${left} rounds left)`, cost: 'free', available: myTurn, needs: 'none', hint: 'Stop the luck (free action) to save rounds for later.' });
+    else out.push({ id: 'luck:on', label: `🍀 Archaeologist's luck (${left} rounds left)`, cost: 'swift', available: myTurn && t.swift && left > 0, needs: 'none',
+      reason: left <= 0 ? 'No luck left today' : !t.swift ? 'No swift action left' : myTurn ? undefined : 'Only on your turn',
+      hint: `+${n} luck on attack rolls, saves, skill checks and weapon damage. One round a day per round, including this one; keeping it going is free.` });
   }
   // ---- racial spell-like abilities ----
   for (const [id, left] of Object.entries(c.sla ?? {})) {

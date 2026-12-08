@@ -26,7 +26,7 @@ export function tileInfo(st: BattleState, p: Pos, viewer: Combatant): TileInfo {
     case 'stairs': lines.push('Stairs: a melee attacker standing here gets +1 to hit a foe who is not on stairs. A charge can\'t run over stairs.'); break;
     case 'pit': lines.push('Bottomless pit: nobody can stand or move here.'); break;
     case 'wall': lines.push('Wall: blocks movement and sight, and gives cover.'); break;
-    default: break;
+    default: lines.push(arena.style === 'sand' ? 'Sand' : 'Stone floor'); break;
   }
   for (const z of zonesAt(st, p)) {
     const left = z.rounds === 1 ? '1 round left' : `${z.rounds} rounds left`;

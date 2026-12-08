@@ -12,6 +12,9 @@ import { MANEUVERS } from './maneuvers';
 import { diceAvg } from './dice';
 import { flurryOffsets } from './monk';
 import { featName } from './data/feats';
+import { distanceFt, pathTo } from './grid';
+import { zonesAt, zonesOn } from './zones';
+import { movementBudget, reachableSquares } from './combat';
 
 /** The closest conscious foe's name (for "declare first" abilities that have no target yet). */
 function foeName(st: BattleState, c: Combatant): string {
@@ -32,7 +35,47 @@ export function coach(st: BattleState): Advice | null {
   c.ai = 'tactician';
   let action: Action;
   try { action = nextAiAction(st); } finally { c.ai = saved; }
+  if (action.type === 'endTurn') {
+    const alt = stalemateAdvice(st, c);
+    if (alt) return { action: alt.action, say: alt.say, tip: tipFor(st, c, alt.action) };
+  }
   return { action, say: explain(st, c, action), tip: tipFor(st, c, action) };
+}
+
+/**
+ * The AI had nothing to do (no foe can be seen or targeted, e.g. in fog) but the turn isn't used up: suggest, in order,
+ * stepping out of the mist, walking toward the nearest foe's last known square, or total defense. Null = really end the turn.
+ */
+export function stalemateAdvice(st: BattleState, c: Combatant): { action: Action; say: string } | null {
+  const t = st.turn;
+  const foes = enemiesOf(st, c).filter(isConscious);
+  if (!foes.length || (!t.move && !t.standard)) return null;
+  const nearest = (p: { x: number; y: number }) => Math.min(...foes.map((f) => distanceFt(p, c.sb.size, f.pos, f.sb.size)));
+  const sq = (p: { x: number; y: number }) => squareLabel(arenaOf(st), p);
+  const free = !has(c, 'prone') && !c.grapple && !c.effects.some((e) => e.flags?.stuck);
+  if (t.move && free) {
+    const map = reachableSquares(st, c, movementBudget(st, c), true);
+    const here = nearest(c.pos);
+    const pick = (ok: (x: number, y: number) => boolean, better: (d: number) => boolean) => {
+      let best: { pos: { x: number; y: number }; d: number } | null = null;
+      for (const [k, r] of map) {
+        const [x, y] = k.split(',').map(Number);
+        if (r.provokes || (x === c.pos.x && y === c.pos.y) || !ok(x, y)) continue;
+        const d = nearest({ x, y });
+        if (better(d) && (!best || d < best.d)) best = { pos: { x, y }, d };
+      }
+      const path = best ? pathTo(map, best.pos) : null;
+      return best && path && path.length > 1 ? { path, to: best.pos } : null;
+    };
+    if (zonesOn(st, c).length) {
+      const out = pick((x, y) => !zonesAt(st, { x, y }).length, () => true);
+      if (out) return { action: { type: 'move', path: out.path }, say: `You can't see anyone: step out of the mist to ${sq(out.to)} so you can aim at your foes again.` };
+    }
+    const toward = pick(() => true, (d) => d < here);
+    if (toward) return { action: { type: 'move', path: toward.path }, say: `You can't see anyone to attack: walk toward where your foe was last seen (${sq(toward.to)}).` };
+  }
+  if (t.standard && !c.grapple) return { action: { type: 'totalDefense' }, say: "You can't see anyone to attack, so hold your ground: total defense gives +4 to your Armor Class until your next turn." };
+  return null;
 }
 
 function explain(st: BattleState, c: Combatant, a: Action): string {
@@ -105,6 +148,9 @@ function explain(st: BattleState, c: Combatant, a: Action): string {
     case 'martialFlex': return `Martial flexibility: borrow the ${featName(a.feat)} technique for the next 10 rounds (it takes a move action). Brawlers can learn a new trick in the middle of a fight!`;
     case 'mutagen': return 'Drink your mutagen: it makes you stronger (or quicker, or tougher) and toughens your skin for the whole fight.';
     case 'rage': return a.on ? 'Rage! You get stronger and tougher, but a little easier to hit, and you can\'t cast spells. Afterwards you\'ll be tired.' : 'Stop raging (you\'ll be tired for a while).';
+    case 'perform': return 'Sing to inspire your side: you and your friends hit a little more often and a little harder, and are braver against fear.';
+    case 'luck': return a.on ? 'Call on your luck: for a while everything you try goes a little better (attacks, damage, saves and skills).' : 'Save the rest of your luck for later.';
+    case 'endPerformance': return 'Stop your song to save it for later.';
     case 'sla': return 'Use your race\'s magic power.';
     case 'heroPoint': return 'Spend a hero point for a heroic effort.';
     default: return 'Do this.';

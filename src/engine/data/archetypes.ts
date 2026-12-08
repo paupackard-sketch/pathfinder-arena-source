@@ -14,6 +14,9 @@ export const ARCHETYPES: Record<string, ArchetypeDef> = {
   // the arcane school. No Consume Spells.
   exploiter: { id: 'exploiter', name: 'Exploiter Wizard', classId: 'wizard',
     desc: 'A wizard who bends magic with an arcanist’s reservoir: 3 + ½ level points a day. When casting a wizard spell (free action, once per spell) spend 1 point for +1 caster level or +1 save DC. An arcanist exploit at 1st and 5th level (Potent Magic: +2 instead; Familiar: a familiar). No arcane bond and no arcane school.' },
+  // Ultimate Combat p. 32 (aonprd.com). Council ruling: no bardic performance at all (BARD_PLAN §2).
+  archaeologist: { id: 'archaeologist', name: 'Archaeologist', classId: 'bard',
+    desc: 'A treasure-hunting bard. No bardic performance: instead Archaeologist’s luck (swift action, 4 + Cha rounds a day): +1 luck on attack rolls, saves, skill checks and weapon damage (+2 at 5th level). Clever Explorer (2nd): + half level on Perception. Uncanny Dodge (2nd) instead of well-versed. Trap sense (3rd) and a rogue talent (4th) don’t matter in the arena yet. Evasion at 6th.' },
   // Ultimate Combat p. 72.
   knife_master: { id: 'knife_master', name: 'Knife Master', classId: 'rogue',
     desc: 'A rogue who lives by the knife. Sneak stab: sneak attack dice are d8 with daggers and other knives (kukri, punching dagger, starknife), but only d4 with any other weapon or attack. (Hidden Blade, for hiding knives, doesn’t matter in the arena; Blade Sense from 3rd level is not in the game yet.)' },

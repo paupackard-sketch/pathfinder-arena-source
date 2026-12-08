@@ -240,8 +240,16 @@ export const saveChance = (c: Combatant, type: 'fort' | 'ref' | 'will', dc: numb
 /** Racial and trait bonuses on saves against some effects (different bonus types, so they stack). */
 function specialSaveBonus(c: Combatant, vs?: SaveVs): { value: number; source: string } | undefined {
   const r = racialSaveBonus(c.sheet?.raceId, vs), t = traitSaveBonus(c.sheet?.traits, vs);
-  if (!r || !t) return r ?? t;
-  return { value: r.value + t.value, source: `${r.source}, ${t.source}` };
+  // Effects such as Inspire Courage (morale vs fear and charm): bonuses of one type don't stack, so take the best.
+  let e: { value: number; source: string } | undefined;
+  for (const x of c.effects) {
+    const b = x.saveBonusVs;
+    if (b && vs && ((b.fear && vs.fear) || (b.charm && vs.charm)) && b.value > (e?.value ?? 0)) e = { value: b.value, source: b.source };
+  }
+  const parts = [r, t, e].filter((x): x is { value: number; source: string } => !!x);
+  if (!parts.length) return undefined;
+  if (parts.length === 1) return parts[0];
+  return { value: parts.reduce((s, x) => s + x.value, 0), source: parts.map((x) => x.source).join(', ') };
 }
 
 // ---------------- areas ----------------

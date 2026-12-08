@@ -283,16 +283,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
               </text>
             )}
             </>)}
-            {labels && <text x={cx} y={cy + r + 17} className="name-tag">{c.sb.name.split(/\s+/)[0].slice(0, 10)}</text>}
-            {sideBox && <text x={cx} y={cy + r + 28} className="side-tag" pointerEvents="none">{sideBox.tag}</text>}
             {labels && statusIcons(c).length > 0 && <text x={cx + r - 2} y={lpcFig ? topY + 6 : cy - r + 4} className="status-icons">{statusIcons(c).slice(0, 3).join('')}</text>}
             {proneBadge && <text x={cx} y={topY - 3} className="badge">PRONE</text>}
-            {!hidden && nums?.[c.id] && (
-              <g pointerEvents="none">
-                <circle cx={cx - r + 2} cy={topY + 2} r={8} fill="#1a130c" stroke={ring} strokeWidth={2} />
-                <text x={cx - r + 2} y={topY + 5.5} className="turn-num">{nums[c.id]}</text>
-              </g>
-            )}
             {!hidden && aimTags?.[c.id] && (() => {
               const w = aimTags[c.id].length * 7 + 10, ty = topY - (isActor ? 26 : (proneBadge ? 20 : 8));
               return (
@@ -307,13 +299,42 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
             )}
             {!hidden && isActor && <text x={cx} y={topY - (proneBadge ? 16 : 6)} className="turn-mark" pointerEvents="none">▼</text>}
             {down && <text x={cx} y={lpcFig ? footY - 8 : cy + 6} className="down-x">{isDead(c) ? '☠' : '✕'}</text>}
-            {/* T-H2: "DYING" / "STABLE" under a figure below 0 HP (never for a hidden foe) */}
-            {!hidden && c.hp < 0 && !isDead(c) && (
-              <text x={cx} y={cy + r - 4} className={`fall-label${describeHp(c) === 'dying' ? ' dying' : ''}`} pointerEvents="none">{describeHp(c).toUpperCase()}</text>
-            )}
             <rect x={cx - r} y={cy + r + 2} width={2 * r} height={5} fill="#000" opacity={0.6} rx={2} />
             <rect x={cx - r} y={cy + r + 2} width={2 * r * hpPct} height={5} fill={hpPct > 0.5 ? '#5f9e4f' : hpPct > 0.25 ? '#d4a24c' : '#b8432f'} rx={2} />
             <title>{`${c.sb.name} — ${hpForViewer(st, c)}`}</title>
+          </g>
+        );
+      })}
+      {/* name tags, side tags, DYING/STABLE and turn numbers sit in their own layer above every figure, so a neighbour's
+          sprite never hides them; each has a dark plate and a name is cut to the width of its square */}
+      {Object.values(st.combatants).map((c) => {
+        const n = footprint(c.sb.size);
+        const cx = PAD + (c.pos.x + n / 2) * CELL, cy = PAD + (c.pos.y + n / 2) * CELL;
+        const r = c.sb.size === 'tiny' ? CELL / 3 : (n * CELL) / 2 - 4;
+        const dormant = c.dormantUntilRound && st.round < c.dormantUntilRound;
+        const down = !isConscious(c);
+        const hidden = c.controller !== 'human' && hasFlag(c.effects, 'invisible');
+        const viewer = sides ? st.combatants[sides.me] : undefined;
+        const lpcFig = lpcOn && n === 1 ? lpcFigureFor(c.sheet?.classId, c.monster?.id) : null;
+        const topY = lpcFig ? cy - r - 24 : cy - r;
+        const ring = c.team === 'A' ? '#5b93d6' : c.team === 'B' ? '#d9573f' : '#d4a24c';
+        const side = viewer && !hidden && !down && !dormant ? sideTag(c, viewer) : null;
+        const maxCh = Math.max(4, Math.floor((n * CELL - 6) / 6.2));
+        const first = c.sb.name.split(/\s+/)[0];
+        const nm = first.length > maxCh ? `${first.slice(0, maxCh - 1)}…` : first;
+        const plate = (len: number, y: number, w = 6.2) => { const pw = Math.min(n * CELL - 2, len * w + 6); return <rect x={cx - pw / 2} y={y - 9} width={pw} height={12} rx={3} fill="#120e0a" opacity={0.78} />; };
+        const fall = !hidden && c.hp < 0 && !isDead(c) ? describeHp(c).toUpperCase() : '';
+        return (
+          <g key={`lab${c.id}`} pointerEvents="none" opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : 1}>
+            {labels && <>{plate(nm.length, cy + r + 17)}<text x={cx} y={cy + r + 17} className="name-tag">{nm}</text></>}
+            {side && <>{plate(side.length, cy + r + 28, 5.4)}<text x={cx} y={cy + r + 28} className="side-tag">{side}</text></>}
+            {fall && <>{plate(fall.length, cy + r - 4, 6.4)}<text x={cx} y={cy + r - 4} className={`fall-label${fall === 'DYING' ? ' dying' : ''}`}>{fall}</text></>}
+            {!hidden && nums?.[c.id] && (
+              <g>
+                <circle cx={cx - r + 2} cy={topY + 2} r={8} fill="#1a130c" stroke={ring} strokeWidth={2} />
+                <text x={cx - r + 2} y={topY + 5.5} className="turn-num">{nums[c.id]}</text>
+              </g>
+            )}
           </g>
         );
       })}
