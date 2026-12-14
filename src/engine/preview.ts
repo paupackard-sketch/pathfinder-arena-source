@@ -313,8 +313,10 @@ export function actionMenu(st: BattleState): MenuEntry[] {
         continue;
       }
       if (p.id === 'inspire_competence') {
+        const allies = Object.values(st.combatants).filter((o) => o.id !== c.id && !hostile(c, o) && !isDead(o) && !o.companionOf);
+        // No ally standing within 30 ft: leave the four cards out instead of showing them greyed.
+        if (!allies.some((o) => isConscious(o) && distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) <= p.range)) continue;
         for (const sk of COMPETENCE_SKILLS) {
-          const allies = Object.values(st.combatants).filter((o) => o.id !== c.id && !hostile(c, o) && !isDead(o) && !o.companionOf);
           out.push({ id: `perf:inspire_competence:${sk}`, label: `🎵 Inspire Competence: ${sk === 'senseMotive' ? 'Sense Motive' : sk[0].toUpperCase() + sk.slice(1)} (${left} rounds left)`, cost: 'standard', available: canStd && left > 0, needs: 'target', reason: noRounds,
             hint: `${base(p)} +${inspireCompetenceBonus(lvl)} competence on this skill for one ally within 30 ft.`,
             targets: allies.map((o) => { const far = distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) > p.range; return tp(o, !far && isConscious(o), far ? 'Beyond 30 ft' : isConscious(o) ? undefined : 'Not standing', 1, [`+${inspireCompetenceBonus(lvl)} ${sk}`]); }) });

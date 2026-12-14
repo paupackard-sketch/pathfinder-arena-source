@@ -234,6 +234,12 @@ describe('inspire competence', () => {
     expect(ids.sort()).toEqual(['perf:inspire_competence:acrobatics', 'perf:inspire_competence:bluff', 'perf:inspire_competence:perception', 'perf:inspire_competence:senseMotive']);
     expect(menu.find((e) => e.id === 'perf:inspire_competence:bluff')!.targets!.map((t) => t.targetId)).toEqual(['g2']);
   });
+
+  it('leaves the cards out when no ally stands within 30 ft', () => {
+    const far = party(bard(3));
+    far.combatants.g2.pos = { x: 15, y: 6 };
+    expect(actionMenu(far).some((e) => e.id.startsWith('perf:inspire_competence:'))).toBe(false);
+  });
 });
 
 describe('suggestion (6th level)', () => {

@@ -242,6 +242,7 @@ button.game-card:hover { border-image: none; }
 @media (min-width: 1100px) {
   .battle .map-wrap { gap: 6px; }
   .battle .map-stage { flex: 1 1 auto; }
+  .battle .map-view { flex: 1 1 0; min-height: 240px; }
   .battle .map-fit { flex: 1 1 0; overflow: hidden; min-height: 240px; }
   .battle .map-fit > .map { height: auto; }
   .map-side { flex: none; }
@@ -277,3 +278,13 @@ button.game-card:hover { border-image: none; }
 .title-logo { display: block; margin: 0 auto 8px; width: 504px; max-width: 92%; height: auto; image-rendering: pixelated; filter: drop-shadow(0 4px 0 #14121f99); }
 .hero h1 { font-size: 26px; margin-top: 0; }
 @media (max-width: 700px) { .hero h1 { font-size: 20px; } }
+
+/* Camera zoom (2026-12-09): + / − / Fit over the map's top-right corner; a zoomed map scrolls and drags. */
+.map-view { position: relative; display: flex; flex: 0 0 auto; min-width: 0; min-height: 0; }
+.map-view > .map-fit { flex: 1 1 auto; }
+.map-zoom { position: absolute; z-index: 4; bottom: 8px; right: 8px; display: flex; gap: 2px; background: rgba(18, 14, 10, 0.82); border: 1px solid #5a4a2e; border-radius: 4px; padding: 2px; }
+.map-zoom button { min-width: 28px; padding: 2px 6px; line-height: 1.1; }
+.map-zoom button:disabled { opacity: 0.4; }
+.map-fit.zoomed { overflow: auto !important; cursor: grab; scrollbar-width: none; }
+.map-fit.zoomed::-webkit-scrollbar { display: none; }
+.map-fit.zoomed:active { cursor: grabbing; }

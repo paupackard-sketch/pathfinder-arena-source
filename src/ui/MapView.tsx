@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { arenaOf, describeHp, has, hpBarForViewer, hpForViewer, isConscious, isDead, type BattleState } from '../engine/combat';
 import type { PopView } from './popups';
 import { PixelSprite, spriteFor } from './sprites';
@@ -11,6 +11,7 @@ import { ZONE_STYLE } from '../engine/zones';
 import { hasFlag } from '../engine/effects';
 import { sideTag } from './nextUnit';
 import { LpcToken, lpcFigureFor } from './lpcFigures';
+import { startZoom, zoomLevels } from './camera';
 
 export type MapArt = 'arena' | 'tiles' | 'drawn';
 const CELL = 40;
@@ -128,7 +129,7 @@ const Terrain = memo(function Terrain({ st, art }: { arenaId: string; st: Battle
 const MIN_CELL = 26;
 function useFit(vbW: number, vbH: number) {
   const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [fitInfo, setFit] = useState<{ cell: number; cw: number; ch: number; tall: boolean } | null>(null);
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
     const tall = window.matchMedia('(min-width: 1100px)'); // the one-screen layout gives the box a fixed height
@@ -139,16 +140,16 @@ function useFit(vbW: number, vbH: number) {
       if (!tall.matches && cell < MIN_CELL) cell = MIN_CELL;
       const k = cell / 32;
       if (k >= 2) cell = 32 * Math.floor(k); else if (k >= 1) cell = 32 * (Math.floor(k * 2) / 2);
-      const s = cell / CELL;
-      const next = { w: Math.floor(vbW * s), h: Math.floor(vbH * s) };
-      setSize((o) => (o && o.w === next.w && o.h === next.h ? o : next));
+      const next = { cell, cw, ch, tall: tall.matches };
+      setFit((o) => (o && o.cell === next.cell && o.cw === next.cw && o.ch === next.ch && o.tall === next.tall ? o : next));
     };
     fit();
     const ro = new ResizeObserver(fit); ro.observe(el);
     return () => ro.disconnect();
   }, [vbW, vbH]);
-  return { box, size };
+  return { box, fit: fitInfo };
 }
+
 
 export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides }: {
   st: BattleState; overlay: Overlay; selectedId?: string;
@@ -159,7 +160,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
   labels?: boolean;
   /** New arena tileset, Kenney pixel tiles, or the simple drawn map. */
   art?: MapArt;
-  /** Figures on the arena tileset: LPC trial figures (4 classes) or the Kenney tokens. */
+  /** Figures on the arena tileset: LPC figures (one per class that has a sheet) or the Kenney tokens. */
   figures?: 'lpc' | 'kenney';
   /** Turn numbers (1 = acting now), drawn on each figure's corner. */
   nums?: Record<string, number>;
@@ -183,12 +184,123 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
   const actor = st.turn.actorId;
   const lpcOn = art === 'arena' && figures === 'lpc' && labels;
   const EXTRA = lpcOn ? 20 : 0; // room above the top row for the taller LPC figures
-  const { box, size } = useFit(W, H + EXTRA);
+  const { box, fit } = useFit(W, H + EXTRA);
+  const levels = fit ? zoomLevels(fit.cell, fit.cw, fit.ch) : [CELL];
+  const [zoomIdx, setZoomIdx] = useState<number | null>(null); // null = not chosen yet
+  useEffect(() => { setZoomIdx(null); }, [a.id]);
+  const zi = Math.min(zoomIdx ?? (fit ? startZoom(levels, fit.cw) : 0), levels.length - 1);
+  const cellPx = fit ? levels[zi] : CELL;
+  const scale = cellPx / CELL;
+  const size = fit ? { w: Math.floor(W * scale), h: Math.floor((H + EXTRA) * scale) } : null;
+  const zoomed = zi > 0;
+  const anchor = useRef<{ fx: number; fy: number; ox: number; oy: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; sl: number; st: number; moved: boolean; id: number } | null>(null);
+  const dragged = useRef(false);
+  const setZoom = (i: number, at?: { clientX: number; clientY: number }) => {
+    const el = box.current; const n = Math.max(0, Math.min(levels.length - 1, i));
+    if (!el || n === zi) return;
+    const r = el.getBoundingClientRect();
+    const ox = at ? at.clientX - r.left : el.clientWidth / 2, oy = at ? at.clientY - r.top : el.clientHeight / 2;
+    const svg = el.querySelector('svg'); const sr = svg?.getBoundingClientRect();
+    if (sr && sr.width > 0) anchor.current = { fx: (r.left + ox - sr.left) / sr.width, fy: (r.top + oy - sr.top) / sr.height, ox, oy };
+    setZoomIdx(n);
+  };
+  // keep the point under the cursor (or the centre) still while zooming
+  useLayoutEffect(() => {
+    const el = box.current, an = anchor.current; anchor.current = null;
+    if (!el || !an || !size) return;
+    const svg = el.querySelector('svg'); if (!svg) return;
+    const offX = svg.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+    const offY = svg.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+    el.scrollLeft = offX + an.fx * size.w - an.ox;
+    el.scrollTop = offY + an.fy * size.h - an.oy;
+  }, [cellPx]); // eslint-disable-line react-hooks/exhaustive-deps
+  // mouse wheel zooms (only on the one-screen layout, where the page itself never scrolls)
+  const zoomRef = useRef({ zi, setZoom, tall: false });
+  zoomRef.current = { zi, setZoom, tall: !!fit?.tall };
+  useEffect(() => {
+    const el = box.current; if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const z = zoomRef.current;
+      if (!z.tall && !e.ctrlKey) return;
+      e.preventDefault();
+      z.setZoom(z.zi + (e.deltaY < 0 ? 1 : -1), e);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [box]);
+  // + / - / 0 keys
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const z = zoomRef.current;
+      if (e.key === '+' || e.key === '=') z.setZoom(z.zi + 1);
+      else if (e.key === '-' || e.key === '_') z.setZoom(z.zi - 1);
+      else if (e.key === '0') z.setZoom(0);
+      else if (e.key === ' ' && !(t && t.tagName === 'BUTTON')) setRecenter((n) => n + 1); // Space = back to you: the camera follows
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  // camera: keep the figure that acts (or the one you are looking at) in view
+  const focusId = selectedId ?? st.turn.actorId;
+  const focus = focusId ? st.combatants[focusId] : undefined;
+  const glideId = useRef(0);
+  /** Scroll the camera to (x, y) over ms milliseconds (our own glide: smooth scrollTo is not reliable everywhere). */
+  const glide = (el: HTMLDivElement, x: number, y: number, ms: number) => {
+    const id = ++glideId.current;
+    const tx = Math.max(0, Math.min(x, el.scrollWidth - el.clientWidth)), ty = Math.max(0, Math.min(y, el.scrollHeight - el.clientHeight));
+    const x0 = el.scrollLeft, y0 = el.scrollTop, t0 = performance.now();
+    if (ms <= 0) { el.scrollLeft = tx; el.scrollTop = ty; return; }
+    const step = () => {
+      if (id !== glideId.current) return; // a newer glide or a drag took over
+      const k = Math.min(1, (performance.now() - t0) / ms), e = 1 - (1 - k) ** 3;
+      el.scrollLeft = x0 + (tx - x0) * e; el.scrollTop = y0 + (ty - y0) * e;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  const lastFocus = useRef<string | undefined>(undefined);
+  const [recenter, setRecenter] = useState(0);
+  const lastRecenter = useRef(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !zoomed || !focus || !size) { lastFocus.current = focus?.id; return; }
+    const n = footprint(focus.sb.size);
+    const svg = el.querySelector('svg'); if (!svg) return;
+    const offX = svg.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+    const offY = svg.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+    const fx = offX + (PAD + (focus.pos.x + n / 2) * CELL) * scale, fy = offY + (EXTRA + PAD + (focus.pos.y + n / 2) * CELL) * scale;
+    const vx = fx - el.scrollLeft, vy = fy - el.scrollTop, mx = el.clientWidth * 0.2, my = el.clientHeight * 0.2;
+    const changed = lastFocus.current !== focus.id || lastRecenter.current !== recenter; lastFocus.current = focus.id; lastRecenter.current = recenter;
+    if (!changed && vx > mx && vx < el.clientWidth - mx && vy > my && vy < el.clientHeight - my) return;
+    glide(el, fx - el.clientWidth / 2, fy - el.clientHeight / 2, changed ? 260 : 0);
+  }, [focus?.id, focus?.pos.x, focus?.pos.y, cellPx, zoomed, recenter]); // eslint-disable-line react-hooks/exhaustive-deps
   const looks: Record<string, Pos> = {};
   for (const p of flash ?? []) { const t = st.combatants[p.target]; if (p.by && p.by !== p.target && t) looks[p.by] = t.pos; }
 
   return (
-    <div className="map-fit" ref={box}>
+    <div className="map-view">
+    {levels.length > 1 && (
+      <div className="map-zoom" role="group" aria-label="Map zoom">
+        <button type="button" className="ghost small" onClick={() => setZoom(zi - 1)} disabled={zi === 0} title="Zoom out (−, or the mouse wheel)" aria-label="Zoom out">−</button>
+        <button type="button" className="ghost small" onClick={() => setZoom(0)} disabled={zi === 0} title="Show the whole arena (0)">Fit</button>
+        <button type="button" className="ghost small" onClick={() => setZoom(zi + 1)} disabled={zi === levels.length - 1} title="Zoom in (+, or the mouse wheel). Drag the map to look around." aria-label="Zoom in">+</button>
+      </div>
+    )}
+    <div className={`map-fit${zoomed ? ' zoomed' : ''}`} ref={box}
+      onPointerDown={(e) => { if (!zoomed || e.button !== 0) return; const el = box.current!; glideId.current++; drag.current = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop, moved: false, id: e.pointerId }; dragged.current = false; }}
+      onPointerMove={(e) => {
+        const d = drag.current; if (!d) return;
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (!d.moved && Math.hypot(dx, dy) < 6) return;
+        if (!d.moved) { d.moved = true; box.current!.setPointerCapture(d.id); }
+        box.current!.scrollLeft = d.sl - dx; box.current!.scrollTop = d.st - dy;
+      }}
+      onPointerUp={() => { if (drag.current?.moved) dragged.current = true; drag.current = null; }}
+      onPointerCancel={() => { drag.current = null; }}
+      onClickCapture={(e) => { if (dragged.current) { dragged.current = false; e.stopPropagation(); } }}>
     <svg className="map" style={size ? { width: size.w, height: size.h } : undefined} viewBox={`0 ${-EXTRA} ${W} ${H + EXTRA}`} role="img" aria-label={`${a.name} battle map`}
       onMouseMove={(e) => onHover(toPos(e))} onMouseLeave={() => onHover(null)}
       onClick={(e) => { const p = toPos(e); if (p) onSquare(p); }}>
@@ -365,6 +477,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
         return <text key={`pop${p.id}`} x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text>;
       })}
     </svg>
+    </div>
     </div>
   );
 }

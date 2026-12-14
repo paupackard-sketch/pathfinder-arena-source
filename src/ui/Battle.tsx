@@ -706,7 +706,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       </section>
 
       <section className={`log panel ${logShown ? '' : 'log-collapsed'} ${logOpen ? 'log-open' : ''}`}>
-        <button className="ghost small log-toggle" onClick={() => (settings.fullLog ? setLogOpen(!logOpen) : setLogPeek(!logPeek))} aria-expanded={settings.fullLog ? logOpen : logPeek}>{settings.fullLog ? (logOpen ? '▾ Shrink log' : '▴ Full log') : (logPeek ? '▾ Hide battle log' : '▴ Battle log')}</button>
+        <button className="ghost small log-toggle" onClick={() => (settings.fullLog ? setLogOpen(!logOpen) : setLogPeek(!logPeek))} aria-expanded={settings.fullLog ? logOpen : logPeek} title={settings.fullLog ? undefined : 'The scrolling battle log is hidden: open it here, or turn it on in Settings → Full battle log.'}>{settings.fullLog ? (logOpen ? '▾ Shrink log' : '▴ Full log') : (logPeek ? '▾ Hide battle log' : '▴ Battle log')}</button>
         {logShown ? (
           <div className="log-scroll" ref={logRef} aria-live="polite">
             {entries.map((x) => x.type === 'log' ? <LogLine key={`l${x.e.id}`} e={x.e} st={st} showDice={settings.showDice} /> : (
@@ -714,13 +714,12 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
             ))}
             {st.over && <div className="log-summary">{boutSummary(st).map((l, i) => <div key={i}>{l}</div>)}</div>}
           </div>
-        ) : (
+        ) : (local.length > 0 || st.over) ? (
           <div className="log-scroll log-mini">
             {local.slice(-3).map((m) => <div key={m.id} className={`log-local ${m.error ? 'error' : ''}`}>{m.text}</div>)}
             {st.over && <div className="log-summary">{boutSummary(st).map((l, i) => <div key={i}>{l}</div>)}</div>}
-            <div className="small muted">The scrolling battle log is hidden: use the Battle log button, or turn it on in Settings → Full battle log.</div>
           </div>
-        )}
+        ) : null}
         {interp && (
           <div className="confirm-bar">
             Did you mean: <b>{interp.summary}</b>?

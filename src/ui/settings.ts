@@ -16,7 +16,7 @@ export interface Settings {
   mapLabels: boolean; // name tags, status icons and floating results on the map
   victoryScene: boolean; // pixel-art victory / defeat scene at the end of a bout
   battleTour: boolean; // show the short tour of the battle screen on the next bout (turned off once seen)
-  figures: 'lpc' | 'kenney'; // map figures with the arena tileset: LPC trial figures (Fighter, Wizard, Cleric, Rogue) or the Kenney tokens
+  figures: 'lpc' | 'kenney'; // map figures with the arena tileset: LPC figures (every class with a sheet in assets/generated/sprites/lpc) or the Kenney tokens
   artStyle: 'arena' | 'tiles' | 'drawn'; // 'arena' = new AI-made arena tileset (characters still Kenney for now); 'tiles' = Kenney Tiny Dungeon (CC0) map tiles and characters; 'drawn' = the code-drawn look
 }
 

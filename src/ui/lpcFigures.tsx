@@ -6,21 +6,21 @@ import type { Pos } from '../engine/types';
 const files = import.meta.glob('../../assets/generated/sprites/lpc/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 export const LPC_URL = Object.fromEntries(Object.entries(files).map(([p, u]) => [p.replace(/^.*\//, '').replace(/\.png$/, ''), u])) as Record<LpcFigure, string>;
 
-export type LpcFigure = 'fighter' | 'wizard' | 'cleric' | 'rogue';
-export const LPC_FIGURES: LpcFigure[] = ['fighter', 'wizard', 'cleric', 'rogue'];
+/** A figure is named after its class id: every PNG in assets/generated/sprites/lpc/ is one figure (add a file and the class gets it). */
+export type LpcFigure = string;
+export const LPC_FIGURES: LpcFigure[] = Object.keys(LPC_URL).sort();
+/** Classes drawn with another class's figure. */
+const SHARED: Record<string, LpcFigure> = { warrior: 'fighter' };
 export type Facing = 'up' | 'left' | 'down' | 'right';
 /** Crop sheet: 9 columns x 64 px; rows: walk up, left, down, right, then hurt (6 frames, the last one lying down). */
 const ROW: Record<Facing, number> = { up: 0, left: 1, down: 2, right: 3 };
 const SHEET_W = 576, SHEET_H = 320, FRAME = 64;
 
-/** Which LPC figure a class gets (only the four trial classes; everything else keeps the Kenney token). */
+/** Which LPC figure a class gets: its own sheet when there is one, else a shared one; null keeps the Kenney token. */
 export function lpcFigureFor(classId?: string, monsterId?: string): LpcFigure | null {
   if (monsterId || !classId) return null;
-  if (classId === 'fighter' || classId === 'warrior') return 'fighter';
-  if (classId === 'wizard') return 'wizard';
-  if (classId === 'cleric') return 'cleric';
-  if (classId === 'rogue') return 'rogue';
-  return null;
+  const id = SHARED[classId] ?? classId;
+  return LPC_URL[id] ? id : null;
 }
 
 /** One frame of a sheet drawn into an SVG at (x, y), `scale` times the native 64 px, hard pixel edges. */
