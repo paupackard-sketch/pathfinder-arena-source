@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { hasOldSaves } from './OldSaves';
 import type { BattleState } from '../engine/combat';
 import { Setup, type SetupResult } from './Setup';
 import { Battle } from './Battle';
@@ -189,6 +190,7 @@ export function App() {
 
   // T-O1: the saved bout of the player at the menu, and whether it can be resumed.
   const ls = screen === 'menu' && me ? storage() : null;
+  const oldFound = useMemo(() => screen === 'menu' && hasOldSaves(players), [screen, players]);
   const saved = ls && me ? readBout(me.id, ls) : null;
   const resumable = !!saved && (saved.context.kind === 'sandbox' || campaignResumable(saved.context, book.slots));
   void saveTick;
@@ -241,7 +243,7 @@ export function App() {
         <Players list={players} onChange={setPlayers}
           onPick={(l) => { setPlayers(l); setBookRaw(loadBook()); setSetup(null); setLastResult(null); setBout(null); go('menu'); }} />
       )}
-      {screen === 'menu' && <Menu onSandbox={() => go('setup')} onCampaign={() => go('campaign')} onCodex={() => go('codex')} hasSave={Object.keys(book.slots).length > 0}
+      {screen === 'menu' && <Menu oldSaves={oldFound ? () => go('players') : undefined} onSandbox={() => go('setup')} onCampaign={() => go('campaign')} onCodex={() => go('codex')} hasSave={Object.keys(book.slots).length > 0}
         saved={saved ? { label: resumeLabel(saved), rewards: saved.context.kind === 'campaign' && !!saved.state.over, ok: resumable, onResume: () => resume(saved), onDiscard: choices.free ? discard : undefined, onGiveUp: choices.giveUp ? giveUp : undefined, over: !!saved.state.over } : null} />}
       {screen === 'codex' && <Codex onBack={() => go('menu')} />}
       {screen === 'setup' && <Setup initial={setup} onStart={start} onBack={() => go('menu')} />}
@@ -277,7 +279,7 @@ export function App() {
 
 interface SavedOffer { label: string; rewards: boolean; ok: boolean; over: boolean; onResume: () => void; onDiscard?: () => void; onGiveUp?: () => void }
 
-function Menu({ onSandbox, onCampaign, onCodex, hasSave, saved }: { onSandbox: () => void; onCampaign: () => void; onCodex: () => void; hasSave: boolean; saved: SavedOffer | null }) {
+function Menu({ onSandbox, onCampaign, onCodex, hasSave, saved, oldSaves }: { onSandbox: () => void; onCampaign: () => void; onCodex: () => void; hasSave: boolean; saved: SavedOffer | null; oldSaves?: () => void }) {
   return (
     <main className="menu">
       <div className="title-bg" aria-hidden="true" />
@@ -302,6 +304,9 @@ function Menu({ onSandbox, onCampaign, onCodex, hasSave, saved }: { onSandbox: (
             {saved.onDiscard && <button className="ghost" onClick={saved.onDiscard} title="Doesn't count at all">Throw it away</button>}
           </div>
         </section>
+      )}
+      {oldSaves && (
+        <p className="panel old-saves-note">🔎 Old gladiators were found in this browser that no player can reach. <button className="small" onClick={oldSaves}>See them</button></p>
       )}
       <div className="modes">
         <button className="mode primary" onClick={onSandbox}>

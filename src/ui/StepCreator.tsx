@@ -22,6 +22,7 @@ import { STYLE_LIST } from '../engine/generator';
 import { ABILITIES, type Ability } from '../engine/types';
 import { newSeed } from '../engine/rng';
 import { RaceCards, RaceDetail } from './RaceCards';
+import { TraitGuide } from './TraitDialogs';
 import { StatSummary } from './Sheet';
 
 const STATUS_NOTE: Record<TraitDef['status'], string> = { in: '', flavour: ' (no effect in the arena)', later: ' (not in the game yet)' };
@@ -165,6 +166,7 @@ export function StepCreator({ classes, totalWins, name, onName, onDone }: {
 
         {step === 'traits' && (
           <>
+            <TraitGuide classId={d.classId} onUse={(ids) => set({ traits: ids })} />
             <p className="small muted">Up to 2 traits, of different types. Arena rules: no drawbacks, no Adopted, nothing that gives gold or items.</p>
             {(Object.keys(TRAIT_TYPES) as TraitDef['type'][]).map((ty) => (
               <div key={ty}>

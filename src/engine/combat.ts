@@ -138,6 +138,16 @@ export interface TurnState {
   attackedRanged?: boolean; // for sniping (hide again at −20)
   hideTried?: boolean; // one Stealth attempt per turn
   bombThrown?: boolean; // alchemists: one bomb per round (forum ruling; Fast Bombs is past E6)
+  /** BAB +1: a weapon was drawn as part of a move action this turn (once per move action). */
+  drewWithMove?: boolean;
+  /** BAB +1: a draw already paid the move action; a regular move may still be taken with it. */
+  moveAfterDraw?: boolean;
+  /** A regular move was taken with the move action (a BAB +1 draw can still be combined with it). */
+  movedWithMove?: boolean;
+  /** Charged this turn: no 5-foot step in the same round (PF1 Charge). */
+  charged?: boolean;
+  /** Free actions taken this turn (shown on the action tracker). */
+  free?: string[];
 }
 
 export interface LogEntry {
@@ -886,6 +896,8 @@ export type Action =
   | { type: 'totalDefense' }
   | { type: 'standUp' }
   | { type: 'draw'; weapon: string }
+  /** Drop a held weapon (free action, no AoO): it lands in your square. */
+  | { type: 'drop'; weapon: string }
   | { type: 'coupDeGrace'; target: string; weapon: string }
   | { type: 'toggle'; key: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir'; value: boolean }
   | { type: 'cast'; spell: string; level: number; target?: string; point?: Pos }
@@ -994,7 +1006,9 @@ export function act(prev: BattleState, a: Action): BattleState {
     case 'withdraw': {
       need(!has(c, 'prone'), 'You are prone — stand up first.');
       need(!t.stepped, 'You already took a 5-foot step this turn.');
-      if (a.type === 'withdraw') useFull(); else useMove();
+      const viaDraw = a.type === 'move' && !!t.moveAfterDraw;
+      if (a.type === 'withdraw') useFull(); else if (!viaDraw) useMove();
+      if (a.type === 'move') { t.moveAfterDraw = false; t.movedWithMove = !viaDraw; }
       const budget = a.type === 'withdraw' ? c.sb.speed * 2 : c.sb.speed;
       const path = a.path;
       need(path.length >= 2 && key(path[0]) === key(c.pos), 'Path must start at your square.');
@@ -1028,6 +1042,7 @@ export function act(prev: BattleState, a: Action): BattleState {
     }
 
     case 'step': {
+      need(!t.charged, "You can't take a 5-foot step in the same round as a charge.");
       need(!t.stepped && t.movedFt === 0, 'A 5-foot step is only possible if you have not otherwise moved.');
       need(!has(c, 'prone'), 'You are prone.');
       need(!fx(c, 'stuck'), "You're stuck fast — break free first.");
@@ -1082,12 +1097,18 @@ export function act(prev: BattleState, a: Action): BattleState {
       const p = profileOf(c, a.weapon);
       need(!!p && p.kind === 'melee', 'Charge needs a melee attack.');
       need(!fx(c, 'noCharge'), "You're fatigued — you can't charge.");
-      need(p!.key === c.wielded || !!p!.natural, `Draw your ${p!.name} first.`);
       need(!has(c, 'prone'), 'You are prone.');
+      need(!t.stepped, "You can't charge after a 5-foot step (no 5-foot step in the same round as a charge).");
       const plan = chargePlan(st, c, tgt, p!);
       need(plan.ok, plan.reason ?? 'Cannot charge.');
-      useFull();
-      pushLog(st, { kind: 'narration', actor: c.id, text: narr.charge(c.sb.name, tgt.sb.name, st.log.length), mech: [`Charge: ${squareLabel(arena, c.pos)} → ${squareLabel(arena, plan.dest!)} (${plan.dist} ft, straight line). +2 attack, −2 AC until your next turn.`], sfx: 'swing' });
+      const drawing = p!.key !== c.wielded && !p!.natural && p!.weaponId !== 'unarmed'; // an unarmed strike is never drawn
+      if (drawing) { const why = chargeDrawProblem(c, plan.dist!, t.limited); need(!why, why ?? ''); }
+      // A restricted charge (only a standard action this turn: staggered, disabled) spends what's left of the turn.
+      if (t.limited) { need(t.standard && t.move && t.movedFt === 0, 'A restricted charge needs your one action.'); need(plan.dist! <= c.sb.speed, `A restricted charge moves at most your speed (${c.sb.speed} ft; this one is ${plan.dist} ft).`); t.standard = false; t.move = false; } else useFull();
+      t.charged = true;
+      t.movedFt += plan.dist!;
+      if (p!.key !== c.wielded && !p!.natural) c.wielded = p!.key; // drawn on the way (or the unarmed strike)
+      pushLog(st, { kind: 'narration', actor: c.id, text: narr.charge(c.sb.name, tgt.sb.name, st.log.length), mech: [`${t.limited ? 'Restricted charge' : 'Charge'}: ${squareLabel(arena, c.pos)} → ${squareLabel(arena, plan.dest!)} (${plan.dist} ft, straight line). +2 attack, −2 AC until your next turn.${drawing ? ` Draws the ${p!.name.toLowerCase()} while charging (BAB +1, charge no longer than speed).` : ''}`], sfx: 'swing' });
       let fell = false;
       for (const sq of plan.path!) {
         const r = provoke(st, rng, c, c.pos, 'charging past', true);
@@ -1171,9 +1192,28 @@ export function act(prev: BattleState, a: Action): BattleState {
       const p = profileOf(c, a.weapon);
       need(!!p && !p.natural, 'Unknown weapon.');
       need(c.wielded !== a.weapon, 'Already in hand.');
-      useMove();
+      const how = drawCost(c, t);
+      if (how === 'withMove') t.drewWithMove = true;
+      else if (how === 'moveThenWalk') { useMove(); t.moveAfterDraw = true; t.drewWithMove = true; }
+      else useMove();
       c.wielded = a.weapon;
-      pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} readies their ${p!.name.toLowerCase()}.`, mech: [`Draw ${p!.name} (move action).`] });
+      const note = how === 'withMove' ? 'free: combined with your move (BAB +1)' : how === 'moveThenWalk' ? 'move action; with BAB +1 you can still move with it' : 'move action';
+      if (how === 'withMove') (t.free ??= []).push(`Draw ${p!.name}`);
+      pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} readies their ${p!.name.toLowerCase()}.`, mech: [`Draw ${p!.name} (${note}).`] });
+      break;
+    }
+
+    case 'drop': {
+      const p = profileOf(c, a.weapon);
+      need(!!p && !p.natural && /^w\d+$/.test(a.weapon), 'You can only drop a weapon you carry.');
+      need(c.wielded === a.weapon, 'That weapon is not in your hands.');
+      const idx = +a.weapon.slice(1);
+      need(!!c.sheet?.weapons[idx] && !c.sheet.weapons[idx].dropped, 'Nothing to drop.');
+      c.sheet!.weapons[idx].dropped = { ...c.pos };
+      refreshStats(st, c);
+      c.wielded = ''; // empty hands: refreshStats would otherwise put the next weapon in hand for free
+      (t.free ??= []).push(`Drop ${p!.name}`);
+      pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} drops their ${p!.name.toLowerCase()}.`, mech: [`Drop ${p!.name} (free action, no attack of opportunity). It lies in ${squareLabel(arena, c.pos)}; picking it up is a move action.`] });
       break;
     }
 
@@ -2132,6 +2172,29 @@ function checkGrapples(st: BattleState) {
 export interface ChargePlan { ok: boolean; reason?: string; dest?: Pos; path?: Pos[]; dist?: number }
 
 /** PF1 charge: move ≥10 ft and ≤2× speed in a straight, unobstructed line to the closest square from which you can attack. */
+/**
+ * How a draw is paid (PF1 Draw or Sheathe a Weapon): normally a move action. With BAB +1 or more it can be combined
+ * with a regular move: free right after moving with the move action ('withMove'), or it pays the move action and the
+ * move can still follow ('moveThenWalk'). Once per move action.
+ */
+export function drawCost(c: Combatant, t: TurnState): 'withMove' | 'moveThenWalk' | 'move' {
+  if (c.sb.bab < 1 || t.drewWithMove) return 'move';
+  if (t.movedWithMove) return 'withMove';
+  if (t.move) return 'moveThenWalk';
+  return 'move';
+}
+/**
+ * Why you can't draw while charging, or null (PF1 Charge): "If you move a distance equal to your speed or less, you
+ * can also draw a weapon during a charge attack if your base attack bonus is at least +1." A restricted charge can't
+ * draw without Quick Draw (not in the game yet).
+ */
+export function chargeDrawProblem(c: Combatant, dist: number, restricted: boolean): string | null {
+  if (restricted) return 'A restricted charge can\'t include drawing a weapon (only with Quick Draw). Draw it first.';
+  if (c.sb.bab < 1) return 'Drawing while charging needs base attack bonus +1. Draw your weapon first (move action).';
+  if (dist > c.sb.speed) return `To draw while charging, the charge must be no longer than your speed (${c.sb.speed} ft; this one is ${dist} ft).`;
+  return null;
+}
+
 export function chargePlan(st: BattleState, c: Combatant, tgt: Combatant, p: AttackProfile): ChargePlan {
   if (!isConscious(tgt)) return { ok: false, reason: 'Target is down.' };
   if (fx(c, 'stuck')) return { ok: false, reason: "You're stuck in a web." };

@@ -600,6 +600,11 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 
 /* T-S1: tile info box under the map (desktop only) */
 .map-under { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
+/* fixed height so hovering the map never changes the map box's size (C7 jitter) */
+.map-under { height: 66px; overflow: hidden; flex: none; }
+.tile-info { height: 54px; overflow: hidden; box-sizing: border-box; flex-direction: row; flex-wrap: wrap; align-content: flex-start; column-gap: 8px; row-gap: 0; max-width: 420px; }
+.tile-info > * + *::before { content: "· "; opacity: 0.6; }
+.tile-info.empty { opacity: 0.6; }
 .tile-info { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding: 6px 10px; min-width: 200px; max-width: 320px; font-size: 12px; color: #f3e6c8; background: #1a130c; border: 1px solid #d4a24c; border-radius: 6px; }
 .tile-info b { color: #d4a24c; }
 @media (max-width: 760px) { .tile-info { display: none; } }
@@ -636,3 +641,21 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .pops-fast .map-pop, .pops-fast .attack-arrow { animation-duration: 0.45s; }
 @keyframes popFade { 0% { opacity: 0; } 12% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .map-pop { animation-name: popFade; } .attack-arrow { animation: none; opacity: 0.9; } .mw-line, .mw-crit { animation: none; } }
+
+/* Old heroes found in this browser (save rescue) */
+.old-saves { max-width: 760px; margin: 16px auto; text-align: left; }
+.old-saves-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.old-saves-list li { padding: 6px 8px; border: 1px solid var(--line, #4a3b2a); border-radius: 6px; }
+.old-saves .good { color: var(--green); }
+.old-saves-note { max-width: 760px; margin: 0 auto 12px; }
+
+/* Creator: Quick start / Build my own (A1) */
+.creator-paths { max-width: 900px; margin: 0 auto; text-align: center; }
+.creator-paths .big { font-size: 2.2em; }
+.breadcrumbs { opacity: 0.75; margin: -4px 0 10px; }
+.quick-summary { margin-top: 10px; padding: 8px; border-top: 1px solid var(--line, #4a3b2a); }
+
+/* Traits (A3) */
+.trait-guide { margin: 6px 0 10px; border-left: 3px solid var(--gold, #c9a34a); }
+.traits-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.trait-picker .row-inline { margin-top: 6px; }

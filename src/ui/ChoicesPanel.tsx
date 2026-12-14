@@ -2,14 +2,14 @@
 // creation choice, free to change. Same rules as the creator (engine/creation.ts).
 import { pendingFeats, reprepare, type CampaignState } from '../engine/campaign';
 import { buildStatBlock } from '../engine/character';
-import { ALIGNMENTS, OPEN_LABEL, alignmentProblem, closeChoice, freeChanges, isOpen, setAlignment, setSkills, setTraits, skillChoices, waitingChoices } from '../engine/creation';
+import { ALIGNMENTS, OPEN_LABEL, alignmentProblem, closeChoice, freeChanges, isOpen, setAlignment, setSkills, skillChoices, waitingChoices } from '../engine/creation';
 import { classChoiceKinds } from '../engine/draft';
 import { CLASS_SKILLS, SKILLS, SKILL_IDS, type SkillId } from '../engine/data/skills';
-import { ARENA_TRAITS, TRAITS, TRAIT_TYPES, type TraitDef } from '../engine/data/traits';
 import { DOMAINS } from '../engine/data/spells';
 import { FAVORED_ENEMIES } from '../engine/data/ranger';
 import { CURSES } from '../engine/data/oracle';
 import { FAMILIARS } from '../engine/data/familiars';
+import { TraitPicker } from './TraitDialogs';
 
 type Mutate = (f: (s: CampaignState) => void) => void;
 
@@ -17,7 +17,6 @@ export function ChoicesPanel({ state, mutate }: { state: CampaignState; mutate: 
   const g = state.gladiator;
   const waiting = waitingChoices(g, pendingFeats(g));
   const free = freeChanges(state);
-  if (!waiting.length && !free) return null;
   const show = (c: 'alignment' | 'traits' | 'skills') => isOpen(g, c) || free;
   const sb = buildStatBlock(g);
   const { usable } = skillChoices(g);
@@ -42,24 +41,10 @@ export function ChoicesPanel({ state, mutate }: { state: CampaignState; mutate: 
         </div>
       )}
 
-      {show('traits') && (
-        <div>
-          <b>Traits</b> <span className="small muted">up to 2, of different types</span>{isOpen(g, 'traits') && <span className="badge-later">later</span>}
-          {(Object.keys(TRAIT_TYPES) as TraitDef['type'][]).map((ty) => (
-            <div key={ty} className="small">
-              {TRAIT_TYPES[ty]}:
-              <div className="pick-list">
-                {ARENA_TRAITS.filter((t) => t.type === ty).map((t) => {
-                  const cur = g.traits ?? [];
-                  const on = cur.includes(t.id);
-                  const next = on ? cur.filter((x) => x !== t.id) : [...cur.filter((x) => TRAITS[x].type !== ty), t.id].slice(-2);
-                  return <button key={t.id} className={`pick ${on ? 'on' : ''} ${t.status !== 'in' ? 'dim' : ''}`} onClick={() => mutate((s) => setTraits(s.gladiator, next))}><b>{t.name}</b><span className="small">{t.rule}</span></button>;
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <div>
+        <b>Traits</b>{isOpen(g, 'traits') && <span className="badge-later">later</span>}
+        <TraitPicker state={state} mutate={mutate} />
+      </div>
 
       {show('skills') && (
         <div>

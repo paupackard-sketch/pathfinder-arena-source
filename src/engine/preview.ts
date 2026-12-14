@@ -11,6 +11,7 @@ import { capUp, METAMAGIC } from './data/spells';
 import { planHex, activeDomainPowers, castableSpells, casterLevel, channelInfo, concentrationBonus, defensiveDC, planSpell, saveChance, spellDC, spellVs, spellExpectation, spellProfile } from './magic';
 import { SPELLS, durationRounds } from './data/spells';
 import { HEXES, activeHexes } from './data/witch';
+import { chargeDrawProblem, drawCost } from './combat';
 import { canBeWoken, cdgInReach, cdgWeaponOk, feintOdds, fx, hostile, isDead, thrownProfile } from './combat';
 import { cageSquares } from './data/arenas';
 import { canHide, hideChance } from './stealth';
@@ -146,6 +147,33 @@ export function actionMenu(st: BattleState): MenuEntry[] {
   const wield = profileOf(c, c.wielded);
 
   const attacks = [...(wield ? [wield] : []), ...c.sb.naturals.slice(0, 1)].filter((p, i, xs) => xs.findIndex((q) => q.key === p.key) === i);
+  /** A Charge card for a melee weapon: the one in hand, or another one drawn while charging (BAB +1). */
+  const chargeEntry = (p: AttackProfile) => {
+    // PF1: a restricted charge (only a standard action this turn) moves up to your speed, and can't draw.
+    const restricted = t.limited && t.standard && t.move && t.movedFt === 0;
+    const canCharge = (canFull || restricted) && !prone && !t.stepped;
+    const drawing = p.key !== c.wielded && !p.natural && p.weaponId !== 'unarmed'; // an unarmed strike is never drawn
+    out.push({
+      id: `charge:${p.key}`, label: `${restricted ? 'Restricted charge' : 'Charge'} — ${p.name}${drawing ? ' (draw while charging)' : ''}`, cost: restricted ? 'standard' : 'full', available: canCharge,
+      reason: prone ? 'Prone' : t.stepped ? "You took a 5-foot step: no charge in the same round" : !(canFull || restricted) ? 'Needs your whole turn' : undefined,
+      pinned: drawing ? undefined : true,
+      needs: 'target', weapon: p.key,
+      hint: `Move up to ${c.sb.speed * (restricted ? 1 : 2)} ft (${c.sb.speed * (restricted ? 1 : 2) / 5} squares) in a straight line, at least 10 ft, then attack at +2. You take −2 AC until your next turn.${drawing ? ` Draws your ${p.name.toLowerCase()} on the way: needs BAB +1 and a charge no longer than your speed (${c.sb.speed} ft).` : ''}${c.sb.flags.pounce ? ' Pounce: full attack!' : ''}`,
+      targets: foes.map((f) => {
+        const plan = chargePlan(st, c, f, p);
+        if (!plan.ok) return { ...previewAttack(st, c, f, p), ok: false, reason: plan.reason };
+        if (restricted && plan.dist! > c.sb.speed) return { ...previewAttack(st, c, f, p), ok: false, reason: `Too far for a restricted charge (${plan.dist} ft; max ${c.sb.speed}).` };
+        const drawWhy = drawing ? chargeDrawProblem(c, plan.dist!, restricted) : null;
+        if (drawWhy) return { ...previewAttack(st, c, f, p), ok: false, reason: drawWhy };
+        // preview from the destination square
+        const ghost: BattleState = { ...st, combatants: { ...st.combatants, [c.id]: { ...c, pos: plan.dest! } } };
+        const pv = previewAttack(ghost, ghost.combatants[c.id], f, p, { charge: true, full: !!c.sb.flags.pounce });
+        const risk = plan.path!.flatMap((_sq, i) => threateners(st, c, i === 0 ? c.pos : plan.path![i - 1], true).map((e) => e.id));
+        const uniq = [...new Set(risk)].map((id) => aooLine(st, st.combatants[id], c, true));
+        return { ...pv, notes: [`${plan.dist} ft charge`, ...pv.notes], aooRisk: uniq };
+      }),
+    });
+  };
   for (const p of attacks) {
     out.push({
       id: `attack:${p.key}`, label: `Attack — ${p.name}`, cost: 'standard', available: canStd, reason: canStd ? undefined : 'No standard action left',
@@ -170,23 +198,7 @@ export function actionMenu(st: BattleState): MenuEntry[] {
         targets: foes.map((f) => ({ ...previewAttack(st, c, f, p, { full: true }), notes: [`Two-weapon penalties ${pen[0]} / ${pen[1]}`] })),
       });
     }
-    if (p.kind === 'melee') {
-      out.push({
-        id: `charge:${p.key}`, label: `Charge — ${p.name}`, cost: 'full', available: canFull && !prone, reason: !canFull ? 'Needs your whole turn' : prone ? 'Prone' : undefined,
-        needs: 'target', weapon: p.key,
-        hint: `Move up to ${c.sb.speed * 2} ft in a straight line, then attack at +2. You take −2 AC until your next turn.${c.sb.flags.pounce ? ' Pounce: full attack!' : ''}`,
-        targets: foes.map((f) => {
-          const plan = chargePlan(st, c, f, p);
-          if (!plan.ok) return { ...previewAttack(st, c, f, p), ok: false, reason: plan.reason };
-          // preview from the destination square
-          const ghost: BattleState = { ...st, combatants: { ...st.combatants, [c.id]: { ...c, pos: plan.dest! } } };
-          const pv = previewAttack(ghost, ghost.combatants[c.id], f, p, { charge: true, full: !!c.sb.flags.pounce });
-          const risk = plan.path!.flatMap((_sq, i) => threateners(st, c, i === 0 ? c.pos : plan.path![i - 1], true).map((e) => e.id));
-          const uniq = [...new Set(risk)].map((id) => aooLine(st, st.combatants[id], c, true));
-          return { ...pv, notes: [`${plan.dist} ft charge`, ...pv.notes], aooRisk: uniq };
-        }),
-      });
-    }
+    if (p.kind === 'melee') chargeEntry(p);
   }
 
   // Trip
@@ -528,10 +540,22 @@ export function actionMenu(st: BattleState): MenuEntry[] {
     });
   }
   if (prone) out.push({ id: 'standUp', label: 'Stand up', cost: 'move', available: canMove, needs: 'none', hint: 'Move action. Provokes attacks of opportunity.', reason: canMove ? undefined : 'No move action left' });
+  for (const w of c.sb.weapons) if (w.kind === 'melee' && w.key !== c.wielded && !w.natural) chargeEntry(w);
+  const how = drawCost(c, t);
   for (const w of c.sb.weapons) {
     if (w.key === c.wielded) continue;
-    out.push({ id: `draw:${w.key}`, label: `Draw ${w.name}`, cost: 'move', available: canMove, reason: canMove ? undefined : 'No move action left', needs: 'none', hint: `Switch to your ${w.name.toLowerCase()} (${w.kind}).` });
+    const free = how === 'withMove';
+    const ok = free || canMove;
+    out.push({
+      id: `draw:${w.key}`, label: `Draw ${w.name}${free ? ' (free with your move)' : ''}`, cost: free ? 'free' : 'move', available: ok, reason: ok ? undefined : 'No move action left', needs: 'none',
+      hint: free ? `You moved with your move action, so with base attack bonus +1 the draw goes with it: free.`
+        : how === 'moveThenWalk' ? `Switch to your ${w.name.toLowerCase()} (${w.kind}). Move action, but with base attack bonus +1 you can still move with that same move action afterwards.`
+        : `Switch to your ${w.name.toLowerCase()} (${w.kind}). Move action.${c.sb.bab < 1 ? ' (With base attack bonus +1 you could draw while moving.)' : ''}`,
+    });
   }
+  // Drop what's in your hands: free action, no AoO (PF1 Actions in Combat). Handy before charging with another weapon.
+  const held = c.sb.weapons.find((w) => w.key === c.wielded && /^w\d+$/.test(w.key));
+  if (held && c.sheet) out.push({ id: `drop:${held.key}`, label: `Drop ${held.name}`, cost: 'free', available: true, needs: 'none', hint: `Free action, no attack of opportunity. It falls in your square; picking it up later is a move action that provokes. Then draw another weapon, or charge and draw it on the way (BAB +1, charge ≤ your speed).` });
   const web = c.effects.find((e) => e.id === 'webbed');
   if (web && !c.grapple) {
     const z = (st.zones ?? []).find((x) => x.kind === 'web' && x.name === web.source);

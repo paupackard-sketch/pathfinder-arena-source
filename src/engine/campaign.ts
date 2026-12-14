@@ -1,6 +1,8 @@
 // Gladiator Campaign rules (pure, no DOM): progression, rewards, feat budgets, shop, NPC ladder, PvE difficulty.
 // Everything follows the RPG Crossing arena rules (rules thread + Scoreboard + NPC thread) on top of PF1 Core.
 import { buildStatBlock, finalAbilities } from './character';
+import { SAVE_VERSION, migrateCampaign } from './saveFormat';
+import { traitProblem } from './data/traits';
 import { CLASSES, CLASS_UNLOCKS, STARTER_CLASSES, XP_FOR_LEVEL, babFor, casterStatFor } from './data/classes';
 import { isSpontaneous, oracleKnown } from './data/oracle';
 import { FEATS, armorProficient, featBase, meetsPrereq } from './data/feats';
@@ -12,7 +14,7 @@ import { STYLE_LIST, generateGladiator, prepareFromPriority } from './generator'
 import { spellsPerDay } from './data/spells';
 import { CORE_RACES, FORUM_RACE_UNLOCKS, RACES } from './data/races';
 import { Rng } from './rng';
-import { afterFirstBout, closeChoice, freeChanges } from './creation';
+import { afterFirstBout, closeChoice, freeChanges, isOpen } from './creation';
 import type { AiIntel } from './combat';
 import type { Ability, CharacterSheet, OwnedArmor, OwnedWeapon } from './types';
 
@@ -122,7 +124,8 @@ export interface BoutOffer { npcIds: string[]; arenaId: string; lion: boolean; l
 export interface BoutRecord { round: number; npcs: string[]; arenaId: string; won: boolean | null; xp: number; gold: number; family?: boolean }
 
 export interface CampaignState {
-  version: 1;
+  /** Save format version (engine/saveFormat.ts SAVE_VERSION); older saves are upgraded on load. */
+  version: number;
   gladiator: CharacterSheet;
   /** Spell preferences per spell level (casters): prepared slots are filled from these on every level-up. */
   spellPriority?: string[][];
@@ -147,6 +150,11 @@ export interface CampaignState {
   hall?: { name: string; level: number; wins: number; losses: number; round: number }[];
   /** Rookies who joined the ladder to replace retired NPCs. */
   rookies?: number;
+  /**
+   * Beginner help's one free trait change after the first bout (creation.ts): 'offered' = the popup was shown,
+   * 'used' = spent. Missing = not offered yet (old saves get it too).
+   */
+  traitChange?: 'offered' | 'used';
 }
 
 /** Hero points per bout when aids are on (PF1 Advanced Player's Guide optional rule; the forum didn't use it). */
@@ -241,7 +249,7 @@ export function recheckFeats(s: CharacterSheet): CharacterSheet {
 
 export function newCampaign(gladiator: CharacterSheet, difficulty: DifficultyId, seed: number, allDifficulties = false): CampaignState {
   const st: CampaignState = {
-    version: 1, gladiator, spellPriority: (gladiator.spells ?? gladiator.spellsKnown)?.map((l) => [...new Set(l)]), difficulty, allDifficulties: allDifficulties || undefined,
+    version: SAVE_VERSION, gladiator, spellPriority: (gladiator.spells ?? gladiator.spellsKnown)?.map((l) => [...new Set(l)]), difficulty, allDifficulties: allDifficulties || undefined,
     ladder: makeLadder(seed), offers: [], history: [], unlocked: { arenas: ['colosseum'], lion: false }, seed, bouts: 0,
   };
   st.offers = makeOffers(st);
@@ -602,6 +610,47 @@ export function retrainFeat(st: CampaignState, index: number) {
   g.gold -= cost;
   g.feats.splice(index, 1);
 }
+
+// ---------------- traits: lock, beginner help and retraining (A3, user's decision 2026-12-14) ----------------
+// - Before the first bout every creator choice is free (freeChanges) and a popup warns before the first bout locks them.
+// - Beginner help (the beginner aids: on in Normal/Auto, off in harder modes) gives ONE free trait change after the
+//   first bout, offered by a popup once.
+// - After that, changing traits is retraining at the rules thread's price (50 gp per level). Ultimate Campaign has no
+//   rule for character traits; see planning/RULES_REVIEW.md.
+
+/** Beginner help for traits follows the beginner aids. */
+export const beginnerTraitHelp = (st: CampaignState) => aidsOn(st);
+/** The one free trait change after the first bout is still unused (beginner help only). */
+export const freeTraitChange = (st: CampaignState) => !freeChanges(st) && beginnerTraitHelp(st) && st.traitChange !== 'used';
+/** Show "Do you want to change your traits?" after the first bout (once). */
+export const traitChangeOffer = (st: CampaignState) => freeTraitChange(st) && st.traitChange === undefined;
+/** Show the lock warning before a bout that would lock the traits (the first real bout, any difficulty). */
+export const traitLockWarning = (st: CampaignState, o: BoutOffer) => freeChanges(st) && !o.practice;
+/** What changing traits costs right now, in gp (0 = free). */
+export const traitChangeCost = (st: CampaignState) => (freeChanges(st) || isOpen(st.gladiator, 'traits') || freeTraitChange(st) ? 0 : RETRAIN_FEAT_COST(st.gladiator.level));
+/** Why "Change traits" is unavailable, or null. */
+export function traitChangeBlocked(st: CampaignState): string | null {
+  const cost = traitChangeCost(st);
+  return st.gladiator.gold < cost ? `Retraining traits costs ${cost} gp; you have ${st.gladiator.gold} gp.` : null;
+}
+/** Change the hero's traits, paying what it costs now (free before the first bout, or with the beginner's free change). */
+export function changeTraits(st: CampaignState, ids: string[]) {
+  const g = st.gladiator;
+  const same = [...(g.traits ?? [])].sort().join() === [...ids].sort().join();
+  if (same) return;
+  const p = traitProblem(ids);
+  if (p) fail(p);
+  const wasFree = freeChanges(st);
+  const usesBeginner = !wasFree && !isOpen(g, 'traits') && freeTraitChange(st); // a choice left for later is free anyway
+  const why = traitChangeBlocked(st);
+  if (why) fail(why);
+  g.gold -= traitChangeCost(st);
+  g.traits = [...ids];
+  closeChoice(g, 'traits');
+  if (usesBeginner) st.traitChange = 'used';
+}
+/** The player saw the after-first-bout popup and said no (the free change stays available in Training). */
+export function declineTraitOffer(st: CampaignState) { if (st.traitChange === undefined) st.traitChange = 'offered'; }
 export function raiseAbility(st: CampaignState, a: Ability) {
   const g = st.gladiator;
   if (!pendingAbility(g)) fail('No ability increase pending.');
@@ -636,5 +685,5 @@ export function profileUnlockLines(before: number, after: number): string[] {
 export function saveCampaign(st: CampaignState): string { return JSON.stringify(st); }
 export function loadCampaign(raw: string | null): CampaignState | null {
   if (!raw) return null;
-  try { const s = JSON.parse(raw) as CampaignState; return s.version === 1 ? s : null; } catch { return null; }
+  try { return migrateCampaign(JSON.parse(raw)); } catch { return null; }
 }

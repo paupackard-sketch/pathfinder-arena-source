@@ -1,9 +1,10 @@
 // Campaign saves in this browser, per player: several heroes (slots), plus a profile that keeps unlocks across them.
 // Each save can also be downloaded as a file and loaded back (a backup that survives clearing the browser).
 import { CAMPAIGN_KEY, loadCampaign, type CampaignState } from '../engine/campaign';
+import { SAVE_VERSION, campaignProblem, migrateBook } from '../engine/saveFormat';
 
 export interface Profile { totalWins: number }
-export interface SaveBook { version: 1; active: string | null; slots: Record<string, CampaignState>; profile: Profile }
+export interface SaveBook { version: number; active: string | null; slots: Record<string, CampaignState>; profile: Profile }
 
 const KEY = 'pfarena.saves.v1';
 
@@ -12,7 +13,32 @@ export interface Player { id: string; name: string; icon: string }
 export interface PlayerList { version: 1; active: string | null; players: Player[] }
 const PLAYERS_KEY = 'pfarena.players.v1';
 export const PLAYER_ICONS = ['🦁', '🐉', '🦊', '🐺', '🦉', '🐻', '🦄', '🐢', '🦅', '🐙', '🌟', '🗡️'];
-const bookKey = (playerId: string) => `${KEY}:${playerId}`;
+export const bookKey = (playerId: string) => `${KEY}:${playerId}`;
+export const SAVES_KEY = KEY;
+export const PLAYERS_STORAGE_KEY = PLAYERS_KEY;
+
+/**
+ * Copy a stored value to a backup key before anything replaces it: `pfarena.backup.<key>.<time>`. Never deletes.
+ * Skips the copy when an identical backup of that key already exists. Returns the backup key, or null.
+ */
+export function backupRaw(key: string, raw: string, store: Pick<Storage, 'getItem' | 'setItem' | 'key' | 'length'> = localStorage): string | null {
+  try {
+    const prefix = `pfarena.backup.${key}.`;
+    for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k?.startsWith(prefix) && store.getItem(k) === raw) return k; }
+    const bk = `${prefix}${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    store.setItem(bk, raw);
+    return bk;
+  } catch { return null; }
+}
+/** Parse a stored book through the migration; anything unreadable is backed up first (never silently lost). */
+function parseBook(key: string, raw: string): SaveBook | null {
+  let data: unknown;
+  try { data = JSON.parse(raw); } catch { backupRaw(key, raw); return null; }
+  const m = migrateBook(data);
+  if (!m) { backupRaw(key, raw); return null; }
+  if (Object.keys(m.unreadable).length || (data as { version?: number }).version !== SAVE_VERSION) backupRaw(key, raw);
+  return m.book;
+}
 
 export function loadPlayers(): PlayerList {
   try {
@@ -32,7 +58,7 @@ export function addPlayer(l: PlayerList, name: string, icon: string): PlayerList
   if (l.players.length === 0) {
     try {
       const legacy = localStorage.getItem(KEY);
-      if (legacy) { localStorage.setItem(bookKey(id), legacy); localStorage.removeItem(KEY); }
+      if (legacy) { backupRaw(KEY, legacy); localStorage.setItem(bookKey(id), legacy); localStorage.removeItem(KEY); }
     } catch { /* storage unavailable */ }
   }
   const next: PlayerList = { ...l, active: id, players: [...l.players, { id, name: name.trim() || 'Player', icon }] };
@@ -55,8 +81,7 @@ export function readBookOf(playerId: string): SaveBook | null {
   try {
     const raw = localStorage.getItem(bookKey(playerId));
     if (!raw) return null;
-    const b = JSON.parse(raw) as SaveBook;
-    return b.version === 1 ? b : null;
+    return parseBook(bookKey(playerId), raw);
   } catch { return null; }
 }
 /** Write any player's book (family bouts reward both sides). */
@@ -82,7 +107,7 @@ export function allHeroes(): FamilyHero[] {
 export function hasLegacySaves(): boolean {
   try { return !!localStorage.getItem(KEY) || !!localStorage.getItem(CAMPAIGN_KEY); } catch { return false; }
 }
-const empty = (): SaveBook => ({ version: 1, active: null, slots: {}, profile: { totalWins: 0 } });
+const empty = (): SaveBook => ({ version: SAVE_VERSION, active: null, slots: {}, profile: { totalWins: 0 } });
 export const newSlotId = () => `hero-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
 
 export function loadBook(): SaveBook {
@@ -90,15 +115,17 @@ export function loadBook(): SaveBook {
     const key = activeKey();
     const raw = localStorage.getItem(key);
     if (raw) {
-      const b = JSON.parse(raw) as SaveBook;
-      if (b.version === 1) return { ...empty(), ...b, profile: { ...empty().profile, ...b.profile } };
+      const b = parseBook(key, raw);
+      if (b) return b;
+      return empty(); // unreadable: a backup copy was kept (see backupRaw); never fall through to the legacy keys here
     }
     // migrate the single save from earlier versions
     if (key !== KEY) return empty();
     const old = loadCampaign(localStorage.getItem(CAMPAIGN_KEY));
     if (old) {
       const id = newSlotId();
-      const b: SaveBook = { version: 1, active: id, slots: { [id]: old }, profile: { totalWins: old.gladiator.record.wins } };
+      backupRaw(CAMPAIGN_KEY, localStorage.getItem(CAMPAIGN_KEY) ?? '');
+      const b: SaveBook = { version: SAVE_VERSION, active: id, slots: { [id]: old }, profile: { totalWins: old.gladiator.record.wins } };
       saveBook(b);
       localStorage.removeItem(CAMPAIGN_KEY);
       return b;
@@ -124,7 +151,15 @@ export function downloadSave(st: CampaignState) {
 /** Read a save file chosen by the player. */
 export async function readSaveFile(file: File): Promise<CampaignState> {
   const text = await file.text();
+  let data: unknown;
+  try { data = JSON.parse(text); } catch { throw new Error("That doesn't look like a Pathfinder Arena save file (it isn't JSON)."); }
+  // a whole book (several heroes) is accepted too: take its active hero, or its first
+  const m = migrateBook(data);
+  if (m && !(data as { gladiator?: unknown }).gladiator) {
+    const st = (m.book.active && m.book.slots[m.book.active]) || Object.values(m.book.slots)[0];
+    if (st) return st;
+  }
   const st = loadCampaign(text);
-  if (!st || !st.gladiator) throw new Error("That doesn't look like a Pathfinder Arena save file.");
+  if (!st) throw new Error(`That save can't be loaded: ${campaignProblem(data) ?? 'unknown format'}`);
   return st;
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { OldSaves } from './OldSaves';
 import { PLAYER_ICONS, addPlayer, hasLegacySaves, removePlayer, savePlayers, type PlayerList } from './saves';
 
 /** "Who's playing?" — local players (no passwords). Each has their own heroes, save slots and unlocks. */
@@ -65,6 +66,7 @@ export function Players({ list, onChange, onPick }: { list: PlayerList; onChange
           </button>
         )}
       </div>
+      {list.players.length > 0 && <OldSaves list={list} />}
       {list.players.length > 0 && (
         <p><button className="ghost small" onClick={() => { setManaging(!managing); setConfirmDel(null); }}>{managing ? 'Done' : 'Manage players'}</button></p>
       )}

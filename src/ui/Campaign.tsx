@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
-  AUTO_RUNGS, DIFFICULTIES, TITLE_BOUT, nextClassUnlock, nextRaceUnlock, unlockedClasses, HERO_POINTS_PER_BOUT, retrainCost, aidsOn, autoCap, autoLevelUp, effective, isUnlocked, practiceOffer, unlockText, eligibleFeats, featBudget, newCampaign, newGladiator, npcSheet, pendingAbility, pendingFeats,
+  AUTO_RUNGS, DIFFICULTIES, TITLE_BOUT, traitChangeOffer, traitLockWarning, nextClassUnlock, nextRaceUnlock, unlockedClasses, HERO_POINTS_PER_BOUT, retrainCost, aidsOn, autoCap, autoLevelUp, effective, isUnlocked, practiceOffer, unlockText, eligibleFeats, featBudget, newCampaign, newGladiator, npcSheet, pendingAbility, pendingFeats,
   raiseAbility, recheckFeats, reprepare, retrainFeat, takeFeat,
   type BoutOffer, type CampaignState, type DifficultyId,
 } from '../engine/campaign';
 import { scrollReadable } from '../engine/magic';
-import { buildStatBlock, pointBuyTotal } from '../engine/character';
+import { buildStatBlock, finalAbilities, pointBuyTotal } from '../engine/character';
 import { CLASSES, XP_FOR_LEVEL, casterStatFor } from '../engine/data/classes';
 import { DISCOVERIES, MUTAGEN_PENALTY, activeDiscoveries, bombDC, bombDice, bombsPerDay, hasMutagen, type MutagenStat } from '../engine/data/alchemy';
 import { RACES } from '../engine/data/races';
@@ -27,7 +27,9 @@ import { HeroPage } from './HeroPage';
 import { Market } from './Market';
 import { StepCreator } from './StepCreator';
 import { ChoicesPanel } from './ChoicesPanel';
-import { OPEN_LABEL, isOpen, waitingChoices } from '../engine/creation';
+import { TraitLockDialog, TraitOfferDialog, TraitsLine } from './TraitDialogs';
+import { OPEN_LABEL, isOpen, recommendedTraits, waitingChoices } from '../engine/creation';
+import { TRAITS } from '../engine/data/traits';
 import { LEAGUE_BOUTS_PER_ROUND, leagueLevel, newsLine } from '../engine/league';
 
 type View = 'hub' | 'hero' | 'deck' | 'shop' | 'train';
@@ -42,6 +44,7 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
   const [view, setView] = useState<View>('hub');
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [lockFor, setLockFor] = useState<BoutOffer | null>(null);
   const heroes = Object.entries(book.slots);
   if (!state) {
     if (heroes.length && !creating) return <HeroPicker book={book} onBook={onBook} onNew={() => setCreating(true)} onExit={onExit} />;
@@ -57,6 +60,9 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
   const mutate = (f: (s: CampaignState) => void) => {
     try { const next = structuredClone(state); f(next); setError(null); onChange(next); } catch (e) { setError((e as Error).message); }
   };
+  /** Fight, but warn first when this bout will lock the traits (A3). */
+  const fight = (o: BoutOffer) => (traitLockWarning(state, o) ? setLockFor(o) : onFight(o));
+  const toTraits = () => { setLockFor(null); setView('train'); setTimeout(() => document.querySelector('.trait-picker')?.scrollIntoView({ block: 'center' }), 50); };
   return (
     <main className="campaign">
       <div className="setup-head">
@@ -75,11 +81,14 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
       </div>
       {error && <p className="warn">{error}</p>}
       <GladiatorCard state={state} />
-      {view === 'hub' && <Hub state={state} mutate={mutate} onFight={onFight} lastResult={lastResult} family={family} onFamily={onFamily} onAbandon={() => {
+      {lockFor && <TraitLockDialog state={state} offer={lockFor} onBack={() => setLockFor(null)} onChange={toTraits} onFight={(o) => { setLockFor(null); onFight(o); }} />}
+      {!lockFor && traitChangeOffer(state) && <TraitOfferDialog state={state} mutate={mutate} onChange={toTraits} />}
+      {view === 'hub' && <Hub state={state} mutate={mutate} onFight={fight} lastResult={lastResult} family={family} onFamily={onFamily} onAbandon={() => {
         const slots = { ...book.slots };
         if (book.active) delete slots[book.active];
         onBook({ ...book, active: null, slots });
       }} />}
+      {view === 'hero' && <section className="panel"><TraitsLine state={state} onChange={toTraits} /></section>}
       {view === 'hero' && <HeroPage g={state.gladiator} />}
       {view === 'deck' && <DeckView sheet={state.gladiator} />}
       {view === 'shop' && <Market state={state} mutate={mutate} />}
@@ -592,15 +601,38 @@ function Creator({ onDone, onExit, totalWins }: { onDone: (s: CampaignState) => 
   const classes = unlockedClasses(totalWins, expert);
   const template = useMemo(() => newGladiator({ name: name || 'Rookie', styleId, raceId, seed }), [styleId, raceId, seed, name]);
   const [abil, setAbil] = useState<Record<Ability, number> | null>(null);
+  const [path, setPath] = useState<'quick' | 'custom' | null>(null);
   const base = abil ?? template.baseAbilities;
-  const sheet: CharacterSheet = recheckFeats({ ...template, baseAbilities: base, flexibleAbility: RACES[raceId].flexibleBonus ? template.flexibleAbility : undefined });
+  // Quick start heroes get the same recommended traits as the step-by-step creator (changeable in Training)
+  const traits = template.traits ?? recommendedTraits(!!casterStatFor(classId) && classId !== 'alchemist');
+  const sheet: CharacterSheet = recheckFeats({ ...template, traits, baseAbilities: base, flexibleAbility: RACES[raceId].flexibleBonus ? template.flexibleAbility : undefined });
   const pb = pointBuyTotal(base);
+  const scores = finalAbilities(sheet);
   return (
     <main className="campaign creator">
       <div className="setup-head">
-        <button className="ghost" onClick={onExit}>← Menu</button>
+        <button className="ghost" onClick={path ? () => setPath(null) : onExit}>{path ? '← Back' : '← Menu'}</button>
         <h1>A new gladiator</h1>
       </div>
+      <nav className="breadcrumbs small" aria-label="Where you are">Menu › New gladiator{path ? ` › ${path === 'quick' ? 'Quick start' : 'Build my own'}` : ''}</nav>
+      {!path && (
+        <section className="creator-paths">
+          <h2>How do you want to make your gladiator?</h2>
+          <div className="modes">
+            <button className="mode primary" onClick={() => setPath('quick')}>
+              <div className="big">⚡</div>
+              <h2>Quick start</h2>
+              <p>Pick a hero and a name. We choose the ability scores, traits, skills and gear for you, and the Coach helps you every turn. Best if you're new to Pathfinder.</p>
+            </button>
+            <button className="mode primary" onClick={() => setPath('custom')}>
+              <div className="big">🛠</div>
+              <h2>Build my own</h2>
+              <p>Choose everything step by step: class, race, ability scores, alignment, skills, feats, traits, spells and gear.</p>
+            </button>
+          </div>
+        </section>
+      )}
+      {path === 'quick' && (
       <section className="panel quickstart">
         <h3>Quick start — new to Pathfinder? Start here!</h3>
         <p className="small">Pick a hero, give them a name, and press Start. The Coach will show you a good move every turn and explain the rules as you go. Losing is fine — you still earn experience and gold!</p>
@@ -622,12 +654,19 @@ function Creator({ onDone, onExit, totalWins }: { onDone: (s: CampaignState) => 
           <button className="primary" disabled={pb > 32 || !name.trim()} onClick={() => onDone(newCampaign({ ...sheet, name: name.trim() }, difficulty, seed, expert))}>Start! ⚔</button>
           <span className="small muted">Difficulty: {DIFFICULTIES[difficulty].label} (you can change it any time)</span>
         </div>
+        <div className="quick-summary small" aria-label="What Quick start picks for you">
+          <b>Picked for you:</b> {ABILITIES.map((a) => `${a.toUpperCase()} ${scores[a]}`).join(' · ')} · Traits: {traits.map((t) => TRAITS[t]?.name ?? t).join(', ') || 'none'}
+          <div className="muted">You can change the traits, skills and alignment in Training before your first fight. Want to pick the ability scores yourself? <button type="button" className="ghost small" onClick={() => setPath('custom')}>Build my own</button></div>
+        </div>
       </section>
-      <details className="panel">
-        <summary><b>Step by step</b> — build your gladiator yourself: class, race, scores, alignment, skills, feats, traits, spells and gear</summary>
+      )}
+      {path === 'custom' && (
+      <section className="panel">
+        <h3>Build my own</h3>
         <p className="lede small">You wake on the sand of the Colosseum of Sparn, bound by Athena's pact: fight, fall, rise again. Level 1, 32-point buy, 500 gp — the forum's starting rules. Four classes to begin with; more unlock as you climb.</p>
         <StepCreator classes={classes} totalWins={totalWins} name={name} onName={setName} onDone={onDone} />
-      </details>
+      </section>
+      )}
     </main>
   );
 }

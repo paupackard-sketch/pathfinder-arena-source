@@ -7,7 +7,7 @@ export interface TourStep { sel: string; title: string; text: string }
 export const TOUR_STEPS: TourStep[] = [
   { sel: '.map-wrap', title: 'The arena', text: 'Your gladiator and the foe on the map. When you pick a card, lit squares show where you can go or whom you can reach. Click a token to read its sheet.' },
   { sel: '.initiative', title: 'Turn order', text: 'Who acts when, highest initiative first. Click a portrait for that gladiator’s sheet.' },
-  { sel: '.economy', title: 'Your actions this turn', text: 'Each turn you get a standard action, a move action, a 5-foot step and a swift action. Lit chips are still unspent. Press End turn (or Enter) when you are done.' },
+  { sel: '.economy', title: 'Your actions this turn', text: 'Each turn you get a standard action, a move action, a 5-foot step and a swift action. Green chips are actions you can still take this turn; used ones are crossed out. Hover a chip to see what it does. Press End turn (or Enter) when you are done.' },
   { sel: '.cmd-menu', title: 'Your turn menu', text: 'Move opens your movement cards; Act opens attacks, maneuvers, magic and items. End turn when you are done; Status shows your sheet. After a move, Undo move takes it back if nothing was rolled. Keys: 1–4, U to undo, Esc or Backspace to go back. Inside, 1–9 pick a card; right-click a card for its full rule card.' },
   { sel: '.coach', title: 'The coach', text: 'Suggests a good move and explains the rule behind it. “Do it” plays the move for you. You can turn the coach off in Settings.' },
   { sel: '.log', title: 'What happened', text: 'Every roll, forum-style. You can also type what you want to do in plain words, or /help for the commands.' },

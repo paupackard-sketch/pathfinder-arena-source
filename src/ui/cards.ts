@@ -277,7 +277,7 @@ export const RULE_CARDS: Omit<CardData, 'kind' | 'tags'>[] = [
   { id: 'rule:aoo', title: 'Attack of opportunity', tile: 103, typeLine: 'Free attack, 1 per round', stats: [['Triggers', 'leave a threatened square, ranged attacks, casting, drinking']],
     text: 'Moving out of a square an enemy threatens, or doing something distracting next to them, lets them make one melee attack against you. A 5-foot step or the withdraw action avoids it.' },
   { id: 'rule:charge', title: 'Charge', tile: 106, typeLine: 'Full-round action', stats: [['Bonus', '+2 attack'], ['Penalty', '−2 AC'], ['Move', 'up to 2× speed']],
-    text: 'Move in a straight line to the closest square from which you can attack, then make one melee attack. You need line of sight to the target at the start, and the path must be clear: no walls, corners, creatures or difficult terrain on it.',
+    text: 'Move in a straight line to the closest square from which you can attack, then make one melee attack. You need line of sight to the target at the start, and the path must be clear: no walls, corners, creatures or difficult terrain on it. You must move at least 10 ft, and you can’t take a 5-foot step in the same round. With base attack bonus +1 you can draw a weapon on the way if the charge is no longer than your speed. If you can only take a standard action (staggered), you charge up to your speed only.',
     note: 'A wall corner between you and the foe blocks the charge: you cannot cut corners.' },
   { id: 'rule:five_foot', title: '5-foot step', tile: 66, typeLine: 'No action', stats: [['Distance', '5 ft']],
     text: 'Once per round, if you have not otherwise moved, step one square. It does not provoke attacks of opportunity. Not into difficult terrain.' },
@@ -308,6 +308,8 @@ export const RULE_CARDS: Omit<CardData, 'kind' | 'tags'>[] = [
     text: 'After each bout both gladiators earn XP and gold based on the level they started at. Winners earn more.' },
   { id: 'rule:move', title: 'Move', tile: 66, typeLine: 'Move action', stats: [['Distance', 'your speed'], ['Double move', 'trade your standard action']],
     text: 'Move up to your speed. Leaving a square an enemy threatens provokes an attack of opportunity. Standing up, drawing a weapon and picking up an item are move actions too.' },
+  { id: 'rule:weapons-in-hand', title: 'Drop or draw a weapon', tile: 104, typeLine: 'Free action / move action', stats: [['Drop', 'free, no AoO'], ['Draw', 'move action'], ['BAB +1', 'draw as part of a move']],
+    text: 'Dropping what you hold is a free action and provokes no attack of opportunity; it lands in your square, and picking it up again is a move action that provokes. Drawing a weapon is a move action; with base attack bonus +1 or more you can draw it as part of a regular move. With BAB +1 you can also draw while charging, if the charge is no longer than your speed.' },
   { id: 'rule:withdraw', title: 'Withdraw', tile: 66, typeLine: 'Full-round action', stats: [['Distance', 'up to 2× speed']],
     text: 'Move up to double your speed. Leaving the square you start in does not provoke from foes you can see; leaving any later threatened square still does.' },
   { id: 'rule:feint', title: 'Feint', tile: 85, typeLine: 'Standard action (move with Improved Feint)', stats: [['Check', 'Bluff vs 10 + BAB + Wis'], ['Or', '10 + Sense Motive, if higher']],
@@ -326,7 +328,8 @@ export function cardIdForMenu(menuId: string): string {
     case 'charge': return 'rule:charge';
     case 'cdg': return 'rule:cdg';
     case 'step': return 'rule:five_foot';
-    case 'move': case 'standUp': case 'draw': case 'pick': return 'rule:move';
+    case 'move': case 'standUp': case 'pick': return 'rule:move';
+    case 'draw': case 'drop': return 'rule:weapons-in-hand';
     case 'withdraw': return 'rule:withdraw';
     case 'totalDefense': return 'rule:defensive';
     case 'feint': return 'rule:feint';
@@ -411,7 +414,7 @@ export function menuIcon(id: string, group?: string): number {
     case 'moon': return 66;
     case 'flicker': return 115;
     case 'hex': return 66;
-    case 'attack': case 'full': case 'twf': case 'power': case 'draw': case 'pick': return WEAPONS[rest] ? weaponTile(rest, WEAPONS[rest].kind, WEAPONS[rest].hands) : 104;
+    case 'attack': case 'full': case 'twf': case 'power': case 'draw': case 'drop': case 'pick': return WEAPONS[rest] ? weaponTile(rest, WEAPONS[rest].kind, WEAPONS[rest].hands) : 104;
     case 'charge': return 106;
     case 'flurry': case 'ki': case 'stun': case 'ko': return 88;
     case 'cdg': return 103;

@@ -282,13 +282,14 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
 
   return (
     <div className="map-view">
-    {levels.length > 1 && (
-      <div className="map-zoom" role="group" aria-label="Map zoom">
+    <div className="map-zoom" role="group" aria-label="Map zoom and scale">
+        <span className="map-scale small" title="Grid scale">1 square = 5 ft</span>
+        {levels.length > 1 && <>
         <button type="button" className="ghost small" onClick={() => setZoom(zi - 1)} disabled={zi === 0} title="Zoom out (−, or the mouse wheel)" aria-label="Zoom out">−</button>
         <button type="button" className="ghost small" onClick={() => setZoom(0)} disabled={zi === 0} title="Show the whole arena (0)">Fit</button>
         <button type="button" className="ghost small" onClick={() => setZoom(zi + 1)} disabled={zi === levels.length - 1} title="Zoom in (+, or the mouse wheel). Drag the map to look around." aria-label="Zoom in">+</button>
-      </div>
-    )}
+        </>}
+    </div>
     <div className={`map-fit${zoomed ? ' zoomed' : ''}`} ref={box}
       onPointerDown={(e) => { if (!zoomed || e.button !== 0) return; const el = box.current!; glideId.current++; drag.current = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop, moved: false, id: e.pointerId }; dragged.current = false; }}
       onPointerMove={(e) => {

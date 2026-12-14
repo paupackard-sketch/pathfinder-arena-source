@@ -288,3 +288,4 @@ button.game-card:hover { border-image: none; }
 .map-fit.zoomed { overflow: auto !important; cursor: grab; scrollbar-width: none; }
 .map-fit.zoomed::-webkit-scrollbar { display: none; }
 .map-fit.zoomed:active { cursor: grabbing; }
+.map-scale { align-self: center; padding: 0 6px; color: var(--text, #f3e6c8); opacity: 0.85; white-space: nowrap; }

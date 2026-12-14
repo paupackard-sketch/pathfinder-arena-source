@@ -16,7 +16,7 @@ import { spriteFor } from './sprites';
 import { nextAiAction } from '../engine/ai';
 import { actionMenu, type MenuEntry, type TargetPreview } from '../engine/preview';
 import type { BombVariant } from '../engine/data/alchemy';
-import { canStand, inside, key, pathTo, terrainAt } from '../engine/grid';
+import { canStand, distanceFt, inside, key, pathTo, terrainAt } from '../engine/grid';
 import { Forecast } from './Forecast';
 import { squareLabel } from '../engine/data/arenas';
 import type { Pos } from '../engine/types';
@@ -60,6 +60,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const [mode, setMode] = useState<Mode>(null);
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [hover, setHover] = useState<Pos | null>(null);
+  /** Hover changes only when the square under the mouse changes (no re-render on every pixel of mouse movement). */
+  const hoverSquare = (p: Pos | null) => setHover((o) => (o === p || (o && p && o.x === p.x && o.y === p.y) ? o : p));
   // T-S2: hold the "speed up" button (or Shift) to run the other side's turns quickly.
   const [fast, setFast] = useState(false);
   // T-S3: the Sides view (F)
@@ -370,6 +372,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     if (e.id === 'totalDefense') return doAct({ type: 'totalDefense' });
     if (e.id === 'standUp') return doAct({ type: 'standUp' });
     if (e.id.startsWith('draw:')) return doAct({ type: 'draw', weapon: e.id.slice(5) });
+    if (e.id.startsWith('drop:')) return doAct({ type: 'drop', weapon: e.id.slice(5) });
   };
 
   const submit = () => {
@@ -554,15 +557,14 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
             onPointerDown={() => setFast(true)} onPointerUp={() => setFast(false)} onPointerLeave={() => setFast(false)} onPointerCancel={() => setFast(false)}
             onContextMenu={(e) => e.preventDefault()}>⏩ Hold to speed up</button>
         )}
-        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={setHover} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} />
+        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} />
         <div className="map-under">
           {hints.length > 0 && <div className="key-hints">{hints.map((h) => <span key={h}>{h}</span>)}</div>}
-          {tile && (
-            <div className="tile-info" aria-live="polite">
-              <b>{tile.name}</b>
-              {tile.lines.map((l) => <span key={l}>{l}</span>)}
-            </div>
-          )}
+          {/* Always present, fixed size: if it appeared only on hover, the map box would shrink under the mouse and
+              the map would rescale and jitter (C7, 2026-12-14). */}
+          <div className={`tile-info${tile ? '' : ' empty'}`} aria-live="polite">
+            {tile ? <><b>{tile.name}</b>{hover && (() => { const ft = distanceFt(actor.pos, actor.sb.size, hover, 'medium'); return ft > 0 ? <span title="Distance from the acting figure (1 square = 5 ft)">{ft / 5} sq · {ft} ft away</span> : null; })()}{tile.lines.map((l) => <span key={l}>{l}</span>)}</> : <span className="muted">Point at a square to see what's there. 1 square = 5 ft.</span>}
+          </div>
         </div>
         </div>
         <div className="map-side">
@@ -609,10 +611,12 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         {humanTurn ? (
           <>
             <div className="economy">
-              <Chip on={t.standard} label="Standard" />
-              <Chip on={t.move || (t.standard && !t.limited)} label="Move" />
-              <Chip on={!t.stepped && t.movedFt === 0} label="5-ft step" />
-              <Chip on={t.swift} label="Swift" />
+              <span className="economy-label small">Actions left:</span>
+              <Chip on={t.standard} label="Standard" title="Standard action: attack once, cast most spells or use an item." />
+              <Chip on={t.move || (t.standard && !t.limited)} label="Move" title="Move action: walk up to your speed, stand up or draw a weapon." />
+              <Chip on={!t.stepped && t.movedFt === 0} label="5-ft step" title="5-foot step: move one square without provoking attacks of opportunity, if you don't otherwise move this turn." />
+              <Chip on={t.swift} label="Swift" title="Swift action: a quick extra action some abilities use, once per turn." />
+              {!!t.free?.length && <span className="chip on free" title="Free actions taken this turn (dropping an item, drawing with a move at BAB +1).">Free: {t.free.join(', ')}</span>}
               {t.limited && <span className="warn small">Disabled: one action only</span>}
               <span className="spacer" />
               <Toggles st={st} onToggle={(k, v) => doAct({ type: 'toggle', key: k, value: v })} />
@@ -749,8 +753,9 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   );
 }
 
-function Chip({ on, label }: { on: boolean; label: string }) {
-  return <span className={`chip ${on ? 'on' : 'off'}`}>{label}</span>;
+function Chip({ on, label, title }: { on: boolean; label: string; title?: string }) {
+  const tip = title ? `${title} ${on ? 'Still available.' : 'Already used this turn.'}` : undefined;
+  return <span className={`chip ${on ? 'on' : 'off'}`} title={tip}>{label}{on ? '' : ' · used'}</span>;
 }
 
 function Toggles({ st, onToggle }: { st: BattleState; onToggle: (k: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir', v: boolean) => void }) {
