@@ -8,7 +8,7 @@ import { SLOT_LABEL, WORN } from '../engine/data/worn';
 import { ACP_TEXT, gearRows, previewPurchase, weaponMath, typicalAC } from '../engine/gearPreview';
 import { buildStatBlock } from '../engine/character';
 import { allCards } from './cards';
-import { CardIcon, GameCard, PixelIcon } from './Codex';
+import { CardIcon, GameCard } from './Codex';
 
 type Tab = ShopLine['kind'];
 const TABS: [Tab, string][] = [['weapon', 'Weapons'], ['armor', 'Armor'], ['shield', 'Shields'], ['worn', 'Magic items'], ['item', 'Potions & alchemy']];
@@ -81,7 +81,7 @@ export function Market({ state, mutate }: { state: CampaignState; mutate: (f: (s
         })}
         {(g.worn ?? []).filter((id) => WORN[id]).map((id) => (
           <div key={id} className="gear-row">
-            <span className="gear-name"><PixelIcon tile={WORN[id].tile} size={24} />{WORN[id].name}</span>
+            <span className="gear-name"><CardIcon cardId={`item:worn_${id}`} tile={WORN[id].tile} size={24} />{WORN[id].name}</span>
             <button className="ghost small" onClick={() => mutate((s) => sellWorn(s, id))}>Sell ({Math.floor(WORN[id].cost / 2)} gp)</button>
           </div>
         ))}

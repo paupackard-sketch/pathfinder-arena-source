@@ -7,17 +7,19 @@ for (const [p, url] of Object.entries(files)) BY_ID.set(p.split('/').pop()!.repl
 
 /** Items that borrow a similar item's picture until they get their own. */
 const SAME_AS: Record<string, string> = {
-  morningstar: 'heavy_mace', club: 'quarterstaff', warhammer: 'light_mace', spear: 'javelin', longspear: 'javelin',
+  morningstar: 'heavy_mace', club: 'quarterstaff', warhammer: 'light_mace',
   longbow: 'shortbow', composite_longbow: 'shortbow', scimitar: 'short_sword', padded: 'leather', hide: 'leather',
   scale_mail: 'chainmail', banded_mail: 'full_plate', splint_mail: 'full_plate', half_plate: 'full_plate',
-  potion_enlarge: 'potion_bulls_strength', potion_invisibility: 'potion_mage_armor', potion_vanish: 'potion_mage_armor',
-  potion_blur: 'potion_mage_armor', smoke_bomb: 'smokestick',
+  potion_vanish: 'potion_invisibility', light_flail: 'flail', starknife: 'dart', shuriken: 'dart',
 };
 
 /** Icon URL for an item id ("longsword", "potion_clw", "scroll_shield"), or undefined for the Kenney fallback. */
 export function itemArtFor(itemId?: string): string | undefined {
   if (!itemId) return undefined;
   if (BY_ID.has(itemId)) return BY_ID.get(itemId);
+  // worn magic items: "worn_ring_of_protection_2" (market card id) or "ring_of_protection_2" share one picture for every +N
+  const worn = itemId.replace(/^worn_/, '').replace(/_\d+$/, '');
+  if (worn !== itemId && BY_ID.has(worn)) return BY_ID.get(worn);
   if (itemId.startsWith('scroll_')) return BY_ID.get('scroll');
   return SAME_AS[itemId] ? BY_ID.get(SAME_AS[itemId]) : undefined;
 }
