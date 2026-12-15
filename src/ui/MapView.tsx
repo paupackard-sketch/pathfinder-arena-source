@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { arenaOf, describeHp, has, hpBarForViewer, hpForViewer, isConscious, isDead, type BattleState } from '../engine/combat';
 import type { PopView } from './popups';
 import { PixelSprite, spriteFor } from './sprites';
@@ -156,9 +156,13 @@ function useFit(vbW: number, vbH: number) {
 }
 
 
-export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides }: {
+export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides }: {
   st: BattleState; overlay: Overlay; selectedId?: string;
   onSquare: (p: Pos) => void; onToken: (id: string) => void; onHover: (p: Pos | null) => void;
+  /** Right-click on the map: go back one step (like Esc). Returns false when there was nothing to go back from (the browser menu then shows). */
+  onBack?: () => boolean;
+  /** D8 phase 4: a small command menu drawn beside the acting figure (FFT-style); kept the same size at every zoom. */
+  actorMenu?: ReactNode;
   /** Results of the latest step, floated over the tokens. */
   flash?: PopView[];
   /** Pixel sprites, name tags and status icons. */
@@ -309,7 +313,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
       onClickCapture={(e) => { if (dragged.current) { dragged.current = false; e.stopPropagation(); } }}>
     <svg className="map" style={size ? { width: size.w, height: size.h } : undefined} viewBox={`0 ${-EXTRA} ${W} ${H + EXTRA}`} role="img" aria-label={`${a.name} battle map`}
       onMouseMove={(e) => onHover(toPos(e))} onMouseLeave={() => onHover(null)}
-      onClick={(e) => { const p = toPos(e); if (p) onSquare(p); }}>
+      onClick={(e) => { const p = toPos(e); if (p) onSquare(p); }}
+      onContextMenu={(e) => { if (onBack?.()) e.preventDefault(); }}>
       <rect x={0} y={-EXTRA} width={W} height={H + EXTRA} fill="#120e0a" />
       <Terrain arenaId={a.id} st={st} art={art} />
       {/* grid */}
@@ -427,6 +432,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
             {!hidden && isActor && <text x={cx} y={topY - (proneBadge ? 16 : 6)} className="turn-mark" pointerEvents="none">▼</text>}
             {down && <text x={cx} y={lpcFig ? footY - 8 : cy + 6} className="down-x">{isDead(c) ? '☠' : '✕'}</text>}
             <rect x={cx - r} y={cy + r + 2} width={2 * r} height={5} fill="#000" opacity={0.6} rx={2} />
+            {!overlay.classic && !hidden && <rect x={cx - r - 1} y={cy + r + 1} width={2 * r + 2} height={7} fill="none" stroke={ring} strokeWidth={1.2} rx={2.5} pointerEvents="none" />/* D8 phase 5: team edge on the HP bar (blue you/allies, red foes) */}
             <rect x={cx - r} y={cy + r + 2} width={2 * r * hpPct} height={5} fill={hpPct > 0.5 ? '#5f9e4f' : hpPct > 0.25 ? '#d4a24c' : '#b8432f'} rx={2} />
             <title>{`${c.sb.name} — ${hpForViewer(st, c)}`}</title>
           </g>
@@ -491,6 +497,23 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
         const x = PAD + (t.pos.x + n / 2) * CELL, y = PAD + t.pos.y * CELL - 4 - before * 15 - (lpcOn && n === 1 && lpcFigureFor(t.sheet?.classId, t.monster?.id) ? 24 : 0);
         return <text key={`pop${p.id}`} x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text>;
       })}
+      {actorMenu && st.combatants[actor] && (() => {
+        // counter-scale so the menu keeps its CSS size at every zoom; flip to the left / upwards near the edges
+        const c = st.combatants[actor], n = footprint(c.sb.size), k = 1 / (scale || 1);
+        const w = 168 * k, h = 190 * k;
+        const right = PAD + (c.pos.x + n) * CELL + 6 * k, left = PAD + c.pos.x * CELL - 6 * k - w;
+        const x = right + w <= W ? right : Math.max(0, left);
+        const y = Math.max(-EXTRA, Math.min(PAD + c.pos.y * CELL - 10 * k, H - h));
+        return (
+          <foreignObject x={x} y={y} width={w} height={h} className="actor-menu-fo">
+            <div className="actor-menu-wrap" style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: 168 }}
+              onClick={(e) => e.stopPropagation()} onMouseMove={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}>
+              {actorMenu}
+            </div>
+          </foreignObject>
+        );
+      })()}
     </svg>
     </div>
     </div>

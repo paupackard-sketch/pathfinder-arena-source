@@ -5,6 +5,7 @@ export function keyHints(s: {
   mode: 'none' | 'target' | 'square';
   aimed: boolean;
   canUndo: boolean;
+  confirm?: boolean; // false = one click on a target acts (Settings → Confirm attacks)
 }): string[] {
   if (!s.humanTurn) return [];
   if (s.cmd === 'top') {
@@ -12,11 +13,12 @@ export function keyHints(s: {
     if (s.canUndo) out.push('U Undo move');
     return out;
   }
-  if (s.mode === 'none') return ['1–9 Pick a card', 'Esc Back', 'Tab Look at figures'];
+  if (s.mode === 'none') return ['1–9 Pick a card', 'Right-click / Esc Back', 'Tab Look at figures'];
   if (s.mode === 'target') {
-    return s.aimed ? ['Click again or ⏎: confirm', 'Esc Un-aim'] : ['Click a lit figure: aim', 'Esc Back'];
+    if (s.confirm === false) return ['Click a lit figure: act', 'Right-click / Esc Back'];
+    return s.aimed ? ['Click again or ⏎: confirm', 'Right-click / Esc Un-aim'] : ['Click a lit figure: aim', 'Right-click / Esc Back'];
   }
-  return s.aimed ? ['Click again or ⏎: cast', 'Esc Un-aim'] : ['Click a lit square', 'Esc Back'];
+  return s.aimed ? ['Click again or ⏎: cast', 'Right-click / Esc Un-aim'] : ['Click a lit square', 'Right-click / Esc Back'];
 }
 
 /** Legend swatches for the hint bar: which map colours mean what at this step (D8 phase 1, colour language). */

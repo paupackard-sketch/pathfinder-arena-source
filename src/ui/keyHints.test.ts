@@ -17,21 +17,21 @@ describe('keyHints (T-H3)', () => {
   });
 
   it('inside Move or Act with no card chosen, the card keys', () => {
-    expect(keyHints({ ...base, cmd: 'move' })).toEqual(['1–9 Pick a card', 'Esc Back', 'Tab Look at figures']);
-    expect(keyHints({ ...base, cmd: 'act' })).toEqual(['1–9 Pick a card', 'Esc Back', 'Tab Look at figures']);
+    expect(keyHints({ ...base, cmd: 'move' })).toEqual(['1–9 Pick a card', 'Right-click / Esc Back', 'Tab Look at figures']);
+    expect(keyHints({ ...base, cmd: 'act' })).toEqual(['1–9 Pick a card', 'Right-click / Esc Back', 'Tab Look at figures']);
   });
 
   it('a target card not yet aimed: aim, then confirm or un-aim', () => {
-    expect(keyHints({ ...base, cmd: 'act', mode: 'target' })).toEqual(['Click a lit figure: aim', 'Esc Back']);
-    expect(keyHints({ ...base, cmd: 'act', mode: 'target', aimed: true })).toEqual(['Click again or ⏎: confirm', 'Esc Un-aim']);
+    expect(keyHints({ ...base, cmd: 'act', mode: 'target' })).toEqual(['Click a lit figure: aim', 'Right-click / Esc Back']);
+    expect(keyHints({ ...base, cmd: 'act', mode: 'target', aimed: true })).toEqual(['Click again or ⏎: confirm', 'Right-click / Esc Un-aim']);
   });
 
   it('an area spell aimed at a square with allies in it: click again or Enter to cast (T-S4)', () => {
-    expect(keyHints({ ...base, cmd: 'act', mode: 'square', aimed: true })).toEqual(['Click again or ⏎: cast', 'Esc Un-aim']);
+    expect(keyHints({ ...base, cmd: 'act', mode: 'square', aimed: true })).toEqual(['Click again or ⏎: cast', 'Right-click / Esc Un-aim']);
   });
 
   it('a square card: click a lit square', () => {
-    expect(keyHints({ ...base, cmd: 'move', mode: 'square' })).toEqual(['Click a lit square', 'Esc Back']);
+    expect(keyHints({ ...base, cmd: 'move', mode: 'square' })).toEqual(['Click a lit square', 'Right-click / Esc Back']);
   });
 });
 
@@ -60,5 +60,11 @@ describe('promptText (D8 phase 1)', () => {
 describe('legend for phase 2', () => {
   it('adds greyed targets and range shading only when present', () => {
     expect(legendFor({ humanTurn: true, mode: 'target', threat: false, range: true, blocked: true })).toEqual(['target', 'aimed', 'blocked', 'range']);
+  });
+});
+
+describe('confirm off (Settings → Confirm attacks: Never / harder difficulties)', () => {
+  it('a target click acts at once', () => {
+    expect(keyHints({ ...base, cmd: 'act', mode: 'target', confirm: false })).toEqual(['Click a lit figure: act', 'Right-click / Esc Back']);
   });
 });

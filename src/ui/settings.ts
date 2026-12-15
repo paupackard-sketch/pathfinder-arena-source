@@ -20,10 +20,21 @@ export interface Settings {
   artStyle: 'arena' | 'tiles' | 'drawn';
   // D8 battle UI redesign: old looks are kept as options, never removed (owner's rule, 2026-12-14)
   mapColours: 'tactics' | 'classic'; // 'tactics' = blue move / red provokes / yellow-green targets / orange aimed; 'classic' = the pre-redesign green/orange squares and red target rings
-  promptPill: boolean; // "what to do now" pill over the map; off = the older status sentence // 'arena' = new AI-made arena tileset (characters still Kenney for now); 'tiles' = Kenney Tiny Dungeon (CC0) map tiles and characters; 'drawn' = the code-drawn look
+  promptPill: boolean;
+  // Q3 decision (2026-12-14): click a target twice (aim, then confirm). 'auto' = on with beginner help (Normal/Auto campaign
+  // difficulty) and in Sandbox, off on harder campaign difficulties; 'always' = the behaviour before the redesign
+  confirmTargets: 'auto' | 'always' | 'never';
+  floatMenu: boolean; // D8 phase 4: small Move / Act / End turn / Status menu beside your figure (the deck's menu stays too) // "what to do now" pill over the map; off = the older status sentence // 'arena' = new AI-made arena tileset (characters still Kenney for now); 'tiles' = Kenney Tiny Dungeon (CC0) map tiles and characters; 'drawn' = the code-drawn look
 }
 
-export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', mapColours: 'tactics', promptPill: true };
+/** Does a click on a target need a second click (or Enter) to act? */
+export function needsConfirm(s: Pick<Settings, 'confirmTargets'>, aids: boolean | undefined): boolean {
+  if (s.confirmTargets === 'always') return true;
+  if (s.confirmTargets === 'never') return false;
+  return aids ?? true; // Sandbox and family bouts: no campaign difficulty, so the safer two-click flow
+}
+
+export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', mapColours: 'tactics', promptPill: true, confirmTargets: 'auto', floatMenu: true };
 
 const KEY = 'pfarena.settings.v1';
 const ART_MIGRATED = 'pfarena.artStyle.arenaDefault';

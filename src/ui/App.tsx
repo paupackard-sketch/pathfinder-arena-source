@@ -269,6 +269,7 @@ export function App() {
           onOver={(humanWon) => setMood(humanWon ? 'victory' : 'defeat')}
           onFinish={bout ? finishBout : family ? finishFamily : undefined}
           onSave={saveBout}
+          aids={campaign && bout ? aidsOn(campaign) : undefined}
           teamNames={family ? { A: me?.name ?? 'Player 1', B: family.opponent.playerName } : undefined}
         />
       )}

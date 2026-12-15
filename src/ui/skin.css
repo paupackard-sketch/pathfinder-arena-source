@@ -308,3 +308,13 @@ button.game-card:hover { border-image: none; }
 .sw-blocked { border: 2px dotted #8a90a3; border-radius: 50% !important; }
 .sw-range { background: rgba(200, 220, 74, 0.4); }
 .tile-info .blocked-why { color: #ff9a7a; }
+/* D8 phase 4: command menu beside the acting figure (own look: slate panel, brass edge) */
+.actor-menu-fo { overflow: visible; }
+.actor-menu { display: flex; flex-direction: column; gap: 2px; padding: 4px; background: rgba(20, 24, 36, 0.94); border: 1px solid var(--brass-hi, #d4a24c); border-radius: 4px; box-shadow: 0 2px 8px #000a; font: 13px/1.2 Inter, sans-serif; color: #f3e6c8; }
+.actor-menu .am-title { font: 700 12px Cinzel, serif; color: var(--brass-hi, #d4a24c); padding: 0 4px 2px; border-bottom: 1px solid #5a4a2e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.actor-menu button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; text-align: left; padding: 3px 6px; min-height: 0; font-size: 13px; background: transparent; border: 1px solid transparent; color: inherit; cursor: pointer; }
+.actor-menu button:hover:not(:disabled), .actor-menu button:focus-visible { background: #3a2a17; border-color: var(--brass-hi, #d4a24c); }
+.actor-menu button:disabled { opacity: 0.5; cursor: default; }
+.actor-menu button.hot { background: #3a2a17; border-color: var(--brass-hi, #d4a24c); }
+.actor-menu kbd { margin-left: auto; font: 10px monospace; opacity: 0.7; }
+.actor-menu small { flex-basis: 100%; font-size: 10px; opacity: 0.8; }

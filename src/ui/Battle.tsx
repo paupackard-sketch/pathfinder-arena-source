@@ -35,7 +35,7 @@ import { CombatantPanel } from './Sheet';
 import { Portrait } from './Portrait';
 import { parseCommand, HELP } from './commands';
 import { playSfx } from './audio';
-import { AI_DELAY, type Settings } from './settings';
+import { AI_DELAY, needsConfirm, type Settings } from './settings';
 import { captionFor, endingSoon, turnNumbers } from './turnOrder';
 
 type Mode = null | { kind: 'target'; entry: MenuEntry } | { kind: 'square'; entry: MenuEntry };
@@ -44,7 +44,9 @@ interface LocalMsg { id: string; text: string; error?: boolean; at: number }
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const sgn = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
-export function Battle({ initial, settings, onSettings, onRematch, onRestart, onExit, onOver, onFinish, onSave, teamNames }: {
+export function Battle({ initial, settings, onSettings, onRematch, onRestart, onExit, onOver, onFinish, onSave, teamNames, aids }: {
+  /** Campaign bouts: is beginner help on (decides the 'auto' confirm click)? Undefined elsewhere. */
+  aids?: boolean;
   initial: BattleState; settings: Settings; onSettings: (s: Settings) => void; onRematch: () => void; onExit: () => void;
   onOver?: (humanWon: boolean) => void;
   /** Put the bout back to its very start (round 1 only; the App decides when it is allowed). */
@@ -108,7 +110,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const actor = current(st);
   const nums = turnNumbers(st);
   const humanTurn = !st.over && actor.controller === 'human';
-  const hints = keyHints({ humanTurn, cmd, mode: mode ? mode.kind : 'none', aimed: !!aim || !!aimSquare, canUndo: !!undo?.ok });
+  const hints = keyHints({ humanTurn, cmd, mode: mode ? mode.kind : 'none', aimed: !!aim || !!aimSquare, canUndo: !!undo?.ok, confirm: needsConfirm(settings, aids) });
   // Odds over each figure that can be aimed at, while a target card is chosen.
   const aimTags: Record<string, string> = {};
   if (humanTurn && mode?.kind === 'target') for (const t of mode.entry.targets ?? []) if (t.ok) aimTags[t.targetId] = `${Math.round(t.hit * 100)}%`;
@@ -295,6 +297,17 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   });
   const legend = legendFor({ humanTurn, mode: mode ? mode.kind : 'none', squareKind: overlay.reach ? 'move' : overlay.area ? 'area' : 'other', threat: !!overlay.threat, range: !!overlay.range, blocked: !!overlay.blocked?.size });
 
+  const confirmOn = needsConfirm(settings, aids);
+  /** One step back (Esc, or right-click on the map): rule card → aim → card → menu. False when already at the top. */
+  const goBack = (): boolean => {
+    if (ruleCard) setRuleCard(null);
+    else if (aim) setAim(null);
+    else if (aimSquare) setAimSquare(null);
+    else if (mode || pending) { setMode(null); setPending(null); }
+    else if (cmd !== 'top') setCmd('top');
+    else return false;
+    return true;
+  };
   const onSquare = (p: Pos) => {
     if (mode?.kind === 'square' && mode.entry.id.startsWith('cast:')) {
       const [, spell, level] = mode.entry.id.split(':');
@@ -331,7 +344,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     }
     if (mode?.kind === 'target') {
       const t = mode.entry.targets?.find((x) => x.targetId === id);
-      if (t?.ok) { if (aim === id) return runTargeted(mode.entry, t); return setAim(id); }
+      if (t?.ok) { if (aim === id || !confirmOn) return runTargeted(mode.entry, t); return setAim(id); }
       if (t) return say(t.reason ?? 'Not a valid target.', true);
     }
     openSheet(id);
@@ -461,14 +474,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       const el = ev.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      if (ev.key === 'Escape') {
-        if (ruleCard) setRuleCard(null);
-        else if (aim) setAim(null);
-        else if (aimSquare) setAimSquare(null);
-        else if (mode || pending) { setMode(null); setPending(null); }
-        else if (cmd !== 'top') setCmd('top');
-        return;
-      }
+      if (ev.key === 'Escape') { goBack(); return; }
       // T-S3: F = sides, Tab = next unit, Space = back to you (also on the other side's turn).
       if (!st.over && !curtain && !ruleCard && !interp && !settings.battleTour) {
         if (ev.key === 'f' || ev.key === 'F') { ev.preventDefault(); setShowSides((v) => !v); return; }
@@ -529,6 +535,17 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const blockedWhy = mode?.kind === 'target' && hover ? (mode.entry.targets ?? []).find((t) => !t.ok && t.targetId === figureAt(hover))?.reason : undefined;
   const hoverLabel = hover ? squareLabel(arena, hover) : '';
   const hoverReach = hover && overlay.reach?.get(key(hover));
+  // D8 phase 4: the same four commands as the deck's menu, beside the acting figure (FFT: the menu opens next to the unit)
+  const floatMenu = settings.floatMenu && humanTurn && !st.over && cmd === 'top' && !mode && !pending && !curtain && !settings.battleTour ? (
+    <nav className="actor-menu" aria-label={`${actor.sb.name}: commands`}>
+      <div className="am-title">{actor.sb.name}</div>
+      <button disabled={!top.move.lit} title={top.move.reason ?? 'Move, 5-foot step, withdraw, stand up'} onClick={() => openCmd('move')}>Move <kbd>1</kbd>{!top.move.lit && <small>{top.move.reason}</small>}</button>
+      <button disabled={!top.act.lit} title={top.act.reason ?? 'Attack, maneuvers, magic, items and more'} onClick={() => openCmd('act')}>Act ▸ <kbd>2</kbd>{!top.act.lit && <small>{top.act.reason}</small>}</button>
+      <button className={!top.move.lit && !top.act.lit ? 'hot' : ''} onClick={() => doAct({ type: 'endTurn' })}>End turn <kbd>3</kbd></button>
+      <button onClick={() => openSheet(actor.id)}>Status <kbd>4</kbd></button>
+      {undo?.ok && <button onClick={undoMove}>↶ Undo move <kbd>U</kbd></button>}
+    </nav>
+  ) : null;
 
   // Interleave local feedback (errors, /help) at the point in the log where it happened.
   const entries: ({ type: 'log'; e: LogEntry } | { type: 'local'; m: LocalMsg })[] = [];
@@ -592,7 +609,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
             onPointerDown={() => setFast(true)} onPointerUp={() => setFast(false)} onPointerLeave={() => setFast(false)} onPointerCancel={() => setFast(false)}
             onContextMenu={(e) => e.preventDefault()}>⏩ Hold to speed up</button>
         )}
-        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} />
+        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={floatMenu} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} />
         <div className="map-under">
           {(hints.length > 0 || legend.length > 0) && <div className="key-hints">{settings.mapColours !== 'classic' && legend.map((l) => <span key={l} className="legend"><i className={`sw sw-${l}`} aria-hidden />{LEGEND_TEXT[l]}</span>)}{hints.map((h) => <span key={h}>{h}</span>)}</div>}
           {/* Always present, fixed size: if it appeared only on hover, the map box would shrink under the mouse and

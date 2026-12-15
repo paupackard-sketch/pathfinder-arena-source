@@ -41,6 +41,16 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
         <label className="row"><span>Map labels: names, status icons, damage pop-ups</span>
           <input type="checkbox" checked={settings.mapLabels} onChange={(e) => set('mapLabels', e.target.checked)} />
         </label>
+        <label className="row">Confirm attacks (click the target twice)
+          <select value={settings.confirmTargets} onChange={(e) => set('confirmTargets', e.target.value as Settings['confirmTargets'])}>
+            <option value="auto">Auto: with beginner help (Normal) and in Sandbox</option>
+            <option value="always">Always</option>
+            <option value="never">Never: one click acts</option>
+          </select>
+        </label>
+        <label className="row"><span>Command menu beside your figure on the map (the menu in the action deck stays)</span>
+          <input type="checkbox" checked={settings.floatMenu} onChange={(e) => set('floatMenu', e.target.checked)} />
+        </label>
         <label className="row">Map highlight colours
           <select value={settings.mapColours} onChange={(e) => set('mapColours', e.target.value as Settings['mapColours'])}>
             <option value="tactics">Tactics: blue moves, red provokes, yellow-green targets, orange aimed</option>
