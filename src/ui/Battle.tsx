@@ -3,7 +3,7 @@ import { DeckView, GameCard, PixelIcon } from './Codex';
 import { actionArt } from './art';
 import { cardForMenu, menuIcon, type CardData } from './cards';
 import { itemArtForMenu } from './itemArt';
-import { actTab, commandTop, defaultTab, deckView, entryForAction, type DeckTab } from './deck';
+import { actTab, commandTop, deckTab, defaultTab, deckView, entryForAction, type DeckTab } from './deck';
 import { canUndoMove, UNDOABLE } from '../engine/undo';
 import {
   act, arenaOf, current, hpForViewer, enemiesOf, has, isConscious, movementBudget, reachableSquares, threatens, moveCtx,
@@ -35,6 +35,7 @@ import { CombatantPanel } from './Sheet';
 import { Portrait } from './Portrait';
 import { parseCommand, HELP } from './commands';
 import { playSfx } from './audio';
+import { useGamepad } from './gamepad';
 import { AI_DELAY, needsConfirm, type Settings } from './settings';
 import { captionFor, endingSoon, turnNumbers } from './turnOrder';
 
@@ -63,7 +64,13 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [hover, setHover] = useState<Pos | null>(null);
   /** Hover changes only when the square under the mouse changes (no re-render on every pixel of mouse movement). */
-  const hoverSquare = (p: Pos | null) => setHover((o) => (o === p || (o && p && o.x === p.x && o.y === p.y) ? o : p));
+  const hoverSquare = (p: Pos | null) => { setKb(false); setHover((o) => (o === p || (o && p && o.x === p.x && o.y === p.y) ? o : p)); };
+  // keyboard / gamepad cursor (D8 input map): arrows move a cursor square while you pick a square or a target
+  const [kb, setKb] = useState(false);
+  // "Again": the last action card each of your figures picked, offered at the top of the menu beside it (less menu surfing)
+  const lastCard = useRef<Record<string, string>>({});
+  useGamepad(settings.gamepad);
+  useEffect(() => { if (!mode) setKb(false); }, [mode]);
   // T-S2: hold the "speed up" button (or Shift) to run the other side's turns quickly.
   const [fast, setFast] = useState(false);
   // T-S3: the Sides view (F)
@@ -110,7 +117,6 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const actor = current(st);
   const nums = turnNumbers(st);
   const humanTurn = !st.over && actor.controller === 'human';
-  const hints = keyHints({ humanTurn, cmd, mode: mode ? mode.kind : 'none', aimed: !!aim || !!aimSquare, canUndo: !!undo?.ok, confirm: needsConfirm(settings, aids) });
   // Odds over each figure that can be aimed at, while a target card is chosen.
   const aimTags: Record<string, string> = {};
   if (humanTurn && mode?.kind === 'target') for (const t of mode.entry.targets ?? []) if (t.ok) aimTags[t.targetId] = `${Math.round(t.hit * 100)}%`;
@@ -129,6 +135,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     return () => clearTimeout(tm);
   }, [st]);
   const menu = useMemo(() => (humanTurn ? actionMenu(st) : []), [st, humanTurn]);
+  const hints = keyHints({ humanTurn, cmd, mode: mode ? mode.kind : 'none', aimed: !!aim || !!aimSquare, canUndo: !!undo?.ok, canAgain: !!(humanTurn && lastCard.current[actor.id] && menu.some((e) => e.id === lastCard.current[actor.id] && e.available)), confirm: needsConfirm(settings, aids) });
   // The coach thinks with the opponents' own AI on a copy of the state, so it never changes the battle.
   const advice = useMemo(() => (humanTurn && settings.coach ? coach(structuredClone(st)) : null), [st, humanTurn, settings.coach]);
   const arena = arenaOf(st);
@@ -285,8 +292,9 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       }
     }
     if (pending) { o.pending = pending.pos; o.path = pending.path; }
+    if (kb && hover && mode) o.kbCursor = hover;
     return o;
-  }, [st, mode, hover, pending, aimSquare, aim, settings.showThreat, settings.mapColours]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [st, mode, hover, pending, aimSquare, aim, kb, settings.showThreat, settings.mapColours]); // eslint-disable-line react-hooks/exhaustive-deps
   // D8 phase 1: the "what to do now" pill and the colour legend for this step.
   const prompt = promptText({
     over: st.over?.reason, humanTurn, actor: actor.sb.name, cmd, mode: mode ? mode.kind : 'none', label: mode?.entry.label,
@@ -382,6 +390,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     setPending(null);
     setAim(null);
     if (!e.available) return say(e.reason ?? 'Not available now.', true);
+    if (deckTab(e) !== 'move') lastCard.current[actor.id] = e.id;
     if (e.needs === 'target') return setMode(mode?.kind === 'target' && mode.entry.id === e.id ? null : { kind: 'target', entry: e });
     if (e.needs === 'square') return setMode(mode?.kind === 'square' && mode.entry.id === e.id ? null : { kind: 'square', entry: e });
     if (e.id.startsWith('cast:')) { const [, spell, level] = e.id.split(':'); return doAct({ type: 'cast', spell, level: +level }); }
@@ -483,6 +492,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       }
       if (!humanTurn || curtain || ruleCard || interp || settings.battleTour) return;
       if (ev.key === 'Backspace' && cmd !== 'top' && !mode && !pending) { ev.preventDefault(); setCmd('top'); return; }
+      if ((ev.key === 'r' || ev.key === 'R') && again && cmd === 'top' && !mode) { ev.preventDefault(); repeatLast(); return; }
       if ((ev.key === 'u' || ev.key === 'U') && undo && cmd === 'top') { ev.preventDefault(); undoMove(); return; }
       if (cmd === 'top' && /^[1-4]$/.test(ev.key)) {
         ev.preventDefault();
@@ -498,6 +508,38 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         return;
       }
       // A focused button keeps its own Enter, except the action cards (focus stays on the card you just picked).
+      // arrows: move the cursor square (only while picking a square or a target, like FFT's cursor)
+      const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[ev.key];
+      // up/down with nothing to aim: step through the menu beside the figure, the deck's commands or the cards
+      if ((ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && !mode && !pending && humanTurn) {
+        const list = [...document.querySelectorAll<HTMLButtonElement>(cmd === 'top' ? '.actor-menu button, .cmd-menu .cmd' : '.action-card')]
+          .filter((b) => !b.disabled && b.offsetParent !== null);
+        const own = cmd === 'top' && list.some((b) => b.closest('.actor-menu')) ? list.filter((b) => b.closest('.actor-menu')) : list;
+        if (own.length) {
+          ev.preventDefault();
+          const i = own.indexOf(document.activeElement as HTMLButtonElement);
+          const next = own[i < 0 ? (ev.key === 'ArrowDown' ? 0 : own.length - 1) : (i + (ev.key === 'ArrowDown' ? 1 : -1) + own.length) % own.length];
+          next.focus();
+        }
+        return;
+      }
+      if (step && mode && !pending) {
+        ev.preventDefault();
+        const from = kb && hover ? hover : actor.pos;
+        const p = { x: Math.max(0, Math.min(arena.width - 1, from.x + step[0])), y: Math.max(0, Math.min(arena.height - 1, from.y + step[1])) };
+        setHover(p); setKb(true);
+        return;
+      }
+      if (ev.key === 'Enter' && pending && !(el && el.tagName === 'BUTTON')) {
+        // the provoke warning is showing: Enter = "Move anyway" (Esc = Cancel)
+        ev.preventDefault(); doAct(mode?.entry.id === 'withdraw' ? { type: 'withdraw', path: pending.path } : { type: 'move', path: pending.path }); return;
+      }
+      if (ev.key === 'Enter' && kb && hover && mode && !(el && el.tagName === 'BUTTON' && !el.classList.contains('action-card'))) {
+        ev.preventDefault();
+        if (mode.kind === 'square') onSquare(hover);
+        else { const id = figureAt(hover); if (id) onToken(id); else say('No figure on that square.', true); }
+        return;
+      }
       if (ev.key === 'Enter' && !(el && el.tagName === 'BUTTON' && !el.classList.contains('action-card'))) {
         if (mode?.kind === 'target') {
           const first = (mode.entry.targets ?? []).find((x) => x.ok && (!aim || x.targetId === aim));
@@ -535,10 +577,14 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const blockedWhy = mode?.kind === 'target' && hover ? (mode.entry.targets ?? []).find((t) => !t.ok && t.targetId === figureAt(hover))?.reason : undefined;
   const hoverLabel = hover ? squareLabel(arena, hover) : '';
   const hoverReach = hover && overlay.reach?.get(key(hover));
+  const againId = humanTurn ? lastCard.current[actor.id] : undefined;
+  const again = againId ? menu.find((e) => e.id === againId && e.available) : undefined;
+  const repeatLast = () => { if (!again) return; openCmd('act'); onMenu(again); };
   // D8 phase 4: the same four commands as the deck's menu, beside the acting figure (FFT: the menu opens next to the unit)
   const floatMenu = settings.floatMenu && humanTurn && !st.over && cmd === 'top' && !mode && !pending && !curtain && !settings.battleTour ? (
     <nav className="actor-menu" aria-label={`${actor.sb.name}: commands`}>
       <div className="am-title">{actor.sb.name}</div>
+      {again && <button className="again" title={`Pick “${again.label}” again`} onClick={repeatLast}>↻ {again.label} <kbd>R</kbd></button>}
       <button disabled={!top.move.lit} title={top.move.reason ?? 'Move, 5-foot step, withdraw, stand up'} onClick={() => openCmd('move')}>Move <kbd>1</kbd>{!top.move.lit && <small>{top.move.reason}</small>}</button>
       <button disabled={!top.act.lit} title={top.act.reason ?? 'Attack, maneuvers, magic, items and more'} onClick={() => openCmd('act')}>Act ▸ <kbd>2</kbd>{!top.act.lit && <small>{top.act.reason}</small>}</button>
       <button className={!top.move.lit && !top.act.lit ? 'hot' : ''} onClick={() => doAct({ type: 'endTurn' })}>End turn <kbd>3</kbd></button>

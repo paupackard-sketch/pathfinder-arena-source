@@ -5,15 +5,21 @@ export function keyHints(s: {
   mode: 'none' | 'target' | 'square';
   aimed: boolean;
   canUndo: boolean;
+  canAgain?: boolean;
   confirm?: boolean; // false = one click on a target acts (Settings → Confirm attacks)
 }): string[] {
   if (!s.humanTurn) return [];
   if (s.cmd === 'top') {
     const out = ['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status', 'Tab Look at figures', 'Space Back to you', 'F Show sides'];
+    if (s.canAgain) out.push('R Same action again');
     if (s.canUndo) out.push('U Undo move');
     return out;
   }
   if (s.mode === 'none') return ['1–9 Pick a card', 'Right-click / Esc Back', 'Tab Look at figures'];
+  return [...pickHints(s), '←↑→↓ Cursor · ⏎ on it'];
+}
+
+function pickHints(s: { mode: 'none' | 'target' | 'square'; aimed: boolean; confirm?: boolean }): string[] {
   if (s.mode === 'target') {
     if (s.confirm === false) return ['Click a lit figure: act', 'Right-click / Esc Back'];
     return s.aimed ? ['Click again or ⏎: confirm', 'Right-click / Esc Un-aim'] : ['Click a lit figure: aim', 'Right-click / Esc Back'];
@@ -52,7 +58,7 @@ export function promptText(s: {
 }): string {
   if (s.over) return s.over;
   if (!s.humanTurn) return `${s.actor} is acting…`;
-  if (s.provokePending) return 'That move provokes — choose Move anyway or Cancel';
+  if (s.provokePending) return 'That move provokes — Move anyway (Enter) or Cancel (Esc)';
   if (s.mode === 'target') {
     if (s.aimed) return `${s.aimed}: click again or press Enter`;
     return `${s.label}: pick a target${s.targets ? ` (${s.targets} lit)` : ''}`;

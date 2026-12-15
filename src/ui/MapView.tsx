@@ -25,6 +25,7 @@ export interface Overlay {
   pending?: Pos;
   area?: Pos[];
   aimed?: string; // the target locked by the first click (orange)
+  kbCursor?: Pos; // keyboard / gamepad cursor square (white, dashed): arrows move it, Enter acts on it
   cursor?: Pos; // tactics colours: the square under the pointer / the charge's end square (orange outline)
   range?: { near: Set<string>; far: Set<string> }; // ranged attack: within the first range increment / out to maximum range
   blocked?: Set<string>; // figures the chosen card can't be used on (greyed dotted ring; the reason shows on hover)
@@ -286,6 +287,18 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
     if (!changed && vx > mx && vx < el.clientWidth - mx && vy > my && vy < el.clientHeight - my) return;
     glide(el, fx - el.clientWidth / 2, fy - el.clientHeight / 2, changed ? 260 : 0);
   }, [focus?.id, focus?.pos.x, focus?.pos.y, cellPx, zoomed, recenter]); // eslint-disable-line react-hooks/exhaustive-deps
+  // keyboard / gamepad cursor: keep it in view when zoomed in
+  useEffect(() => {
+    const el = box.current, p = overlay.kbCursor;
+    if (!el || !zoomed || !p || !size) return;
+    const svg = el.querySelector('svg'); if (!svg) return;
+    const offX = svg.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+    const offY = svg.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+    const fx = offX + (PAD + (p.x + 0.5) * CELL) * scale, fy = offY + (EXTRA + PAD + (p.y + 0.5) * CELL) * scale;
+    const vx = fx - el.scrollLeft, vy = fy - el.scrollTop, mx = el.clientWidth * 0.15, my = el.clientHeight * 0.15;
+    if (vx > mx && vx < el.clientWidth - mx && vy > my && vy < el.clientHeight - my) return;
+    glide(el, fx - el.clientWidth / 2, fy - el.clientHeight / 2, 120);
+  }, [overlay.kbCursor?.x, overlay.kbCursor?.y, zoomed, cellPx]); // eslint-disable-line react-hooks/exhaustive-deps
   const looks: Record<string, Pos> = {};
   for (const p of flash ?? []) { const t = st.combatants[p.target]; if (p.by && p.by !== p.target && t) looks[p.by] = t.pos; }
 
@@ -362,6 +375,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
       {overlay.path && overlay.path.length > 1 && (
         <polyline pointerEvents="none" points={overlay.path.map((p) => `${PAD + p.x * CELL + CELL / 2},${PAD + p.y * CELL + CELL / 2}`).join(' ')} fill="none" stroke="#f3e6c8" strokeWidth={3} strokeDasharray="6 5" opacity={0.9} />
       )}
+      {overlay.kbCursor && <rect pointerEvents="none" x={PAD + overlay.kbCursor.x * CELL + 2} y={PAD + overlay.kbCursor.y * CELL + 2} width={CELL - 4} height={CELL - 4} fill="#ffffff" fillOpacity={0.12} stroke="#ffffff" strokeWidth={2} strokeDasharray="6 3" className="kb-cursor" />}
       {overlay.cursor && !overlay.pending && <rect pointerEvents="none" x={PAD + overlay.cursor.x * CELL + 1} y={PAD + overlay.cursor.y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="none" stroke="#ff9a2e" strokeWidth={2.5} />}
       {overlay.pending && <rect pointerEvents="none" x={PAD + overlay.pending.x * CELL} y={PAD + overlay.pending.y * CELL} width={CELL} height={CELL} fill="none" stroke={overlay.classic ? '#f3e6c8' : '#ff9a2e'} strokeWidth={3} />}
 

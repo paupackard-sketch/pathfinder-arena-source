@@ -48,6 +48,9 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
             <option value="never">Never: one click acts</option>
           </select>
         </label>
+        <label className="row"><span>Gamepad in battle (D-pad/stick move, A act, B back, X Move, Y Act, LB/RB zoom)</span>
+          <input type="checkbox" checked={settings.gamepad} onChange={(e) => set('gamepad', e.target.checked)} />
+        </label>
         <label className="row"><span>Command menu beside your figure on the map (the menu in the action deck stays)</span>
           <input type="checkbox" checked={settings.floatMenu} onChange={(e) => set('floatMenu', e.target.checked)} />
         </label>
