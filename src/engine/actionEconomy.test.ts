@@ -272,3 +272,22 @@ describe('action menu', () => {
     expect(entry(zero, 'draw:w1')!.cost).toBe('move');
   });
 });
+
+describe('charge preview carries the path for the map (D8 phase 2)', () => {
+  it('an allowed charge target has a straight path ending on the attack square', () => {
+    const st = setup({ weapons: ['longsword'], foeX: 5 });
+    const e = actionMenu(st).find((x) => x.id === 'charge:w0')!;
+    const t = e.targets!.find((x) => x.targetId === 'g2')!;
+    expect(t.ok).toBe(true);
+    expect(t.dest).toEqual({ x: 4, y: 2 });
+    expect(t.path![t.path!.length - 1]).toEqual(t.dest);
+    expect(t.path!.every((p) => p.y === 2)).toBe(true);
+  });
+  it('a target that cannot be charged keeps its reason and has no path', () => {
+    const st = setup({ weapons: ['longsword'], foeX: 1 });
+    const t = actionMenu(st).find((x) => x.id === 'charge:w0')!.targets!.find((x) => x.targetId === 'g2')!;
+    expect(t.ok).toBe(false);
+    expect(t.reason).toBeTruthy();
+    expect(t.path).toBeUndefined();
+  });
+});

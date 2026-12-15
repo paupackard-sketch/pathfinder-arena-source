@@ -16,7 +16,7 @@ import { spriteFor } from './sprites';
 import { nextAiAction } from '../engine/ai';
 import { actionMenu, type MenuEntry, type TargetPreview } from '../engine/preview';
 import type { BombVariant } from '../engine/data/alchemy';
-import { canStand, distanceFt, inside, key, pathTo, terrainAt } from '../engine/grid';
+import { canStand, distanceFt, footprint, inside, key, pathTo, terrainAt } from '../engine/grid';
 import { Forecast } from './Forecast';
 import { squareLabel } from '../engine/data/arenas';
 import type { Pos } from '../engine/types';
@@ -24,7 +24,7 @@ import type { ManeuverId } from '../engine/maneuvers';
 import { interpret } from '../engine/intent';
 import { coach } from '../engine/coach';
 import { MapView, type Overlay } from './MapView';
-import { keyHints } from './keyHints';
+import { keyHints, legendFor, LEGEND_TEXT, promptText } from './keyHints';
 import { winGoal } from './winGoal';
 import { tileInfo } from './tileInfo';
 import { nextUnit, steppable } from './nextUnit';
@@ -223,8 +223,10 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   }, []);
 
   // Overlays for the map
+  /** The figure standing on a square (large figures cover 2×2), for hover feedback. */
+  const figureAt = (p?: Pos | null) => p ? Object.values(st.combatants).find((c) => { const n = footprint(c.sb.size); return p.x >= c.pos.x && p.x < c.pos.x + n && p.y >= c.pos.y && p.y < c.pos.y + n; })?.id : undefined;
   const overlay: Overlay = useMemo(() => {
-    const o: Overlay = {};
+    const o: Overlay = { classic: settings.mapColours === 'classic' };
     if (settings.showThreat && !st.over) {
       const th = new Set<string>();
       for (const e of enemiesOf(st, actor)) {
@@ -257,11 +259,41 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         o.reach = reachableSquares(st, actor, withdraw ? actor.sb.speed * 2 : movementBudget(st, actor), true, withdraw);
       }
       if (hover && o.reach.has(key(hover)) && id !== 'step') o.path = pathTo(o.reach, hover) ?? undefined;
+      if (hover && o.reach.has(key(hover)) && !o.classic) o.cursor = hover;
     }
-    if (mode?.kind === 'target') o.targets = new Set((mode.entry.targets ?? []).filter((t) => t.ok).map((t) => t.targetId));
+    if (mode?.kind === 'target') {
+      const tps = mode.entry.targets ?? [];
+      o.targets = new Set(tps.filter((t) => t.ok).map((t) => t.targetId)); if (aim) o.aimed = aim;
+      // D8 phase 2 (B5): targets the card can't be used on stay visible, greyed; the reason shows on hover
+      o.blocked = new Set(tps.filter((t) => !t.ok).map((t) => t.targetId));
+      // charge: the straight path and the end square for the aimed foe, or the one under the pointer
+      const focus = tps.find((t) => t.ok && t.targetId === (aim ?? figureAt(hover)));
+      if (focus?.path && focus.dest) { o.path = [actor.pos, ...focus.path]; o.cursor = focus.dest; }
+      // ranged weapons: first range increment and maximum range
+      const w = actor.sb.weapons.find((x) => x.key === mode.entry.weapon);
+      if (w && w.kind !== 'melee' && w.rangeInc > 0 && /^(attack|full):/.test(mode.entry.id)) {
+        const near = new Set<string>(), far = new Set<string>(), max = w.rangeInc * (w.kind === 'thrown' ? 5 : 10);
+        for (let y = 0; y < arena.height; y++) for (let x = 0; x < arena.width; x++) {
+          if (terrainAt(arena, { x, y }) === 'wall') continue;
+          const d = distanceFt(actor.pos, actor.sb.size, { x, y }, 'medium');
+          if (d === 0 || d > max) continue;
+          far.add(key({ x, y })); if (d <= w.rangeInc) near.add(key({ x, y }));
+        }
+        o.range = { near, far };
+      }
+    }
     if (pending) { o.pending = pending.pos; o.path = pending.path; }
     return o;
-  }, [st, mode, hover, pending, aimSquare, settings.showThreat]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [st, mode, hover, pending, aimSquare, aim, settings.showThreat, settings.mapColours]); // eslint-disable-line react-hooks/exhaustive-deps
+  // D8 phase 1: the "what to do now" pill and the colour legend for this step.
+  const prompt = promptText({
+    over: st.over?.reason, humanTurn, actor: actor.sb.name, cmd, mode: mode ? mode.kind : 'none', label: mode?.entry.label,
+    aimed: aim ? st.combatants[aim]?.sb.name : aimSquare ? 'square' : undefined,
+    targets: mode?.kind === 'target' ? (mode.entry.targets ?? []).filter((t) => t.ok).length : undefined,
+    ftLeft: mode?.kind === 'square' && overlay.reach && mode.entry.id !== 'step' && mode.entry.id !== 'withdraw' ? movementBudget(st, actor) : undefined,
+    provokePending: !!pending,
+  });
+  const legend = legendFor({ humanTurn, mode: mode ? mode.kind : 'none', squareKind: overlay.reach ? 'move' : overlay.area ? 'area' : 'other', threat: !!overlay.threat, range: !!overlay.range, blocked: !!overlay.blocked?.size });
 
   const onSquare = (p: Pos) => {
     if (mode?.kind === 'square' && mode.entry.id.startsWith('cast:')) {
@@ -493,6 +525,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   // Tile info box (T-S1): seen from the human player's side (the acting human in hot-seat).
   const tileViewer = humanTurn ? actor : Object.values(st.combatants).find((c) => c.controller === 'human') ?? actor;
   const tile = hover ? tileInfo(st, hover, tileViewer) : null;
+  // a figure the chosen card can't be used on: say why in the tile box (D8 phase 2)
+  const blockedWhy = mode?.kind === 'target' && hover ? (mode.entry.targets ?? []).find((t) => !t.ok && t.targetId === figureAt(hover))?.reason : undefined;
   const hoverLabel = hover ? squareLabel(arena, hover) : '';
   const hoverReach = hover && overlay.reach?.get(key(hover));
 
@@ -539,7 +573,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       <section className="map-wrap panel">
         <div className={`map-stage${fast ? ' pops-fast' : ''}`}>
         <div className="map-status">
-          {st.over ? <b>{st.over.reason}</b> : humanTurn ? <span><b>{actor.sb.name}</b>, your turn.{mode ? ` ${mode.entry.label}: ${mode.kind === 'target' ? 'click a highlighted foe.' : 'click a square.'}` : ''}</span> : <span><b>{actor.sb.name}</b> is acting…</span>}
+          {settings.promptPill ? <span className={`prompt-pill${st.over ? ' over' : humanTurn ? ' mine' : ''}`} role="status" aria-live="polite">{prompt}</span>
+            : st.over ? <b>{st.over.reason}</b> : humanTurn ? <span><b>{actor.sb.name}</b>, your turn.{mode ? ` ${mode.entry.label}: ${mode.kind === 'target' ? 'click a highlighted foe.' : 'click a square.'}` : ''}</span> : <span><b>{actor.sb.name}</b> is acting…</span>}
           <span className="spacer" />
           <button type="button" className={`ghost small sides-btn${showSides ? ' on' : ''}`} aria-pressed={showSides} onClick={() => setShowSides((v) => !v)} title="Show whose side each figure is on (F)">Sides</button>
           <button type="button" className="ghost small sides-btn" onClick={() => { const id = nextUnit(st, selectedId); setSelectedId(id === actor.id ? undefined : id); }} title="Look at the next figure (Tab)">Next</button>
@@ -559,11 +594,11 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         )}
         <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} />
         <div className="map-under">
-          {hints.length > 0 && <div className="key-hints">{hints.map((h) => <span key={h}>{h}</span>)}</div>}
+          {(hints.length > 0 || legend.length > 0) && <div className="key-hints">{settings.mapColours !== 'classic' && legend.map((l) => <span key={l} className="legend"><i className={`sw sw-${l}`} aria-hidden />{LEGEND_TEXT[l]}</span>)}{hints.map((h) => <span key={h}>{h}</span>)}</div>}
           {/* Always present, fixed size: if it appeared only on hover, the map box would shrink under the mouse and
               the map would rescale and jitter (C7, 2026-12-14). */}
           <div className={`tile-info${tile ? '' : ' empty'}`} aria-live="polite">
-            {tile ? <><b>{tile.name}</b>{hover && (() => { const ft = distanceFt(actor.pos, actor.sb.size, hover, 'medium'); return ft > 0 ? <span title="Distance from the acting figure (1 square = 5 ft)">{ft / 5} sq · {ft} ft away</span> : null; })()}{tile.lines.map((l) => <span key={l}>{l}</span>)}</> : <span className="muted">Point at a square to see what's there. 1 square = 5 ft.</span>}
+            {tile ? <><b>{tile.name}</b>{blockedWhy && <span className="blocked-why">✗ {blockedWhy}</span>}{hover && (() => { const ft = distanceFt(actor.pos, actor.sb.size, hover, 'medium'); return ft > 0 ? <span title="Distance from the acting figure (1 square = 5 ft)">{ft / 5} sq · {ft} ft away</span> : null; })()}{tile.lines.map((l) => <span key={l}>{l}</span>)}</> : <span className="muted">Point at a square to see what's there. 1 square = 5 ft.</span>}
           </div>
         </div>
         </div>

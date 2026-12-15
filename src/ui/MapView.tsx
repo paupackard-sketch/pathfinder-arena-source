@@ -24,6 +24,11 @@ export interface Overlay {
   path?: Pos[];
   pending?: Pos;
   area?: Pos[];
+  aimed?: string; // the target locked by the first click (orange)
+  cursor?: Pos; // tactics colours: the square under the pointer / the charge's end square (orange outline)
+  range?: { near: Set<string>; far: Set<string> }; // ranged attack: within the first range increment / out to maximum range
+  blocked?: Set<string>; // figures the chosen card can't be used on (greyed dotted ring; the reason shows on hover)
+  classic?: boolean; // Settings → Map highlight colours: Classic (pre-redesign colours, kept on purpose)
 }
 
 function hash(x: number, y: number) {
@@ -337,10 +342,14 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
         if (x === st.combatants[actor]?.pos.x && y === st.combatants[actor]?.pos.y) return null;
         return (
           <g key={`r${k}`} pointerEvents="none">
-            <rect x={PAD + x * CELL + 2} y={PAD + y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} fill={r.provokes ? '#d4882c' : '#4f9e6a'} opacity={0.33} stroke={r.provokes ? '#d4882c' : '#4f9e6a'} />
+            <rect x={PAD + x * CELL + 2} y={PAD + y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} {...(overlay.classic ? { fill: r.provokes ? '#d4882c' : '#4f9e6a', opacity: 0.33, stroke: r.provokes ? '#d4882c' : '#4f9e6a' } : { fill: '#3f8fe0', fillOpacity: 0.3, stroke: r.provokes ? '#e0483a' : '#7fc0ff', strokeWidth: r.provokes ? 2 : 1, strokeOpacity: 0.9 })} />
             {r.provokes > 0 && <text x={PAD + x * CELL + CELL - 9} y={PAD + y * CELL + 13} className="warn-glyph">!</text>}
           </g>
         );
+      })}
+      {overlay.range && [...overlay.range.far].map((k) => {
+        const [x, y] = k.split(',').map(Number); const near = overlay.range!.near.has(k);
+        return <rect key={`g${k}`} pointerEvents="none" x={PAD + x * CELL + 1} y={PAD + y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="#c8dc4a" opacity={near ? 0.22 : 0.09} />;
       })}
       {overlay.area?.map((p) => (
         <rect key={`a${p.x},${p.y}`} pointerEvents="none" x={PAD + p.x * CELL + 1} y={PAD + p.y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="#ff8a2a" opacity={0.32} />
@@ -348,7 +357,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
       {overlay.path && overlay.path.length > 1 && (
         <polyline pointerEvents="none" points={overlay.path.map((p) => `${PAD + p.x * CELL + CELL / 2},${PAD + p.y * CELL + CELL / 2}`).join(' ')} fill="none" stroke="#f3e6c8" strokeWidth={3} strokeDasharray="6 5" opacity={0.9} />
       )}
-      {overlay.pending && <rect pointerEvents="none" x={PAD + overlay.pending.x * CELL} y={PAD + overlay.pending.y * CELL} width={CELL} height={CELL} fill="none" stroke="#f3e6c8" strokeWidth={3} />}
+      {overlay.cursor && !overlay.pending && <rect pointerEvents="none" x={PAD + overlay.cursor.x * CELL + 1} y={PAD + overlay.cursor.y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="none" stroke="#ff9a2e" strokeWidth={2.5} />}
+      {overlay.pending && <rect pointerEvents="none" x={PAD + overlay.pending.x * CELL} y={PAD + overlay.pending.y * CELL} width={CELL} height={CELL} fill="none" stroke={overlay.classic ? '#f3e6c8' : '#ff9a2e'} strokeWidth={3} />}
 
       {/* tokens */}
       {Object.values(st.combatants).map((c) => {
@@ -359,6 +369,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
         const ring = c.team === 'A' ? '#5b93d6' : c.team === 'B' ? '#d9573f' : '#d4a24c';
         const down = !isConscious(c);
         const isTarget = overlay.targets?.has(c.id);
+        const isBlocked = !isTarget && overlay.blocked?.has(c.id);
+        const tgtStroke = overlay.classic ? '#ff5a3c' : overlay.aimed === c.id ? '#ff9a2e' : '#c8dc4a'; // orange = aimed, yellow-green = can be targeted
         const hpPct = hpBarForViewer(st, c);
         const hidden = c.controller !== 'human' && hasFlag(c.effects, 'invisible'); // never give away a hidden foe
         const isActor = c.id === actor && !st.over;
@@ -369,12 +381,13 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
         const topY = lpcFig ? cy - r - 24 : cy - r; // above the head for label stacks
         const sideBox = viewer && !hidden && !down && !dormant ? { tag: sideTag(c, viewer) } : null;
         return (
-          <g key={c.id} className={`token ${isTarget ? 'targetable' : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : 1}
+          <g key={c.id} className={`token ${isTarget ? `targetable${overlay.classic ? '' : overlay.aimed === c.id ? ' tgt-aimed' : ' tgt-tactics'}` : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : 1}
             onClick={(e) => { e.stopPropagation(); onToken(c.id); }} style={{ cursor: 'pointer' }}>
             {sideBox && <rect x={PAD + c.pos.x * CELL} y={PAD + c.pos.y * CELL} width={n * CELL} height={n * CELL} fill={sideBox.tag === 'Foe' ? '#d9573f' : '#5b93d6'} opacity={0.3} pointerEvents="none" className="side-tint" />}
             {lpcFig ? (<>
               {c.id === actor && !st.over && <ellipse cx={cx} cy={footY} rx={r + 3} ry={(r + 3) * 0.42} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
-              {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke="#ff5a3c" strokeWidth={3} strokeDasharray="5 4" />}
+              {isBlocked && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke="#8a90a3" strokeWidth={2} strokeDasharray="2 4" />}
+              {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke={tgtStroke} strokeWidth={3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
               {c.id === selectedId && <ellipse cx={cx} cy={footY} rx={r + 1} ry={(r + 1) * 0.42} fill="none" stroke="#fff" strokeWidth={1} />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
               <LpcToken fig={lpcFig} pos={c.pos} team={c.team} down={down || has(c, 'prone')} look={looks[c.id]} x={cx - 40} y={footY - 75} scale={1.25} />
@@ -383,7 +396,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, f
                 onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />
             </>) : (<>
             {c.id === actor && !st.over && <circle cx={cx} cy={cy} r={r + 5} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
-            {isTarget && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke="#ff5a3c" strokeWidth={3} strokeDasharray="5 4" />}
+            {isBlocked && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke="#8a90a3" strokeWidth={2} strokeDasharray="2 4" />}
+            {isTarget && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke={tgtStroke} strokeWidth={3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
             {c.id === selectedId && <circle cx={cx} cy={cy} r={r + 2} fill="none" stroke="#fff" strokeWidth={1} />}
             <circle cx={cx} cy={cy} r={r} fill={labels ? `hsl(${c.sb.portrait.hue} 25% ${down ? 10 : 16}%)` : `hsl(${c.sb.portrait.hue} 45% ${down ? 18 : 32}%)`} stroke={ring} strokeWidth={4} transform={has(c, 'prone') ? `rotate(90 ${cx} ${cy})` : undefined} />
             {lpcFig ? null : labels && art !== 'drawn' ? (

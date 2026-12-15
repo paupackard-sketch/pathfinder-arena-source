@@ -41,6 +41,15 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
         <label className="row"><span>Map labels: names, status icons, damage pop-ups</span>
           <input type="checkbox" checked={settings.mapLabels} onChange={(e) => set('mapLabels', e.target.checked)} />
         </label>
+        <label className="row">Map highlight colours
+          <select value={settings.mapColours} onChange={(e) => set('mapColours', e.target.value as Settings['mapColours'])}>
+            <option value="tactics">Tactics: blue moves, red provokes, yellow-green targets, orange aimed</option>
+            <option value="classic">Classic: green moves, orange provokes, red target rings</option>
+          </select>
+        </label>
+        <label className="row"><span>"What to do now" prompt over the map (off: the older status sentence)</span>
+          <input type="checkbox" checked={settings.promptPill} onChange={(e) => set('promptPill', e.target.checked)} />
+        </label>
         <label className="row">Map art
           <select value={settings.artStyle} onChange={(e) => set('artStyle', e.target.value as Settings['artStyle'])}>
             <option value="arena">Arena tileset (new)</option>

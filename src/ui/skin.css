@@ -289,3 +289,22 @@ button.game-card:hover { border-image: none; }
 .map-fit.zoomed::-webkit-scrollbar { display: none; }
 .map-fit.zoomed:active { cursor: grabbing; }
 .map-scale { align-self: center; padding: 0 6px; color: var(--text, #f3e6c8); opacity: 0.85; white-space: nowrap; }
+/* D8 phase 1: prompt pill and colour legend (blue move, red provokes, yellow-green target, orange aimed/area) */
+.map-status .prompt-pill { padding: 2px 12px; border-radius: 999px; background: rgba(14, 12, 20, 0.85); border: 1px solid #5a4a2e; color: #f3e6c8; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.map-status .prompt-pill.mine { border-color: var(--brass-hi, #d4a24c); }
+.map-status .prompt-pill.over { font-weight: 700; color: var(--gold, #f2c14e); }
+.key-hints .legend { display: inline-flex; align-items: center; gap: 4px; }
+.key-hints .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; vertical-align: middle; }
+.sw-move { background: rgba(63, 143, 224, 0.55); border: 1px solid #7fc0ff; }
+.sw-provoke { background: rgba(63, 143, 224, 0.55); border: 2px solid #e0483a; }
+.sw-target { border: 2px dashed #c8dc4a; border-radius: 50% !important; }
+.sw-aimed { border: 2px solid #ff9a2e; border-radius: 50% !important; }
+.sw-area { background: rgba(255, 138, 42, 0.5); }
+.sw-threat { background: rgba(184, 67, 47, 0.45); }
+.map-status .prompt-pill { flex: 0 0 auto; max-width: 70%; }
+.map-status .win-goal-line { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map .token.targetable.tgt-tactics { filter: drop-shadow(0 0 5px #c8dc4a); }
+.map .token.targetable.tgt-aimed { filter: drop-shadow(0 0 7px #ff9a2e); }
+.sw-blocked { border: 2px dotted #8a90a3; border-radius: 50% !important; }
+.sw-range { background: rgba(200, 220, 74, 0.4); }
+.tile-info .blocked-why { color: #ff9a7a; }

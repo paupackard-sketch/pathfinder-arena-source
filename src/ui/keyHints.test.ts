@@ -34,3 +34,31 @@ describe('keyHints (T-H3)', () => {
     expect(keyHints({ ...base, cmd: 'move', mode: 'square' })).toEqual(['Click a lit square', 'Esc Back']);
   });
 });
+
+import { legendFor, promptText } from './keyHints';
+
+describe('promptText (D8 phase 1)', () => {
+  const p = { humanTurn: true, actor: 'Rook', cmd: 'top' as const, mode: 'none' as const };
+  it('says whose turn it is and what to do at each step', () => {
+    expect(promptText(p)).toBe("Rook's turn — choose what to do");
+    expect(promptText({ ...p, humanTurn: false })).toBe('Rook is acting…');
+    expect(promptText({ ...p, over: 'Rook wins.' })).toBe('Rook wins.');
+    expect(promptText({ ...p, cmd: 'act' })).toBe('Rook: pick an action');
+    expect(promptText({ ...p, cmd: 'act', mode: 'target', label: 'Longsword', targets: 2 })).toBe('Longsword: pick a target (2 lit)');
+    expect(promptText({ ...p, cmd: 'act', mode: 'target', label: 'Longsword', aimed: 'Orc' })).toBe('Orc: click again or press Enter');
+    expect(promptText({ ...p, cmd: 'move', mode: 'square', label: 'Move', ftLeft: 30 })).toBe('Move: pick a square · 30 ft of movement');
+    expect(promptText({ ...p, cmd: 'move', mode: 'square', label: 'Move', provokePending: true })).toContain('Move anyway');
+  });
+  it('legend shows only the colours in use', () => {
+    expect(legendFor({ humanTurn: true, mode: 'none', threat: false })).toEqual([]);
+    expect(legendFor({ humanTurn: true, mode: 'square', squareKind: 'move', threat: true })).toEqual(['move', 'provoke', 'threat']);
+    expect(legendFor({ humanTurn: true, mode: 'target', threat: false })).toEqual(['target', 'aimed']);
+    expect(legendFor({ humanTurn: false, mode: 'target', threat: true })).toEqual(['threat']);
+  });
+});
+
+describe('legend for phase 2', () => {
+  it('adds greyed targets and range shading only when present', () => {
+    expect(legendFor({ humanTurn: true, mode: 'target', threat: false, range: true, blocked: true })).toEqual(['target', 'aimed', 'blocked', 'range']);
+  });
+});

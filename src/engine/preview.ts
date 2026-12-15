@@ -18,7 +18,7 @@ import { canHide, hideChance } from './stealth';
 import { MANEUVERS, droppedNearby, maneuverOdds, type ManeuverId } from './maneuvers';
 import { fascinateBlock, luckOn, performanceOf, twfPenalties } from './combat';
 import { CONSUMABLES } from './data/consumables';
-import type { AttackProfile } from './types';
+import type { AttackProfile, Pos } from './types';
 import { bombProfile, bombSaveDC, bombSplash, bombValue, canBomb, splashVictims } from './alchemy';
 import { MUTAGEN_PENALTY, VARIANT_LABEL, bombVariants } from './data/alchemy';
 import { canSpellCombat } from './magus';
@@ -46,6 +46,8 @@ export interface TargetPreview {
   bonus: number;
   notes: string[];
   aooRisk: string[]; // who gets an AoO on you and their odds
+  path?: Pos[]; // charge: the squares walked (start square not included)
+  dest?: Pos;   // charge: the square the attack is made from
 }
 
 export interface MenuEntry {
@@ -170,7 +172,7 @@ export function actionMenu(st: BattleState): MenuEntry[] {
         const pv = previewAttack(ghost, ghost.combatants[c.id], f, p, { charge: true, full: !!c.sb.flags.pounce });
         const risk = plan.path!.flatMap((_sq, i) => threateners(st, c, i === 0 ? c.pos : plan.path![i - 1], true).map((e) => e.id));
         const uniq = [...new Set(risk)].map((id) => aooLine(st, st.combatants[id], c, true));
-        return { ...pv, notes: [`${plan.dist} ft charge`, ...pv.notes], aooRisk: uniq };
+        return { ...pv, notes: [`${plan.dist} ft charge`, ...pv.notes], aooRisk: uniq, path: plan.path, dest: plan.dest };
       }),
     });
   };
