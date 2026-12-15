@@ -235,7 +235,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   /** The figure standing on a square (large figures cover 2×2), for hover feedback. */
   const figureAt = (p?: Pos | null) => p ? Object.values(st.combatants).find((c) => { const n = footprint(c.sb.size); return p.x >= c.pos.x && p.x < c.pos.x + n && p.y >= c.pos.y && p.y < c.pos.y + n; })?.id : undefined;
   const overlay: Overlay = useMemo(() => {
-    const o: Overlay = { classic: settings.mapColours === 'classic' };
+    const o: Overlay = { classic: settings.mapColours === 'classic', cb: settings.mapColours === 'colourblind' };
     if (settings.showThreat && !st.over) {
       const th = new Set<string>();
       for (const e of enemiesOf(st, actor)) {
@@ -510,6 +510,20 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       // A focused button keeps its own Enter, except the action cards (focus stays on the card you just picked).
       // arrows: move the cursor square (only while picking a square or a target, like FFT's cursor)
       const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[ev.key];
+      // [ / ]: cycle the valid targets (nearest first) while aiming; otherwise zoom (the gamepad's shoulder buttons)
+      if (ev.key === '[' || ev.key === ']') {
+        ev.preventDefault();
+        if (mode?.kind === 'target' && !pending) {
+          const ids = (mode.entry.targets ?? []).filter((x) => x.ok && x.targetId).map((x) => st.combatants[x.targetId!]).filter(Boolean)
+            .sort((a, b) => Math.hypot(a.pos.x - actor.pos.x, a.pos.y - actor.pos.y) - Math.hypot(b.pos.x - actor.pos.x, b.pos.y - actor.pos.y) || a.id.localeCompare(b.id));
+          if (!ids.length) return;
+          const cur = kb && hover ? figureAt(hover) : undefined;
+          const i = ids.findIndex((c) => c.id === cur);
+          const next = ids[i < 0 ? (ev.key === ']' ? 0 : ids.length - 1) : (i + (ev.key === ']' ? 1 : -1) + ids.length) % ids.length];
+          setHover({ ...next.pos }); setKb(true);
+        } else window.dispatchEvent(new KeyboardEvent('keydown', { key: ev.key === ']' ? '+' : '-' }));
+        return;
+      }
       // up/down with nothing to aim: step through the menu beside the figure, the deck's commands or the cards
       if ((ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && !mode && !pending && humanTurn) {
         const list = [...document.querySelectorAll<HTMLButtonElement>(cmd === 'top' ? '.actor-menu button, .cmd-menu .cmd' : '.action-card')]
@@ -657,7 +671,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         )}
         <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={floatMenu} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} />
         <div className="map-under">
-          {(hints.length > 0 || legend.length > 0) && <div className="key-hints">{settings.mapColours !== 'classic' && legend.map((l) => <span key={l} className="legend"><i className={`sw sw-${l}`} aria-hidden />{LEGEND_TEXT[l]}</span>)}{hints.map((h) => <span key={h}>{h}</span>)}</div>}
+          {(hints.length > 0 || legend.length > 0) && <div className={`key-hints${settings.mapColours === 'colourblind' ? ' cb' : ''}`}>{settings.mapColours !== 'classic' && legend.map((l) => <span key={l} className="legend"><i className={`sw sw-${l}`} aria-hidden />{LEGEND_TEXT[l]}</span>)}{hints.map((h) => <span key={h}>{h}</span>)}</div>}
           {/* Always present, fixed size: if it appeared only on hover, the map box would shrink under the mouse and
               the map would rescale and jitter (C7, 2026-12-14). */}
           <div className={`tile-info${tile ? '' : ' empty'}`} aria-live="polite">

@@ -7,12 +7,12 @@ import { useEffect } from 'react';
  *   A                   press the focused button, otherwise Enter (act on the cursor / confirm)
  *   B                   Escape (back one step)
  *   X                   1 (Move)        Y  2 (Act)
- *   LB / RB             − / + (zoom)    Back/Select  F (show sides)   Start  Space (back to you)
+ *   LB / RB             [ / ] (previous / next target while aiming, otherwise zoom out / in)    Back/Select  F (show sides)   Start  Space (back to you)
  *   Right stick click   Tab (look at the next figure)
  * Standard mapping only (https://w3c.github.io/gamepad/#remapping).
  */
 export const PAD_KEYS: Record<number, string> = {
-  0: 'A', 1: 'Escape', 2: '1', 3: '2', 4: '-', 5: '+', 8: 'f', 9: ' ', 11: 'Tab',
+  0: 'A', 1: 'Escape', 2: '1', 3: '2', 4: '[', 5: ']', 8: 'f', 9: ' ', 11: 'Tab',
   12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight',
 };
 const REPEAT_FIRST = 320, REPEAT_NEXT = 120, DEAD = 0.55;

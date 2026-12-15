@@ -15,6 +15,11 @@ import { startZoom, zoomLevels } from './camera';
 
 export type MapArt = 'arena' | 'tiles' | 'drawn';
 const CELL = 40;
+/** Highlight colours for the tactics look; the colour-blind set is Okabe-Ito (suggested by the 2026-12-15 Perplexity review). */
+const PAL = {
+  tactics: { move: '#3f8fe0', moveEdge: '#7fc0ff', provoke: '#e0483a', target: '#c8dc4a', aimed: '#ff9a2e', range: '#c8dc4a' },
+  cb: { move: '#56b4e9', moveEdge: '#56b4e9', provoke: '#d55e00', target: '#009e73', aimed: '#f0e442', range: '#009e73' },
+};
 const PAD = 22;
 
 export interface Overlay {
@@ -29,6 +34,7 @@ export interface Overlay {
   cursor?: Pos; // tactics colours: the square under the pointer / the charge's end square (orange outline)
   range?: { near: Set<string>; far: Set<string> }; // ranged attack: within the first range increment / out to maximum range
   blocked?: Set<string>; // figures the chosen card can't be used on (greyed dotted ring; the reason shows on hover)
+  cb?: boolean; // Settings → Map highlight colours: Colour-blind friendly (Okabe-Ito: sky blue, vermilion, bluish green, yellow)
   classic?: boolean; // Settings → Map highlight colours: Classic (pre-redesign colours, kept on purpose)
 }
 
@@ -192,6 +198,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
     return x >= 0 && y >= 0 && x < a.width && y < a.height ? { x, y } : null;
   };
   const actor = st.turn.actorId;
+  const pal = overlay.cb ? PAL.cb : PAL.tactics;
   const lpcOn = art === 'arena' && figures === 'lpc' && labels;
   const EXTRA = lpcOn ? 20 : 0; // room above the top row for the taller LPC figures
   const { box, fit } = useFit(W, H + EXTRA);
@@ -324,7 +331,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
       onPointerUp={() => { if (drag.current?.moved) dragged.current = true; drag.current = null; }}
       onPointerCancel={() => { drag.current = null; }}
       onClickCapture={(e) => { if (dragged.current) { dragged.current = false; e.stopPropagation(); } }}>
-    <svg className="map" style={size ? { width: size.w, height: size.h } : undefined} viewBox={`0 ${-EXTRA} ${W} ${H + EXTRA}`} role="img" aria-label={`${a.name} battle map`}
+    <svg className={`map${overlay.cb ? ' cb' : ''}`} style={size ? { width: size.w, height: size.h } : undefined} viewBox={`0 ${-EXTRA} ${W} ${H + EXTRA}`} role="img" aria-label={`${a.name} battle map`}
       onMouseMove={(e) => onHover(toPos(e))} onMouseLeave={() => onHover(null)}
       onClick={(e) => { const p = toPos(e); if (p) onSquare(p); }}
       onContextMenu={(e) => { if (onBack?.()) e.preventDefault(); }}>
@@ -360,14 +367,14 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         if (x === st.combatants[actor]?.pos.x && y === st.combatants[actor]?.pos.y) return null;
         return (
           <g key={`r${k}`} pointerEvents="none">
-            <rect x={PAD + x * CELL + 2} y={PAD + y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} {...(overlay.classic ? { fill: r.provokes ? '#d4882c' : '#4f9e6a', opacity: 0.33, stroke: r.provokes ? '#d4882c' : '#4f9e6a' } : { fill: '#3f8fe0', fillOpacity: 0.3, stroke: r.provokes ? '#e0483a' : '#7fc0ff', strokeWidth: r.provokes ? 2 : 1, strokeOpacity: 0.9 })} />
+            <rect x={PAD + x * CELL + 2} y={PAD + y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} {...(overlay.classic ? { fill: r.provokes ? '#d4882c' : '#4f9e6a', opacity: 0.33, stroke: r.provokes ? '#d4882c' : '#4f9e6a' } : { fill: pal.move, fillOpacity: 0.3, stroke: r.provokes ? pal.provoke : pal.moveEdge, strokeWidth: r.provokes ? (overlay.cb ? 3 : 2) : 1, strokeOpacity: 0.9 })} />
             {r.provokes > 0 && <text x={PAD + x * CELL + CELL - 9} y={PAD + y * CELL + 13} className="warn-glyph">!</text>}
           </g>
         );
       })}
       {overlay.range && [...overlay.range.far].map((k) => {
         const [x, y] = k.split(',').map(Number); const near = overlay.range!.near.has(k);
-        return <rect key={`g${k}`} pointerEvents="none" x={PAD + x * CELL + 1} y={PAD + y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="#c8dc4a" opacity={near ? 0.22 : 0.09} />;
+        return <rect key={`g${k}`} pointerEvents="none" x={PAD + x * CELL + 1} y={PAD + y * CELL + 1} width={CELL - 2} height={CELL - 2} fill={pal.range} opacity={near ? 0.22 : 0.09} />;
       })}
       {overlay.area?.map((p) => (
         <rect key={`a${p.x},${p.y}`} pointerEvents="none" x={PAD + p.x * CELL + 1} y={PAD + p.y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="#ff8a2a" opacity={0.32} />
@@ -376,8 +383,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         <polyline pointerEvents="none" points={overlay.path.map((p) => `${PAD + p.x * CELL + CELL / 2},${PAD + p.y * CELL + CELL / 2}`).join(' ')} fill="none" stroke="#f3e6c8" strokeWidth={3} strokeDasharray="6 5" opacity={0.9} />
       )}
       {overlay.kbCursor && <rect pointerEvents="none" x={PAD + overlay.kbCursor.x * CELL + 2} y={PAD + overlay.kbCursor.y * CELL + 2} width={CELL - 4} height={CELL - 4} fill="#ffffff" fillOpacity={0.12} stroke="#ffffff" strokeWidth={2} strokeDasharray="6 3" className="kb-cursor" />}
-      {overlay.cursor && !overlay.pending && <rect pointerEvents="none" x={PAD + overlay.cursor.x * CELL + 1} y={PAD + overlay.cursor.y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="none" stroke="#ff9a2e" strokeWidth={2.5} />}
-      {overlay.pending && <rect pointerEvents="none" x={PAD + overlay.pending.x * CELL} y={PAD + overlay.pending.y * CELL} width={CELL} height={CELL} fill="none" stroke={overlay.classic ? '#f3e6c8' : '#ff9a2e'} strokeWidth={3} />}
+      {overlay.cursor && !overlay.pending && <rect pointerEvents="none" x={PAD + overlay.cursor.x * CELL + 1} y={PAD + overlay.cursor.y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="none" stroke={pal.aimed} strokeWidth={2.5} />}
+      {overlay.pending && <rect pointerEvents="none" x={PAD + overlay.pending.x * CELL} y={PAD + overlay.pending.y * CELL} width={CELL} height={CELL} fill="none" stroke={overlay.classic ? '#f3e6c8' : pal.aimed} strokeWidth={3} />}
 
       {/* tokens */}
       {Object.values(st.combatants).map((c) => {
@@ -389,7 +396,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const down = !isConscious(c);
         const isTarget = overlay.targets?.has(c.id);
         const isBlocked = !isTarget && overlay.blocked?.has(c.id);
-        const tgtStroke = overlay.classic ? '#ff5a3c' : overlay.aimed === c.id ? '#ff9a2e' : '#c8dc4a'; // orange = aimed, yellow-green = can be targeted
+        const tgtStroke = overlay.classic ? '#ff5a3c' : overlay.aimed === c.id ? pal.aimed : pal.target; // orange = aimed, yellow-green = can be targeted
         const hpPct = hpBarForViewer(st, c);
         const hidden = c.controller !== 'human' && hasFlag(c.effects, 'invisible'); // never give away a hidden foe
         const isActor = c.id === actor && !st.over;
@@ -406,7 +413,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
             {lpcFig ? (<>
               {c.id === actor && !st.over && <ellipse cx={cx} cy={footY} rx={r + 3} ry={(r + 3) * 0.42} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
               {isBlocked && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke="#8a90a3" strokeWidth={2} strokeDasharray="2 4" />}
-              {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke={tgtStroke} strokeWidth={3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
+              {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke={tgtStroke} strokeWidth={overlay.cb && overlay.aimed === c.id ? 4.5 : 3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
               {c.id === selectedId && <ellipse cx={cx} cy={footY} rx={r + 1} ry={(r + 1) * 0.42} fill="none" stroke="#fff" strokeWidth={1} />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
               <LpcToken fig={lpcFig} pos={c.pos} team={c.team} down={down || has(c, 'prone')} look={looks[c.id]} x={cx - 40} y={footY - 75} scale={1.25} />
@@ -416,7 +423,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
             </>) : (<>
             {c.id === actor && !st.over && <circle cx={cx} cy={cy} r={r + 5} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
             {isBlocked && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke="#8a90a3" strokeWidth={2} strokeDasharray="2 4" />}
-            {isTarget && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke={tgtStroke} strokeWidth={3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
+            {isTarget && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke={tgtStroke} strokeWidth={overlay.cb && overlay.aimed === c.id ? 4.5 : 3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
             {c.id === selectedId && <circle cx={cx} cy={cy} r={r + 2} fill="none" stroke="#fff" strokeWidth={1} />}
             <circle cx={cx} cy={cy} r={r} fill={labels ? `hsl(${c.sb.portrait.hue} 25% ${down ? 10 : 16}%)` : `hsl(${c.sb.portrait.hue} 45% ${down ? 18 : 32}%)`} stroke={ring} strokeWidth={4} transform={has(c, 'prone') ? `rotate(90 ${cx} ${cy})` : undefined} />
             {lpcFig ? null : labels && art !== 'drawn' ? (

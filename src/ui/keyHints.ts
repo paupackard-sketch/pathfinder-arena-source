@@ -16,7 +16,7 @@ export function keyHints(s: {
     return out;
   }
   if (s.mode === 'none') return ['1–9 Pick a card', 'Right-click / Esc Back', 'Tab Look at figures'];
-  return [...pickHints(s), '←↑→↓ Cursor · ⏎ on it'];
+  return [...pickHints(s), '←↑→↓ Cursor · ⏎ on it', ...(s.mode === 'target' ? ['[ ] Next target'] : [])];
 }
 
 function pickHints(s: { mode: 'none' | 'target' | 'square'; aimed: boolean; confirm?: boolean }): string[] {

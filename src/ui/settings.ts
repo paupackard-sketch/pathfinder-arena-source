@@ -19,7 +19,7 @@ export interface Settings {
   figures: 'lpc' | 'kenney'; // map figures with the arena tileset: LPC figures (every class with a sheet in assets/generated/sprites/lpc) or the Kenney tokens
   artStyle: 'arena' | 'tiles' | 'drawn';
   // D8 battle UI redesign: old looks are kept as options, never removed (owner's rule, 2026-12-14)
-  mapColours: 'tactics' | 'classic'; // 'tactics' = blue move / red provokes / yellow-green targets / orange aimed; 'classic' = the pre-redesign green/orange squares and red target rings
+  mapColours: 'tactics' | 'classic' | 'colourblind'; // 'tactics' = blue move / red provokes / yellow-green targets / orange aimed; 'classic' = the pre-redesign green/orange squares and red target rings
   promptPill: boolean;
   // Q3 decision (2026-12-14): click a target twice (aim, then confirm). 'auto' = on with beginner help (Normal/Auto campaign
   // difficulty) and in Sandbox, off on harder campaign difficulties; 'always' = the behaviour before the redesign

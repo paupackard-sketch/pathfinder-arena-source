@@ -57,6 +57,7 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
         <label className="row">Map highlight colours
           <select value={settings.mapColours} onChange={(e) => set('mapColours', e.target.value as Settings['mapColours'])}>
             <option value="tactics">Tactics: blue moves, red provokes, yellow-green targets, orange aimed</option>
+            <option value="colourblind">Colour-blind friendly: sky-blue moves, vermilion provokes, green targets, yellow aimed</option>
             <option value="classic">Classic: green moves, orange provokes, red target rings</option>
           </select>
         </label>
