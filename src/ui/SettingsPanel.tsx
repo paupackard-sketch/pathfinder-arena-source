@@ -51,6 +51,9 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
         <label className="row"><span>Gamepad in battle (D-pad/stick move, A act, B back, X Move, Y Act, LB/RB zoom)</span>
           <input type="checkbox" checked={settings.gamepad} onChange={(e) => set('gamepad', e.target.checked)} />
         </label>
+        <label className="row"><span>Rewind: go back to one of your recent turns (Sandbox and easier campaign modes; a few times per bout)</span>
+          <input type="checkbox" checked={settings.rewind} onChange={(e) => set('rewind', e.target.checked)} />
+        </label>
         <label className="row"><span>Command menu beside your figure on the map (the menu in the action deck stays)</span>
           <input type="checkbox" checked={settings.floatMenu} onChange={(e) => set('floatMenu', e.target.checked)} />
         </label>

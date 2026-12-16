@@ -6,6 +6,7 @@ export function keyHints(s: {
   aimed: boolean;
   canUndo: boolean;
   canAgain?: boolean;
+  canRewind?: boolean;
   confirm?: boolean; // false = one click on a target acts (Settings → Confirm attacks)
 }): string[] {
   if (!s.humanTurn) return [];
@@ -13,6 +14,7 @@ export function keyHints(s: {
     const out = ['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status', 'Tab Look at figures', 'Space Back to you', 'F Show sides'];
     if (s.canAgain) out.push('R Same action again');
     if (s.canUndo) out.push('U Undo move');
+    if (s.canRewind) out.push('T Rewind');
     return out;
   }
   if (s.mode === 'none') return ['1–9 Pick a card', 'Right-click / Esc Back', 'Tab Look at figures'];

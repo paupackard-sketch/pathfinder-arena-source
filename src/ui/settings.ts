@@ -24,6 +24,7 @@ export interface Settings {
   // Q3 decision (2026-12-14): click a target twice (aim, then confirm). 'auto' = on with beginner help (Normal/Auto campaign
   // difficulty) and in Sandbox, off on harder campaign difficulties; 'always' = the behaviour before the redesign
   confirmTargets: 'auto' | 'always' | 'never';
+  rewind: boolean; // battles: offer Rewind where the mode and difficulty allow it (rewind.ts)
   gamepad: boolean; // battles: a connected gamepad works like the keyboard (see gamepad.ts)
   floatMenu: boolean; // D8 phase 4: small Move / Act / End turn / Status menu beside your figure (the deck's menu stays too) // "what to do now" pill over the map; off = the older status sentence // 'arena' = new AI-made arena tileset (characters still Kenney for now); 'tiles' = Kenney Tiny Dungeon (CC0) map tiles and characters; 'drawn' = the code-drawn look
 }
@@ -35,7 +36,7 @@ export function needsConfirm(s: Pick<Settings, 'confirmTargets'>, aids: boolean 
   return aids ?? true; // Sandbox and family bouts: no campaign difficulty, so the safer two-click flow
 }
 
-export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', mapColours: 'tactics', promptPill: true, confirmTargets: 'auto', floatMenu: true, gamepad: true };
+export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', mapColours: 'tactics', promptPill: true, confirmTargets: 'auto', floatMenu: true, gamepad: true, rewind: true };
 
 const KEY = 'pfarena.settings.v1';
 const ART_MIGRATED = 'pfarena.artStyle.arenaDefault';

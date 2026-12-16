@@ -330,3 +330,10 @@ button.game-card:hover { border-image: none; }
 .sw-aooLine { height: 0 !important; border-top: 3px solid #e0483a; border-radius: 0 !important; align-self: center; }
 .sw-reachLine { height: 0 !important; border-top: 3px dashed #f0b43c; border-radius: 0 !important; align-self: center; }
 .key-hints.cb .sw-aooLine { border-top-color: #d55e00; }
+
+/* Rewind (rewind.ts): the turn-start picker and its buttons */
+.modal.rewind-panel { width: min(520px, 100%); }
+.rewind-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.rewind-list button { width: 100%; text-align: left; display: block; }
+.cmd.rewind .rw-left, .actor-menu .rewind { color: var(--brass-hi); }
+.cmd-menu .cmd.rewind { grid-column: 1 / -1; min-height: 36px; font-size: 13px; }

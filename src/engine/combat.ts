@@ -204,6 +204,8 @@ export interface BattleState {
   /** Short battle messages ("12 DMG", "Missed!", "Asleep") for the message window and map pop-ups. */
   pops?: Pop[];
   popSeq?: number;
+  /** Rewinds the player has spent this bout (src/ui/rewind.ts). The rules never read it; it travels with the save. */
+  rewindsUsed?: number;
 }
 
 export const arenaOf = (s: BattleState): ArenaDef => ARENAS[s.arenaId];

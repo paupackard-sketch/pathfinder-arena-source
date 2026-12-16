@@ -37,6 +37,7 @@ import { parseCommand, HELP } from './commands';
 import { playSfx } from './audio';
 import { useGamepad } from './gamepad';
 import { threatLines } from './threatLines';
+import { actionsSince, addMark, markKey, rewindTo, rewindsLeft, type TurnMark } from './rewind';
 import { hasFlag } from '../engine/effects';
 import { AI_DELAY, needsConfirm, type Settings } from './settings';
 import { captionFor, endingSoon, turnNumbers } from './turnOrder';
@@ -47,9 +48,13 @@ interface LocalMsg { id: string; text: string; error?: boolean; at: number }
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const sgn = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
-export function Battle({ initial, settings, onSettings, onRematch, onRestart, onExit, onOver, onFinish, onSave, teamNames, aids }: {
+export function Battle({ initial, settings, onSettings, onRematch, onRestart, onExit, onOver, onFinish, onSave, teamNames, aids, rewinds, onRewind }: {
   /** Campaign bouts: is beginner help on (decides the 'auto' confirm click)? Undefined elsewhere. */
   aids?: boolean;
+  /** Rewinds allowed this bout (rewind.ts rewindCharges; the App decides by mode and difficulty). */
+  rewinds?: number;
+  /** A rewind took a finished bout back into play (the App puts the battle music back). */
+  onRewind?: () => void;
   initial: BattleState; settings: Settings; onSettings: (s: Settings) => void; onRematch: () => void; onExit: () => void;
   onOver?: (humanWon: boolean) => void;
   /** Put the bout back to its very start (round 1 only; the App decides when it is allowed). */
@@ -101,6 +106,18 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const [cmd, setCmd] = useState<'top' | 'move' | 'act'>('top');
   // Undo move: the state from before the last move of this turn, while that move rolled and revealed nothing.
   const [undo, setUndo] = useState<{ snap: BattleState; ok: boolean; reason?: string } | null>(null);
+  // Rewind (rewind.ts): the starts of your recent turns, to go back to a few times per bout.
+  const charges = settings.rewind ? (rewinds ?? 0) : 0;
+  const [marks, setMarks] = useState<TurnMark[]>(() =>
+    initial.round === 1 && !initial.log.some((e) => e.kind === 'narration' && e.actor) && current(initial).controller === 'human' ? addMark([], initial) : []);
+  const markSeen = useRef(markKey(initial));
+  useEffect(() => {
+    const k = markKey(st);
+    if (k === markSeen.current) return;
+    markSeen.current = k;
+    if (!st.over && current(st).controller === 'human') setMarks((m) => addMark(m, st));
+  }, [st.round, st.turnIdx, !!st.over]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [rewindOpen, setRewindOpen] = useState(false);
   // T-H4: the goal banner at the start of a bout. It closes on a click, on the first human action, or after 5 s.
   const [bannerOpen, setBannerOpen] = useState(() => initial.round === 1 && !(initial.pops?.length) && !initial.log.some((e) => e.kind === 'narration' && e.actor)); // only at the real start of a bout, not after Resume
   useEffect(() => {
@@ -137,7 +154,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     return () => clearTimeout(tm);
   }, [st]);
   const menu = useMemo(() => (humanTurn ? actionMenu(st) : []), [st, humanTurn]);
-  const hints = keyHints({ humanTurn, cmd, mode: mode ? mode.kind : 'none', aimed: !!aim || !!aimSquare, canUndo: !!undo?.ok, canAgain: !!(humanTurn && lastCard.current[actor.id] && menu.some((e) => e.id === lastCard.current[actor.id] && e.available)), confirm: needsConfirm(settings, aids) });
+  const hints = keyHints({ humanTurn, cmd, mode: mode ? mode.kind : 'none', aimed: !!aim || !!aimSquare, canUndo: !!undo?.ok, canRewind: rewindsLeft(st, charges) > 0, canAgain: !!(humanTurn && lastCard.current[actor.id] && menu.some((e) => e.id === lastCard.current[actor.id] && e.available)), confirm: needsConfirm(settings, aids) });
   // The coach thinks with the opponents' own AI on a copy of the state, so it never changes the battle.
   const advice = useMemo(() => (humanTurn && settings.coach ? coach(structuredClone(st)) : null), [st, humanTurn, settings.coach]);
   const arena = arenaOf(st);
@@ -492,7 +509,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       const el = ev.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      if (ev.key === 'Escape') { goBack(); return; }
+      if (ev.key === 'Escape') { if (rewindOpen) setRewindOpen(false); else goBack(); return; }
+      if (rewindOpen) return;
       // T-S3: F = sides, Tab = next unit, Space = back to you (also on the other side's turn).
       if (!st.over && !curtain && !ruleCard && !interp && !settings.battleTour) {
         if (ev.key === 'f' || ev.key === 'F') { ev.preventDefault(); setShowSides((v) => !v); return; }
@@ -503,6 +521,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       if (ev.key === 'Backspace' && cmd !== 'top' && !mode && !pending) { ev.preventDefault(); setCmd('top'); return; }
       if ((ev.key === 'r' || ev.key === 'R') && again && cmd === 'top' && !mode) { ev.preventDefault(); repeatLast(); return; }
       if ((ev.key === 'u' || ev.key === 'U') && undo && cmd === 'top') { ev.preventDefault(); undoMove(); return; }
+      if ((ev.key === 't' || ev.key === 'T') && charges > 0 && cmd === 'top' && !mode) { ev.preventDefault(); setRewindOpen((v) => !v); return; }
       if (cmd === 'top' && /^[1-4]$/.test(ev.key)) {
         ev.preventDefault();
         if (ev.key === '1' && top.move.lit) openCmd('move');
@@ -582,6 +601,21 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     setUndoFrame({ key: `undo-${Date.now()}`, who: actor.sb.name, team: actor.team, what: `${actor.sb.name} takes back the move`, lines: [] }); setMode(null); setPending(null); setAim(null); setCmd('top');
     say('Move undone.');
   };
+  const rewindLeft = rewindsLeft(st, charges);
+  const doRewind = (k: string) => {
+    const r = rewindTo(st, marks, k, charges);
+    if (!r) return;
+    const who = r.st.combatants[r.st.order[r.st.turnIdx]];
+    const wasOver = !!st.over;
+    markSeen.current = markKey(r.st);
+    setSt(r.st); setMarks(r.marks); setUndo(null); setRewindOpen(false); setShowResult(true);
+    setMode(null); setPending(null); setAim(null); setCmd('top');
+    setLocal((m) => m.filter((x) => x.at <= r.st.log.length));
+    setUndoFrame({ key: `rewind-${Date.now()}`, who: who.sb.name, team: who.team, what: `Time turns back: round ${r.st.round}, ${who.sb.name}’s turn`, lines: [] });
+    const left = rewindsLeft(r.st, charges);
+    setLocal((m) => [...m, { id: `rw-${Date.now()}`, text: `⟲ Rewound to round ${r.st.round}, ${who.sb.name}’s turn. ${left ? `${left} rewind${left === 1 ? '' : 's'} left this bout.` : 'No rewinds left this bout.'} The dice are the same: the same choices bring the same rolls.`, at: r.st.log.length }]);
+    if (wasOver) onRewind?.();
+  };
   const openCmd = (to: 'move' | 'act') => {
     setMode(null); setPending(null); setAim(null);
     setTab(to === 'move' ? 'move' : actTab(menu, tab, coachId));
@@ -613,6 +647,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       <button className={!top.move.lit && !top.act.lit ? 'hot' : ''} onClick={() => doAct({ type: 'endTurn' })}>End turn <kbd>3</kbd></button>
       <button onClick={() => openSheet(actor.id)}>Status <kbd>4</kbd></button>
       {undo?.ok && <button onClick={undoMove}>↶ Undo move <kbd>U</kbd></button>}
+      {charges > 0 && <button className="rewind" disabled={!rewindLeft} title={rewindLeft ? 'Go back to the start of one of your recent turns' : 'No rewinds left this bout'} onClick={() => setRewindOpen(true)}>⟲ Rewind {rewindLeft}/{charges} <kbd>T</kbd></button>}
     </nav>
   ) : null;
 
@@ -779,6 +814,11 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
                     ↶ Undo move <kbd aria-hidden>U</kbd>{!undo.ok && <span className="cmd-why">{undo.reason}</span>}
                   </button>
                 )}
+                {charges > 0 && (
+                  <button className="cmd rewind ghost" disabled={!rewindLeft} title={rewindLeft ? 'Go back to the start of one of your recent turns (the dice stay the same)' : 'No rewinds left this bout'} onClick={() => setRewindOpen(true)}>
+                    <span aria-hidden>⟲</span> Rewind <span className="rw-left">{rewindLeft}/{charges}</span> <kbd aria-hidden>T</kbd>
+                  </button>
+                )}
               </nav>
             ) : (
             <>
@@ -873,7 +913,9 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           </div>
         </div>
       )}
-      {st.over && showResult && <Result st={st} scene={settings.victoryScene} onRematch={onRematch} onExit={onExit} onClose={() => setShowResult(false)} onFinish={onFinish ? () => onFinish(st) : undefined} />}
+      {st.over && showResult && <Result st={st} scene={settings.victoryScene} onRematch={onRematch} onExit={onExit} onClose={() => setShowResult(false)} onFinish={onFinish ? () => onFinish(st) : undefined}
+        onRewind={charges > 0 && marks.length ? () => setRewindOpen(true) : undefined} rewindLeft={rewindLeft} />}
+      {rewindOpen && <RewindPanel st={st} marks={marks} left={rewindLeft} charges={charges} onPick={doRewind} onClose={() => setRewindOpen(false)} />}
     </main>
   );
 }
@@ -945,7 +987,7 @@ function LogLine({ e, st, showDice }: { e: LogEntry; st: BattleState; showDice: 
   );
 }
 
-function Result({ st, scene, onRematch, onExit, onClose, onFinish }: { st: BattleState; scene: boolean; onRematch: () => void; onExit: () => void; onClose: () => void; onFinish?: () => void }) {
+function Result({ st, scene, onRematch, onExit, onClose, onFinish, onRewind, rewindLeft = 0 }: { st: BattleState; scene: boolean; onRematch: () => void; onExit: () => void; onClose: () => void; onFinish?: () => void; onRewind?: () => void; rewindLeft?: number }) {
   const gladiators = Object.values(st.combatants).filter((c) => c.team !== 'beast' && c.sheet);
   const humans = Object.values(st.combatants).filter((c) => c.controller === 'human' && !c.companionOf);
   const outcome: 'victory' | 'defeat' | 'draw' = !st.over?.winner ? 'draw' : humans.length && !humans.some((c) => c.team === st.over?.winner) ? 'defeat' : 'victory';
@@ -970,11 +1012,44 @@ function Result({ st, scene, onRematch, onExit, onClose, onFinish }: { st: Battl
         <p className="small muted">Arena rewards per the forum rules. In the campaign these are banked to your gladiator; in Sandbox they're just for show.</p>
         <div className="modal-actions">
           <button className="ghost" onClick={onClose}>Read the log</button>
+          {onRewind && outcome !== 'victory' && <button className="rewind" disabled={!rewindLeft} title={rewindLeft ? 'Go back to one of your recent turns and try something else' : 'No rewinds left this bout'} onClick={onRewind}>⟲ Rewind ({rewindLeft} left)</button>}
           {onFinish ? <button className="primary" onClick={onFinish}>Collect rewards</button> : <>
             <button onClick={onExit}>New setup</button>
             <button className="primary" onClick={onRematch}>Rematch ⚔</button>
           </>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Rewind: pick one of your recent turn starts to go back to (newest first). */
+function RewindPanel({ st, marks, left, charges, onPick, onClose }: { st: BattleState; marks: TurnMark[]; left: number; charges: number; onPick: (key: string) => void; onClose: () => void }) {
+  const list = [...marks].reverse();
+  const now = markKey(st);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal rewind-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Rewind">
+        <h2>⟲ Rewind</h2>
+        <p className="small">Go back to the start of one of your recent turns. <b>{left} of {charges}</b> rewind{charges === 1 ? '' : 's'} left this bout.</p>
+        <p className="small muted">The dice stay the same: make the same choices and the same rolls come up. Choose differently to change what happens.</p>
+        {!list.length && <p className="small muted">No turn to go back to yet{st.round > 1 ? ' (turns from before the bout was resumed aren’t kept)' : ''}.</p>}
+        <ol className="rewind-list">
+          {list.map((m, i) => {
+            const who = m.snap.combatants[m.actorId];
+            const n = actionsSince(st, m);
+            const mine = Object.values(m.snap.combatants).filter((c) => c.team === who.team && c.controller === 'human');
+            return (
+              <li key={m.key}>
+                <button autoFocus={i === 0} disabled={!left} onClick={() => onPick(m.key)}>
+                  <b>Round {m.round} · {who.sb.name}</b>{m.key === now && !st.over ? ' (this turn)' : ''}
+                  <span className="small muted"> — {mine.map((c) => `${c.sb.name} ${c.hp}/${c.sb.hpMax} HP`).join(', ')} · takes back {n} action{n === 1 ? '' : 's'}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="modal-actions"><button className="ghost" onClick={onClose}>Cancel <kbd>Esc</kbd></button></div>
       </div>
     </div>
   );

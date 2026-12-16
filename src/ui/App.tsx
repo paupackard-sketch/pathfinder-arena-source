@@ -9,6 +9,7 @@ import { setVolumes } from './audio';
 import { playMood, stopMusicAll, type Mood } from './music';
 import { createBattle } from '../engine/combat';
 import { canRestartBout } from './restart';
+import { rewindCharges } from './rewind';
 import { newSeed } from '../engine/rng';
 import { Campaign } from './Campaign';
 import { HERO_POINTS_PER_BOUT, aidsOn, applyBout, applyFamilyBout, npcSheet, offerParams, profileUnlockLines, type BoutOffer, type CampaignState } from '../engine/campaign';
@@ -270,6 +271,8 @@ export function App() {
           onFinish={bout ? finishBout : family ? finishFamily : undefined}
           onSave={saveBout}
           aids={campaign && bout ? aidsOn(campaign) : undefined}
+          rewinds={rewindCharges({ humans: Object.values(battle.combatants).filter((c) => c.controller === 'human' && !c.companionOf).length, family: !!family, campaign: !!bout, practice: bout?.practice, aids: campaign && bout ? aidsOn(campaign) : undefined, params: campaign && bout ? offerParams(campaign, bout) : undefined })}
+          onRewind={() => setMood('battle')}
           teamNames={family ? { A: me?.name ?? 'Player 1', B: family.opponent.playerName } : undefined}
         />
       )}
