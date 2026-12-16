@@ -36,6 +36,8 @@ import { Portrait } from './Portrait';
 import { parseCommand, HELP } from './commands';
 import { playSfx } from './audio';
 import { useGamepad } from './gamepad';
+import { threatLines } from './threatLines';
+import { hasFlag } from '../engine/effects';
 import { AI_DELAY, needsConfirm, type Settings } from './settings';
 import { captionFor, endingSoon, turnNumbers } from './turnOrder';
 
@@ -269,6 +271,13 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       }
       if (hover && o.reach.has(key(hover)) && id !== 'step') o.path = pathTo(o.reach, hover) ?? undefined;
       if (hover && o.reach.has(key(hover)) && !o.classic) o.cursor = hover;
+      // threat lines: foes that get an AoO on the way (red) or can attack you where you stop (amber, dashed)
+      if (hover && o.reach.has(key(hover)) && !o.classic && !(hover.x === actor.pos.x && hover.y === actor.pos.y)) {
+        const path = id === 'step' ? [actor.pos, hover] : o.path;
+        const ctx = moveCtx(st, actor);
+        if (path) o.threatLines = threatLines(path, ctx.threat, (p) => enemiesOf(st, actor).filter((e) => threatens(e, actor, p)).map((e) => e.id), id === 'step' || id === 'withdraw')
+          .filter((l) => { const f = st.combatants[l.id]; return f && !(f.controller !== 'human' && hasFlag(f.effects, 'invisible')); }); // never reveal a hidden foe
+      }
     }
     if (mode?.kind === 'target') {
       const tps = mode.entry.targets ?? [];
@@ -303,7 +312,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     ftLeft: mode?.kind === 'square' && overlay.reach && mode.entry.id !== 'step' && mode.entry.id !== 'withdraw' ? movementBudget(st, actor) : undefined,
     provokePending: !!pending,
   });
-  const legend = legendFor({ humanTurn, mode: mode ? mode.kind : 'none', squareKind: overlay.reach ? 'move' : overlay.area ? 'area' : 'other', threat: !!overlay.threat, range: !!overlay.range, blocked: !!overlay.blocked?.size });
+  const legend = legendFor({ humanTurn, mode: mode ? mode.kind : 'none', squareKind: overlay.reach ? 'move' : overlay.area ? 'area' : 'other', threat: !!overlay.threat, range: !!overlay.range, blocked: !!overlay.blocked?.size, lines: overlay.threatLines?.length ? { aoo: overlay.threatLines.some((l) => l.kind === 'aoo'), reach: overlay.threatLines.some((l) => l.kind === 'reach') } : undefined });
 
   const confirmOn = needsConfirm(settings, aids);
   /** One step back (Esc, or right-click on the map): rule card → aim → card → menu. False when already at the top. */
@@ -675,7 +684,11 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           {/* Always present, fixed size: if it appeared only on hover, the map box would shrink under the mouse and
               the map would rescale and jitter (C7, 2026-12-14). */}
           <div className={`tile-info${tile ? '' : ' empty'}`} aria-live="polite">
-            {tile ? <><b>{tile.name}</b>{blockedWhy && <span className="blocked-why">✗ {blockedWhy}</span>}{hover && (() => { const ft = distanceFt(actor.pos, actor.sb.size, hover, 'medium'); return ft > 0 ? <span title="Distance from the acting figure (1 square = 5 ft)">{ft / 5} sq · {ft} ft away</span> : null; })()}{tile.lines.map((l) => <span key={l}>{l}</span>)}</> : <span className="muted">Point at a square to see what's there. 1 square = 5 ft.</span>}
+            {tile ? <><b>{tile.name}</b>{blockedWhy && <span className="blocked-why">✗ {blockedWhy}</span>}{(() => {
+              const tl = overlay.threatLines ?? []; const nm = (k: 'aoo' | 'reach') => tl.filter((l) => l.kind === k).map((l) => st.combatants[l.id]?.sb.name).filter(Boolean).join(', ');
+              const a = nm('aoo'), r = nm('reach');
+              return <>{a && <span className="blocked-why">⚔ Free attack on the way: {a}</span>}{r && <span>In reach there: {r}</span>}</>;
+            })()}{hover && (() => { const ft = distanceFt(actor.pos, actor.sb.size, hover, 'medium'); return ft > 0 ? <span title="Distance from the acting figure (1 square = 5 ft)">{ft / 5} sq · {ft} ft away</span> : null; })()}{tile.lines.map((l) => <span key={l}>{l}</span>)}</> : <span className="muted">Point at a square to see what's there. 1 square = 5 ft.</span>}
           </div>
         </div>
         </div>

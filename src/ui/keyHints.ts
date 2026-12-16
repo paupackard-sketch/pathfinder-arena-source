@@ -28,10 +28,12 @@ function pickHints(s: { mode: 'none' | 'target' | 'square'; aimed: boolean; conf
 }
 
 /** Legend swatches for the hint bar: which map colours mean what at this step (D8 phase 1, colour language). */
-export type LegendKey = 'move' | 'provoke' | 'target' | 'aimed' | 'blocked' | 'range' | 'area' | 'threat';
-export function legendFor(s: { humanTurn: boolean; mode: 'none' | 'target' | 'square'; squareKind?: 'move' | 'area' | 'other'; threat: boolean; range?: boolean; blocked?: boolean }): LegendKey[] {
+export type LegendKey = 'move' | 'provoke' | 'aooLine' | 'reachLine' | 'target' | 'aimed' | 'blocked' | 'range' | 'area' | 'threat';
+export function legendFor(s: { humanTurn: boolean; mode: 'none' | 'target' | 'square'; squareKind?: 'move' | 'area' | 'other'; threat: boolean; range?: boolean; blocked?: boolean; lines?: { aoo: boolean; reach: boolean } }): LegendKey[] {
   const out: LegendKey[] = [];
   if (s.humanTurn && s.mode === 'square' && s.squareKind === 'move') out.push('move', 'provoke');
+  if (s.humanTurn && s.mode === 'square' && s.lines?.aoo) out.push('aooLine');
+  if (s.humanTurn && s.mode === 'square' && s.lines?.reach) out.push('reachLine');
   if (s.humanTurn && s.mode === 'square' && s.squareKind === 'area') out.push('area');
   if (s.humanTurn && s.mode === 'target') out.push('target', 'aimed');
   if (s.humanTurn && s.mode === 'target' && s.blocked) out.push('blocked');
@@ -40,7 +42,7 @@ export function legendFor(s: { humanTurn: boolean; mode: 'none' | 'target' | 'sq
   return out;
 }
 export const LEGEND_TEXT: Record<LegendKey, string> = {
-  move: 'you can move here', provoke: 'provokes an attack', target: 'can be targeted', aimed: 'aimed', blocked: 'not possible (point at it for why)', range: 'in range (bright: no penalty)', area: 'area of the spell', threat: 'foes threaten',
+  move: 'you can move here', provoke: 'provokes an attack', aooLine: 'attacks you on the way', reachLine: 'can hit you there', target: 'can be targeted', aimed: 'aimed', blocked: 'not possible (point at it for why)', range: 'in range (bright: no penalty)', area: 'area of the spell', threat: 'foes threaten',
 };
 
 /** The one-line "what to do now" pill over the map (D8 phase 1, after FFT's prompt toast; our own words). */

@@ -327,3 +327,6 @@ button.game-card:hover { border-image: none; }
 .key-hints.cb .sw-range { background: rgba(0, 158, 115, 0.45); }
 .map.cb .token.targetable.tgt-tactics { filter: drop-shadow(0 0 5px #009e73); }
 .map.cb .token.targetable.tgt-aimed { filter: drop-shadow(0 0 7px #f0e442); }
+.sw-aooLine { height: 0 !important; border-top: 3px solid #e0483a; border-radius: 0 !important; align-self: center; }
+.sw-reachLine { height: 0 !important; border-top: 3px dashed #f0b43c; border-radius: 0 !important; align-self: center; }
+.key-hints.cb .sw-aooLine { border-top-color: #d55e00; }

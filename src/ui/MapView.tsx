@@ -34,6 +34,7 @@ export interface Overlay {
   cursor?: Pos; // tactics colours: the square under the pointer / the charge's end square (orange outline)
   range?: { near: Set<string>; far: Set<string> }; // ranged attack: within the first range increment / out to maximum range
   blocked?: Set<string>; // figures the chosen card can't be used on (greyed dotted ring; the reason shows on hover)
+  threatLines?: { id: string; kind: 'aoo' | 'reach' }[]; // drawn from each foe to the cursor square (needs cursor)
   cb?: boolean; // Settings → Map highlight colours: Colour-blind friendly (Okabe-Ito: sky blue, vermilion, bluish green, yellow)
   classic?: boolean; // Settings → Map highlight colours: Classic (pre-redesign colours, kept on purpose)
 }
@@ -459,6 +460,25 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
           </g>
         );
       })}
+      {overlay.threatLines && (overlay.cursor ?? overlay.kbCursor) && (() => {
+        const to = (overlay.cursor ?? overlay.kbCursor)!;
+        const tx = PAD + to.x * CELL + CELL / 2, ty = PAD + to.y * CELL + CELL / 2;
+        return overlay.threatLines.map((l) => {
+          const f = st.combatants[l.id]; if (!f || (f.controller !== 'human' && hasFlag(f.effects, 'invisible'))) return null;
+          const n = footprint(f.sb.size), fx0 = PAD + (f.pos.x + n / 2) * CELL, fy0 = PAD + (f.pos.y + n / 2) * CELL;
+          // a gentle arc (bulging upwards) so lines from two foes don't overlap
+          const mx = (fx0 + tx) / 2, my = (fy0 + ty) / 2 - Math.max(18, Math.hypot(tx - fx0, ty - fy0) * 0.22);
+          const col = l.kind === 'aoo' ? pal.provoke : '#f0b43c';
+          return (
+            <g key={`tl${l.id}`} pointerEvents="none" className={`threat-line ${l.kind}`}>
+              <path d={`M${fx0},${fy0} Q${mx},${my} ${tx},${ty}`} fill="none" stroke="#000" strokeOpacity={0.5} strokeWidth={5} />
+              <path d={`M${fx0},${fy0} Q${mx},${my} ${tx},${ty}`} fill="none" stroke={col} strokeWidth={2.5} strokeDasharray={l.kind === 'aoo' ? undefined : '7 5'} />
+              <circle cx={fx0} cy={fy0} r={4} fill={col} />
+              <circle cx={fx0} cy={fy0} r={(n * CELL) / 2 - 1} fill="none" stroke={col} strokeWidth={2.5} strokeDasharray={l.kind === 'aoo' ? undefined : '7 5'} />
+            </g>
+          );
+        });
+      })()}
       {/* name tags, side tags, DYING/STABLE and turn numbers sit in their own layer above every figure, so a neighbour's
           sprite never hides them; each has a dark plate and a name is cut to the width of its square */}
       {Object.values(st.combatants).map((c) => {
