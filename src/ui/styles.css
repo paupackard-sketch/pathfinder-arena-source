@@ -274,7 +274,7 @@ table.ladder tr.muted td { color: var(--muted); }
 .map-pop {
   font-family: "Courier New", ui-monospace, monospace; font-weight: 900; font-size: 15px; text-anchor: middle;
   fill: #fff; stroke: #000; stroke-width: 3.5px; paint-order: stroke; pointer-events: none;
-  transform-box: fill-box; animation: popUp 1.6s ease-out both;
+  transform-box: fill-box; animation: popUp 2.4s ease-out both; /* B2: held longer (playtest 2026-12-17) */
 }
 .map-pop.pop-crit { fill: #f8b800; font-size: 17px; }
 .map-pop.pop-miss { fill: #a4e4fc; }
@@ -659,3 +659,39 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .trait-guide { margin: 6px 0 10px; border-left: 3px solid var(--gold, #c9a34a); }
 .traits-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .trait-picker .row-inline { margin-top: 6px; }
+
+/* Bout logs on the hub (2026-12-17) */
+.bout-logs summary { cursor: pointer; }
+.bout-log-list { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+.bout-log-text { max-height: 360px; overflow: auto; white-space: pre-wrap; font-size: 12px; background: rgba(0,0,0,0.25); padding: 8px; border-radius: 6px; margin-top: 4px; }
+/* B5 (playtest 2026-12-17): the arena's name, always on the map's top edge */
+.arena-plate { font-weight: 700; font-size: 13px; padding: 2px 10px; border-radius: 999px; background: rgba(20, 16, 10, 0.75); border: 1px solid #b08a4a; color: #f3e6c8; white-space: nowrap; }
+/* B2 (playtest 2026-12-17): the action's name under the figure (FFT's ability-name box), and attacks of opportunity */
+.map-plate { font: 700 13px/1 var(--pixel-font, monospace); text-anchor: middle; paint-order: stroke; stroke: #14100a; stroke-width: 4px; stroke-linejoin: round; pointer-events: none; transform-box: fill-box; animation: plate-life 2.4s ease-out both; }
+.map-plate.plate-action { fill: #f3e6c8; }
+.map-plate.plate-aoo { fill: #ffd23c; font-size: 14px; }
+@keyframes plate-life { 0% { opacity: 0; transform: translateY(4px); } 10% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
+.msg-line.aoo, .frame-line.aoo { color: #ffd23c; }
+.mw-aoo { color: #ffd23c; }
+/* B4 (playtest 2026-12-17): status words over figures; held / can't-act figures greyed */
+.status-plate { font: 700 11px/1 var(--pixel-font, monospace); text-anchor: middle; paint-order: stroke; stroke: #14100a; stroke-width: 3.5px; stroke-linejoin: round; letter-spacing: 0.5px; }
+.status-plate.plate-stop { fill: #ff7a6a; font-size: 12px; }
+.status-plate.plate-bad { fill: #f8c878; }
+.status-plate.plate-good { fill: #8fd0ff; }
+.token.held { filter: grayscale(0.7) brightness(0.85) sepia(0.2) hue-rotate(170deg); }
+/* B3: the deciding blow on the result screen */
+.deciding { margin: 6px 0 10px; padding: 8px 10px; border: 2px solid #f3e6c8; border-radius: 4px; background: #1c2a5a; color: #f3e6c8; text-align: left; }
+.deciding-head { font-weight: 700; color: #ffd23c; margin-bottom: 3px; }
+.deciding-why { color: #ffd23c; font-size: 0.9em; margin-bottom: 3px; }
+.deciding-line { font-size: 0.95em; }
+.uc-cond.plate-stop { color: #ff7a6a; } .uc-cond.plate-good { color: #8fd0ff; } .uc-cond.plate-bad { color: #f8c878; }
+.step-label { font: 700 10px/1 var(--pixel-font, monospace); fill: #e8fff8; text-anchor: middle; paint-order: stroke; stroke: #0c2a26; stroke-width: 3px; }
+.pops-fast .map-plate { animation-duration: 0.45s; }
+/* T2-T4 (playtest 2026-12-17): hero card in Training, gear notes on feats, spell picks that got no slot */
+.train .hero-card { position: sticky; top: 4px; z-index: 3; display: grid; gap: 3px; }
+.hero-card .hc-scores { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.hero-card .hc-gear { margin: 2px 0 0; padding-left: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.gear-note.ok { color: #7ccf8a; }
+.gear-note.no { color: #e09a5a; }
+.chip.over { border-style: dashed; opacity: 0.75; }
+.chip.over::after { content: ' ⚠'; }

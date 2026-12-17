@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const INCLUDE = [
   'src', 'assets',
   // only the tools that build the game or its art (not the forum/rules crawlers or sheet helpers)
-  'tools/workbench-plugin.ts', 'tools/png-lite.cjs', 'tools/make-*', 'tools/polish-*', 'tools/render-arena-sample.cjs',
+  'tools/workbench-plugin.ts', 'tools/log-plugin.ts', 'tools/sim.ts', 'tools/png-lite.cjs', 'tools/make-*', 'tools/polish-*', 'tools/render-arena-sample.cjs',
   'tools/publish-source.mjs', 'tools/public-source',
   'index.html', 'workbench.html', 'package.json', 'package-lock.json',
   'tsconfig.json', 'vite.config.ts', 'CREDITS.md', '.gitattributes',

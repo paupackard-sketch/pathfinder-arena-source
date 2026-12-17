@@ -36,7 +36,8 @@ export function buildFrames(st: BattleState, fromLog: number, afterPopId: number
   const summarize = (list: Pop[]): FrameLine[] => {
     const out: FrameLine[] = [];
     for (const t of [...new Set(list.map((p) => p.target))]) {
-      for (const l of summarizeTarget(list.filter((p) => p.target === t))) out.push({ who: name(t), text: l.text, kind: l.tone });
+      // the action's own name is the frame's title already; an AoO gets its reason line instead (B2)
+      for (const l of summarizeTarget(list.filter((p) => p.target === t && p.kind !== 'action' && p.kind !== 'aoo'))) out.push({ who: name(t), text: l.text, kind: l.tone });
     }
     return out;
   };
@@ -44,7 +45,8 @@ export function buildFrames(st: BattleState, fromLog: number, afterPopId: number
     const e = st.log[i];
     if (!(e.kind === 'narration' && e.actor)) continue;
     const c = st.combatants[e.actor];
-    frames.push({ key: `e${e.id}`, who: c?.sb.name ?? '', team: c?.team ?? '', what: actionLabel(e, c), lines: summarize(byOwner.get(i) ?? []) });
+    const why = e.mech?.[0]?.startsWith('⚡') ? e.mech[0].replace(/^⚡ Attack of opportunity:\s*/, '') : '';
+    frames.push({ key: `e${e.id}`, who: c?.sb.name ?? '', team: c?.team ?? '', what: actionLabel(e, c), lines: [...(why ? [{ who: '', text: why, kind: 'aoo' as const }] : []), ...summarize(byOwner.get(i) ?? [])] });
     byOwner.delete(i);
   }
   // Results without a new action (damage over time, an earlier action's late effects).
@@ -81,7 +83,7 @@ export function useFrameQueue(st: BattleState, msPerFrame: number): Frame | null
   return shown;
 }
 
-const KIND_CLASS: Record<string, string> = { hits: 'mw-dmg', save: 'mw-heal', fail: 'mw-down', ineffective: 'mw-info', dmg: 'mw-dmg', crit: 'mw-crit', miss: 'mw-miss', heal: 'mw-heal', down: 'mw-down', status: 'mw-status', info: 'mw-info', head: '' };
+const KIND_CLASS: Record<string, string> = { hits: 'mw-dmg', save: 'mw-heal', fail: 'mw-down', ineffective: 'mw-info', dmg: 'mw-dmg', crit: 'mw-crit', miss: 'mw-miss', heal: 'mw-heal', down: 'mw-down', status: 'mw-status', info: 'mw-info', aoo: 'mw-aoo', action: 'mw-info', head: '' };
 
 export function MessageBar({ st, frame }: { st: BattleState; frame: Frame | null }) {
   const humans = Object.values(st.combatants).filter((c) => c.controller === 'human' && !c.companionOf);

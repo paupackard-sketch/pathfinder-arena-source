@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
   AUTO_RUNGS, DIFFICULTIES, TITLE_BOUT, traitChangeOffer, traitLockWarning, nextClassUnlock, nextRaceUnlock, unlockedClasses, HERO_POINTS_PER_BOUT, retrainCost, aidsOn, autoCap, autoLevelUp, effective, isUnlocked, practiceOffer, unlockText, eligibleFeats, featBudget, newCampaign, newGladiator, npcSheet, pendingAbility, pendingFeats,
-  raiseAbility, recheckFeats, reprepare, retrainFeat, takeFeat,
+  levelUpStatus, raiseAbility, rebuildAbilities, recheckFeats, reprepare, retrainFeat, takeFeat,
   type BoutOffer, type CampaignState, type DifficultyId,
 } from '../engine/campaign';
 import { scrollReadable } from '../engine/magic';
-import { buildStatBlock, finalAbilities, pointBuyTotal } from '../engine/character';
+import { buildStatBlock, finalAbilities, pointBuyTotal, pointCost } from '../engine/character';
 import { CLASSES, XP_FOR_LEVEL, casterStatFor } from '../engine/data/classes';
 import { DISCOVERIES, MUTAGEN_PENALTY, activeDiscoveries, bombDC, bombDice, bombsPerDay, hasMutagen, type MutagenStat } from '../engine/data/alchemy';
 import { RACES } from '../engine/data/races';
@@ -19,18 +19,21 @@ import { FAVORED_ENEMIES } from '../engine/data/ranger';
 import { TRAINABLE_MANEUVERS, maneuverLabel } from '../engine/maneuvers';
 import { ABILITIES, type Ability, type CharacterSheet } from '../engine/types';
 import { newSeed } from '../engine/rng';
-import { downloadSave, newSlotId, readSaveFile, type FamilyChallenge, type FamilyHero, type SaveBook } from './saves';
+import { downloadSave, loadPlayers, newSlotId, readSaveFile, type FamilyChallenge, type FamilyHero, type SaveBook } from './saves';
 import { Portrait } from './Portrait';
 import { StatSummary } from './Sheet';
 import { DeckView } from './Codex';
 import { HeroPage } from './HeroPage';
 import { Market } from './Market';
 import { StepCreator } from './StepCreator';
+import { HeroCard, SpellCardPop, featGearNote, heroSpellCard } from './HeroCard';
+import type { CardData } from './cards';
 import { ChoicesPanel } from './ChoicesPanel';
 import { TraitLockDialog, TraitOfferDialog, TraitsLine } from './TraitDialogs';
-import { OPEN_LABEL, isOpen, recommendedTraits, waitingChoices } from '../engine/creation';
+import { OPEN_LABEL, abilityRebuild, featsLostBy, isOpen, rebuildProblem, recommendedTraits, waitingChoices } from '../engine/creation';
 import { TRAITS } from '../engine/data/traits';
 import { LEAGUE_BOUTS_PER_ROUND, leagueLevel, newsLine } from '../engine/league';
+import { BoutLogs } from './BoutLogs';
 
 type View = 'hub' | 'hero' | 'deck' | 'shop' | 'train';
 
@@ -233,9 +236,11 @@ function Hub({ state, mutate, onFight, lastResult, onAbandon, family, onFamily }
       {lastResult && (
         <section className="panel">
           <h3>Last bout</h3>
-          {[...lastResult.lines, ...lastResult.levelUp].map((l) => <p key={l} className="small">{l}</p>)}
+          {lastResult.lines.map((l) => <p key={l} className="small">{l}</p>)}
+          {levelUpStatus(lastResult.levelUp, state).map((l) => <p key={l.text} className={`small${l.done ? ' muted' : ''}`}>{l.done ? <>✔ <s>{l.text}</s> done</> : l.text}</p>)}
         </section>
       )}
+      <BoutLogs playerId={loadPlayers().active} />
       {blocked && (
         <p className="warn">
           You levelled up! New choices are waiting in Training (feats{pendingAbility(g) ? ', ability increase' : ''}).{' '}
@@ -339,6 +344,56 @@ function Hub({ state, mutate, onFight, lastResult, onAbandon, family, onFamily }
 
 // ---------------- training ----------------
 
+/** T1 (playtest 2026-12-17): redo the ability scores with the 32-point buy, free before the first bout and once for a Quick-start hero. */
+function AbilityPanel({ state, mutate }: { state: CampaignState; mutate: (f: (s: CampaignState) => void) => void }) {
+  const g = state.gladiator;
+  const kind = abilityRebuild(state);
+  const [draft, setDraft] = useState<CharacterSheet['baseAbilities'] | null>(null);
+  const [open, setOpen] = useState(false);
+  if (!kind) return null;
+  const base = draft ?? g.baseAbilities;
+  const sb = buildStatBlock({ ...g, baseAbilities: base });
+  const pb = pointBuyTotal(base);
+  const why = rebuildProblem(base);
+  const lost = draft ? featsLostBy(state, draft, recheckFeats) : [];
+  const changed = !!draft && ABILITIES.some((a) => draft[a] !== g.baseAbilities[a]);
+  return (
+    <section className="panel ability-panel">
+      <h3>Ability scores {kind === 'free' ? <span className="small muted">— free to change before your first bout</span> : <span className="small muted">— one free rebuild</span>}</h3>
+      {!open ? (
+        <p className="small">{kind === 'free' ? 'Your scores were set when you made your hero; you can redo them with the 32-point buy until your first bout.' : 'Quick start chose your scores for you. You can redo them once, with the arena\'s 32-point buy, at any time.'}{' '}
+          <button className="small" onClick={() => setOpen(true)}>Change ability scores</button></p>
+      ) : (
+        <>
+          <p className="small">Point buy: <b className={pb > 32 ? 'warn' : ''}>{pb}/32</b>. Nothing below 7 or above 18 before racial modifiers. Level-up increases stay as they are.</p>
+          <div className="pointbuy">
+            {ABILITIES.map((a) => {
+              const bump = (dv: number) => { const v = base[a] + dv; if (v < 7 || v > 18) return; setDraft({ ...base, [a]: v }); };
+              return (
+                <div key={a} className="pb-row">
+                  <b>{a.toUpperCase()}</b>
+                  <button className="ghost" aria-label={`Lower ${a}`} onClick={() => bump(-1)}>−</button>
+                  <span>{base[a]}</span>
+                  <button className="ghost" aria-label={`Raise ${a}`} onClick={() => bump(1)}>+</button>
+                  <span className="small muted">final {sb.abilities[a]} ({sb.mod[a] >= 0 ? '+' : ''}{sb.mod[a]}) · cost {pointCost(base[a])}</span>
+                </div>
+              );
+            })}
+          </div>
+          <p className="small">HP {sb.hpMax} · Fort {sb.saves.fort >= 0 ? '+' : ''}{sb.saves.fort} · Ref {sb.saves.ref >= 0 ? '+' : ''}{sb.saves.ref} · Will {sb.saves.will >= 0 ? '+' : ''}{sb.saves.will}</p>
+          {lost.length > 0 && <p className="small warn">These feats would be lost (their requirements fail): {lost.map((f) => featName(f, (w) => WEAPONS[w]?.name ?? w)).join(', ')}. You can pick new ones after.</p>}
+          {why && <p className="small warn">{why}</p>}
+          <div className="row-inline">
+            <button className="primary" disabled={!changed || !!why} onClick={() => { mutate((s) => { rebuildAbilities(s, base); }); setDraft(null); setOpen(false); }}>
+              {kind === 'quick' ? 'Use my one rebuild' : 'Save scores'}</button>
+            <button className="ghost" onClick={() => { setDraft(null); setOpen(false); }}>Cancel</button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Train({ state, mutate }: { state: CampaignState; mutate: (f: (s: CampaignState) => void) => void }) {
   const g = state.gladiator;
   const budget = featBudget(g);
@@ -357,9 +412,14 @@ function Train({ state, mutate }: { state: CampaignState; mutate: (f: (s: Campai
   const spont = isSpontaneous(g.classId);
   const knownNow = spont ? spellsKnownFor(g) : [];
   const perDay = spellsPerDay(g.classId, g.level, g.archetype);
+  const [card, setCard] = useState<CardData | null>(null);
+  const showSpell = (id: string, L: number) => (ev: { preventDefault: () => void }) => { ev.preventDefault(); setCard(heroSpellCard(g, id, L)); };
   return (
     <div className="train">
+      <HeroCard g={g} />
+      {card && <SpellCardPop card={card} onClose={() => setCard(null)} />}
       <ChoicesPanel state={state} mutate={mutate} />
+      <AbilityPanel state={state} mutate={mutate} />
       <section className="panel">
         <h3>Feats ({g.feats.length}/{budget.total})</h3>
         <p className="small muted">{budget.general} general (1st, 3rd, 5th level{g.raceId === 'human' ? ', +1 human' : ''}{g.level >= 6 ? ', +1 per 5,000 XP after 15,000 (P6)' : ''}){budget.bonus ? ` + ${budget.bonus} bonus (${budget.bonusKind})` : ''}.</p>
@@ -383,7 +443,7 @@ function Train({ state, mutate }: { state: CampaignState; mutate: (f: (s: Campai
               </label>
             )}
             {elig.map((f) => (
-              <div key={f.id} className="kv"><span><b>{f.name}</b> <span className="small muted">{f.desc}</span></span>
+              <div key={f.id} className="kv"><span><b>{f.name}</b> <span className="small muted">{f.desc}</span>{(() => { const n = featGearNote(f.id, g); return n && <span className={`small gear-note ${n.ok ? 'ok' : 'no'}`}> {n.ok ? '✔' : '✖'} {n.text}{n.ok ? '' : ' — not with your gear now'}</span>; })()}</span>
                 <button className="small" onClick={() => mutate((s) => { takeFeat(s, f.param === 'weapon' ? `${f.id}:${weaponFor}` : f.param === 'school' ? `${f.id}:${school}` : f.id); reprepare(s); })}>Take</button></div>
             ))}
           </>
@@ -414,10 +474,12 @@ function Train({ state, mutate }: { state: CampaignState; mutate: (f: (s: Campai
             const list = [...Object.values(SPELLS).filter((s) => spellLevelFor(s, g.classId) === L), ...intensified];
             return (
               <div key={L} className="spell-level">
-                <b>{L === 0 ? 'Cantrips / orisons' : `Level ${L}`}</b> <span className="small muted">{spont ? `known (${knownNow[L]?.length ?? 0}/${knownCountsFor(g.classId, g.level)[L] ?? 0}${L > 0 && g.classId === 'oracle' ? ' + cure' : ''}): ${(knownNow[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}` : `prepared: ${(g.spells?.[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}`}</span>
+                <b>{L === 0 ? 'Cantrips / orisons' : `Level ${L}`}</b> <span className="small muted">{spont ? `known (${knownNow[L]?.length ?? 0}/${knownCountsFor(g.classId, g.level)[L] ?? 0}${L > 0 && g.classId === 'oracle' ? ' + cure' : ''}): ${(knownNow[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}` : `slots ${(g.spells?.[L] ?? []).length} · prepared: ${(g.spells?.[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}${pri.some((id) => !(g.spells?.[L] ?? []).includes(id)) ? ` · ${pri.filter((id) => !(g.spells?.[L] ?? []).includes(id)).length} pick(s) don't fit` : ''}`}</span>
                 <div className="chips">
                   {list.map((s) => (
-                    <button key={s.id} className={`chip ${pri.includes(s.id) ? 'on' : ''}`} title={s.desc}
+                    <button key={s.id} className={`chip ${pri.includes(s.id) ? 'on' : ''}${!spont && pri.includes(s.id) && !(g.spells?.[L] ?? []).includes(s.id) ? ' over' : ''}`}
+                      title={`${s.desc}${!spont && pri.includes(s.id) && !(g.spells?.[L] ?? []).includes(s.id) ? ` — NOT prepared: no free level-${L} slot (picks fill slots in the order you chose them)` : ''} (double-click: full card)`}
+                      onDoubleClick={showSpell(s.id, L)} onContextMenu={showSpell(s.id, L)}
                       onClick={() => mutate((st) => { const p = (st.spellPriority ??= []); p[L] = p[L]?.includes(s.id) ? p[L].filter((x) => x !== s.id) : [...(p[L] ?? []), s.id]; reprepare(st); })}>{s.name}</button>
                   ))}
                 </div>
@@ -554,7 +616,9 @@ function PreBuffs({ state, mutate }: { state: CampaignState; mutate: (f: (s: Cam
       return it?.kind === 'potion' && SPELLS[it.spell]?.tags.includes('buff') && durationRounds(SPELLS[it.spell], it.cl) >= 10;
     }).map((id) => ({ id: `item:${id}`, name: CONSUMABLES[id].name })),
   ];
-  if (!options.length) return null;
+  // T4: buffs you picked that got no slot can't be pre-buffed; say so instead of leaving them out
+  const unprepared = isSpontaneous(g.classId) ? [] : [...new Set((state.spellPriority ?? []).flat())].filter((id) => SPELLS[id]?.tags.includes('buff') && durationRounds(SPELLS[id], cl) >= 10 && !options.some((o) => o.id === id));
+  if (!options.length && !unprepared.length) return null;
   const list = g.preBuffs ?? [];
   return (
     <section className="panel">
@@ -565,6 +629,7 @@ function PreBuffs({ state, mutate }: { state: CampaignState; mutate: (f: (s: Cam
           <button key={o.id} className={`chip ${list.includes(o.id) ? 'on' : ''}`}
             onClick={() => mutate((s) => { const p = s.gladiator.preBuffs ?? []; s.gladiator.preBuffs = p.includes(o.id) ? p.filter((x) => x !== o.id) : p.length < 5 ? [...p, o.id] : p; })}>{o.name}</button>
         ))}
+        {unprepared.map((id) => <button key={id} className="chip" disabled title="Not prepared: it got no free slot. In Spells above, unpick something of the same level (or pick this one earlier).">{SPELLS[id].name} (not prepared)</button>)}
       </div>
       <p className="small">Order: {list.map((id) => options.find((o) => o.id === id)?.name ?? (id.startsWith('item:') ? CONSUMABLES[id.slice(5)]?.name : SPELLS[id]?.name)).join(' → ') || '—'}</p>
     </section>
@@ -651,12 +716,12 @@ function Creator({ onDone, onExit, totalWins }: { onDone: (s: CampaignState) => 
           <button className="ghost small" onClick={() => setName(FUN_NAMES[Math.floor(Math.random() * FUN_NAMES.length)])}>🎲 Random name</button>
         </div>
         <div className="setup-foot" style={{ marginTop: 8 }}>
-          <button className="primary" disabled={pb > 32 || !name.trim()} onClick={() => onDone(newCampaign({ ...sheet, name: name.trim() }, difficulty, seed, expert))}>Start! ⚔</button>
+          <button className="primary" disabled={pb > 32 || !name.trim()} onClick={() => onDone({ ...newCampaign({ ...sheet, name: name.trim() }, difficulty, seed, expert), createdWith: 'quick' })}>Start! ⚔</button>
           <span className="small muted">Difficulty: {DIFFICULTIES[difficulty].label} (you can change it any time)</span>
         </div>
         <div className="quick-summary small" aria-label="What Quick start picks for you">
           <b>Picked for you:</b> {ABILITIES.map((a) => `${a.toUpperCase()} ${scores[a]}`).join(' · ')} · Traits: {traits.map((t) => TRAITS[t]?.name ?? t).join(', ') || 'none'}
-          <div className="muted">You can change the traits, skills and alignment in Training before your first fight. Want to pick the ability scores yourself? <button type="button" className="ghost small" onClick={() => setPath('custom')}>Build my own</button></div>
+          <div className="muted">You can change the traits, skills and alignment in Training before your first fight. Quick start chose the ability scores for you; you can redo them once in Training, at any time. Want to pick them yourself now? <button type="button" className="ghost small" onClick={() => setPath('custom')}>Build my own</button></div>
         </div>
       </section>
       )}
@@ -664,7 +729,7 @@ function Creator({ onDone, onExit, totalWins }: { onDone: (s: CampaignState) => 
       <section className="panel">
         <h3>Build my own</h3>
         <p className="lede small">You wake on the sand of the Colosseum of Sparn, bound by Athena's pact: fight, fall, rise again. Level 1, 32-point buy, 500 gp — the forum's starting rules. Four classes to begin with; more unlock as you climb.</p>
-        <StepCreator classes={classes} totalWins={totalWins} name={name} onName={setName} onDone={onDone} />
+        <StepCreator classes={classes} totalWins={totalWins} name={name} onName={setName} onDone={(s) => onDone({ ...s, createdWith: 'custom' })} />
       </section>
       )}
     </main>

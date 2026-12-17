@@ -11,7 +11,7 @@ import { capUp, METAMAGIC } from './data/spells';
 import { planHex, activeDomainPowers, castableSpells, casterLevel, channelInfo, concentrationBonus, defensiveDC, planSpell, saveChance, spellDC, spellVs, spellExpectation, spellProfile } from './magic';
 import { SPELLS, durationRounds } from './data/spells';
 import { HEXES, activeHexes } from './data/witch';
-import { chargeDrawProblem, drawCost } from './combat';
+import { chargeDrawProblem, drawCost, runSpeed } from './combat';
 import { canBeWoken, cdgInReach, cdgWeaponOk, feintOdds, fx, hostile, isDead, thrownProfile } from './combat';
 import { cageSquares } from './data/arenas';
 import { canHide, hideChance } from './stealth';
@@ -257,6 +257,10 @@ export function actionMenu(st: BattleState): MenuEntry[] {
 
   out.push({ id: 'move', label: 'Move', cost: 'move', available: canMove && !prone && !t.stepped && movementBudget(st, c) > 0, reason: prone ? 'Prone — stand up first' : t.stepped ? 'Already took a 5-ft step' : !canMove ? 'No move action left' : undefined, needs: 'square', hint: `Up to ${c.sb.speed} ft. Leaving a threatened square provokes. Pick a square on the map (⚠ marks provoking paths).` });
   out.push({ id: 'step', label: '5-foot step', cost: '5-ft', available: !t.stepped && t.movedFt === 0 && !prone, reason: t.movedFt ? 'You already moved' : t.stepped ? 'Already stepped' : prone ? 'Prone' : undefined, needs: 'square', hint: 'Move one square without provoking. Not allowed if you otherwise move this turn.' });
+  // M2 / M3 (playtest 2026-12-17): two moves as one path, and Run (Core p.188)
+  const twoMoves = t.move && t.standard && !t.limited && t.movedFt === 0;
+  out.push({ id: 'doubleMove', label: 'Double move', cost: 'full', available: twoMoves && !prone && !t.stepped, reason: prone ? 'Prone — stand up first' : !twoMoves ? 'Needs your move and standard actions' : t.stepped ? 'Already took a 5-ft step' : undefined, needs: 'square', hint: `Move up to ${c.sb.speed * 2} ft, using your move and standard actions. Leaving a threatened square provokes (each foe gets at most one attack of opportunity for your movement this round).` });
+  out.push({ id: 'run', label: 'Run', cost: 'full', available: canFull && !prone && !t.stepped && !fx(c, 'blind'), reason: !canFull ? 'Needs your whole turn' : prone ? 'Prone' : t.stepped ? 'Already took a 5-ft step' : fx(c, 'blind') ? "You can't see where you're going" : undefined, needs: 'square', hint: `Run up to ${runSpeed(c)} ft in a straight line (×${runSpeed(c) / c.sb.speed} speed; ×3 in heavy armour). No difficult terrain. You lose your Dex bonus to AC until your next turn. Leaving threatened squares provokes.` });
   out.push({ id: 'withdraw', label: 'Withdraw', cost: 'full', available: canFull && !prone, reason: !canFull ? 'Needs your whole turn' : prone ? 'Prone' : undefined, needs: 'square', hint: `Move up to ${c.sb.speed * 2} ft; leaving your starting square doesn't provoke.` });
   out.push({ id: 'totalDefense', label: 'Total defense', cost: 'standard', available: canStd, reason: canStd ? undefined : 'No standard action left', needs: 'none', hint: '+4 dodge AC until your next turn. You make no attacks of opportunity.' });
   // ---- rogue tools: feint, hide, search ----

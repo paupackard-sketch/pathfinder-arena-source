@@ -15,7 +15,7 @@ export const DECK_TABS: { id: DeckTab; label: string; icon: string }[] = [
 
 const PREFIX: Record<string, DeckTab> = {
   attack: 'attack', full: 'attack', charge: 'attack', cdg: 'attack', twf: 'attack', flurry: 'attack', sc: 'attack', bomb: 'attack', draw: 'attack',
-  move: 'move', withdraw: 'move', step: 'move', standUp: 'move', edge: 'move', pick: 'move',
+  move: 'move', withdraw: 'move', doubleMove: 'move', run: 'move', step: 'move', standUp: 'move', edge: 'move', pick: 'move',
   mnv: 'maneuver', trip: 'maneuver', feint: 'maneuver', grapple: 'maneuver', escape: 'maneuver',
   cast: 'magic', channel: 'magic', power: 'magic', moon: 'magic', hex: 'magic', rev: 'magic', sla: 'magic', recall: 'magic', arcane: 'magic',
   mutagen: 'magic', rage: 'magic', perf: 'magic', sug: 'magic', flicker: 'magic', ki: 'magic', stun: 'magic', ko: 'magic', swash: 'magic', flex: 'magic', bond: 'magic',
@@ -67,6 +67,8 @@ export function entryForAction(menu: MenuEntry[], a: Action): string | undefined
     case 'coupDeGrace': return find((id) => id.startsWith('cdg:'));
     case 'move': return find((id) => id === 'move');
     case 'withdraw': return find((id) => id === 'withdraw');
+    case 'doubleMove': return find((id) => id === 'doubleMove');
+    case 'run': return find((id) => id === 'run');
     case 'step': return find((id) => id === 'step');
     case 'standUp': return find((id) => id === 'standUp');
     case 'cast': return find((id) => id === `cast:${x.spell}:${x.level}`) ?? find((id) => id.startsWith(`cast:${x.spell}:`));

@@ -54,6 +54,12 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
         <label className="row"><span>Rewind: go back to one of your recent turns (Sandbox and easier campaign modes; a few times per bout)</span>
           <input type="checkbox" checked={settings.rewind} onChange={(e) => set('rewind', e.target.checked)} />
         </label>
+        <label className="row"><span>Status words over figures (HELD 3, PRONE…); off: small emoji icons</span>
+          <input type="checkbox" checked={settings.statusWords} onChange={(e) => set('statusWords', e.target.checked)} />
+        </label>
+        <label className="row"><span>Command menu opens further windows beside your figure (Act ▸ group ▸ action); off: Act opens the action deck on the right</span>
+          <input type="checkbox" checked={settings.cascadeMenu} onChange={(e) => set('cascadeMenu', e.target.checked)} />
+        </label>
         <label className="row"><span>Command menu beside your figure on the map (the menu in the action deck stays)</span>
           <input type="checkbox" checked={settings.floatMenu} onChange={(e) => set('floatMenu', e.target.checked)} />
         </label>

@@ -26,6 +26,8 @@ export interface Settings {
   confirmTargets: 'auto' | 'always' | 'never';
   rewind: boolean; // battles: offer Rewind where the mode and difficulty allow it (rewind.ts)
   gamepad: boolean; // battles: a connected gamepad works like the keyboard (see gamepad.ts)
+  statusWords: boolean; // B4 (2026-12-17): status words over figures (HELD 3, PRONE…); off = the older emoji icons
+  cascadeMenu: boolean; // B1 (2026-12-17): Move / Act open cascading windows beside the figure (FFT); off = Act opens the right-hand deck
   floatMenu: boolean; // D8 phase 4: small Move / Act / End turn / Status menu beside your figure (the deck's menu stays too) // "what to do now" pill over the map; off = the older status sentence // 'arena' = new AI-made arena tileset (characters still Kenney for now); 'tiles' = Kenney Tiny Dungeon (CC0) map tiles and characters; 'drawn' = the code-drawn look
 }
 
@@ -36,7 +38,7 @@ export function needsConfirm(s: Pick<Settings, 'confirmTargets'>, aids: boolean 
   return aids ?? true; // Sandbox and family bouts: no campaign difficulty, so the safer two-click flow
 }
 
-export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', mapColours: 'tactics', promptPill: true, confirmTargets: 'auto', floatMenu: true, gamepad: true, rewind: true };
+export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', mapColours: 'tactics', promptPill: true, confirmTargets: 'auto', floatMenu: true, gamepad: true, rewind: true, statusWords: true, cascadeMenu: true };
 
 const KEY = 'pfarena.settings.v1';
 const ART_MIGRATED = 'pfarena.artStyle.arenaDefault';

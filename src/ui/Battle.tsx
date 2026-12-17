@@ -3,13 +3,14 @@ import { DeckView, GameCard, PixelIcon } from './Codex';
 import { actionArt } from './art';
 import { cardForMenu, menuIcon, type CardData } from './cards';
 import { itemArtForMenu } from './itemArt';
-import { actTab, commandTop, deckTab, defaultTab, deckView, entryForAction, type DeckTab } from './deck';
+import { actTab, commandTop, DECK_TABS, deckTab, defaultTab, deckView, entryForAction, type DeckTab } from './deck';
 import { canUndoMove, UNDOABLE } from '../engine/undo';
 import {
-  act, arenaOf, current, hpForViewer, enemiesOf, has, isConscious, movementBudget, reachableSquares, threatens, moveCtx,
+  act, arenaOf, current, hpForViewer, enemiesOf, has, isConscious, movementBudget, reachableSquares, runSquares, runPath, runSpeed, threatens, moveCtx,
   IllegalAction, type Action, type BattleState, type LogEntry,
 } from '../engine/combat';
 import { BattleTour } from './BattleTour';
+import { decidingBlow } from '../engine/boutLog';
 import { popViews, popHold, type PopView } from './popups';
 import { MessageBar, VictoryScene, boutSummary, useFrameQueue, type Frame } from './BattleWindows';
 import { spriteFor } from './sprites';
@@ -17,6 +18,7 @@ import { nextAiAction } from '../engine/ai';
 import { actionMenu, type MenuEntry, type TargetPreview } from '../engine/preview';
 import type { BombVariant } from '../engine/data/alchemy';
 import { canStand, distanceFt, footprint, inside, key, pathTo, terrainAt } from '../engine/grid';
+import { anchorFor } from './moveSquares';
 import { Forecast } from './Forecast';
 import { squareLabel } from '../engine/data/arenas';
 import type { Pos } from '../engine/types';
@@ -47,6 +49,14 @@ interface LocalMsg { id: string; text: string; error?: boolean; at: number }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const sgn = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+
+/** The engine action for a square chosen on a movement card (M2/M3). */
+function moveAction(id: string, path: Pos[]): Action {
+  if (id === 'withdraw') return { type: 'withdraw', path };
+  if (id === 'doubleMove') return { type: 'doubleMove', path };
+  if (id === 'run') return { type: 'run', to: path[path.length - 1] };
+  return { type: 'move', path };
+}
 
 export function Battle({ initial, settings, onSettings, onRematch, onRestart, onExit, onOver, onFinish, onSave, teamNames, aids, rewinds, onRewind }: {
   /** Campaign bouts: is beginner help on (decides the 'auto' confirm click)? Undefined elsewhere. */
@@ -104,6 +114,12 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const [aim, setAim] = useState<string | null>(null);
   // Command menu (plan step 2): the top level is Move · Act ▸ · End turn · Status; Move and Act open the cards.
   const [cmd, setCmd] = useState<'top' | 'move' | 'act'>('top');
+  // B1 (playtest 2026-12-17): FFT-style cascading windows beside the figure. 'groups' = the Act groups are open;
+  // a tab id = that group's actions are open too. lastFly remembers where Esc returns to after a card was picked.
+  const [fly, setFly] = useState<'groups' | DeckTab | null>(null);
+  const lastFly = useRef<'groups' | DeckTab | null>(null);
+  const [flyHint, setFlyHint] = useState<MenuEntry | null>(null);
+  const cascade = settings.floatMenu && settings.cascadeMenu;
   // Undo move: the state from before the last move of this turn, while that move rolled and revealed nothing.
   const [undo, setUndo] = useState<{ snap: BattleState; ok: boolean; reason?: string } | null>(null);
   // Rewind (rewind.ts): the starts of your recent turns, to go back to a few times per bout.
@@ -165,6 +181,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     setTab(defaultTab(menu, advice ? entryForAction(menu, advice.action) : undefined));
     setShowAll(false);
     setCmd('top');
+    setFly(null); lastFly.current = null;
   }, [turnKey, humanTurn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hot-seat: when people on different teams share the screen, hide the board between their turns.
@@ -188,7 +205,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       setUndoFrame(null);
       if (UNDOABLE.has(a.type)) setUndo({ snap: st, ...canUndoMove(st, next, a) });
       else if (a.type !== 'say') setUndo(null);
-      if (a.type !== 'toggle' && a.type !== 'say') { setMode(null); setPending(null); setAim(null); setCmd('top'); }
+      if (a.type !== 'toggle' && a.type !== 'say') { setMode(null); setPending(null); setAim(null); setCmd('top'); setFly(null); lastFly.current = null; }
     } catch (e) {
       if (e instanceof IllegalAction) say(e.message, true); else { console.error(e); say(String(e), true); }
     }
@@ -254,6 +271,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   /** The figure standing on a square (large figures cover 2×2), for hover feedback. */
   const figureAt = (p?: Pos | null) => p ? Object.values(st.combatants).find((c) => { const n = footprint(c.sb.size); return p.x >= c.pos.x && p.x < c.pos.x + n && p.y >= c.pos.y && p.y < c.pos.y + n; })?.id : undefined;
   const overlay: Overlay = useMemo(() => {
+    const hoverAt = hover;
     const o: Overlay = { classic: settings.mapColours === 'classic', cb: settings.mapColours === 'colourblind' };
     if (settings.showThreat && !st.over) {
       const th = new Set<string>();
@@ -282,11 +300,22 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           if ((dx || dy) && canStand(ctx, p, true) && terrainAt(arena, p) !== 'difficult') m.set(key(p), { cost: 5, provokes: 0 });
         }
         o.reach = m;
+        o.step = true; // M4
+      } else if (id === 'run') {
+        o.reach = runSquares(st, actor); // M3: straight lines only
       } else {
         const withdraw = id === 'withdraw';
-        o.reach = reachableSquares(st, actor, withdraw ? actor.sb.speed * 2 : movementBudget(st, actor), true, withdraw);
+        o.reach = reachableSquares(st, actor, withdraw || id === 'doubleMove' ? actor.sb.speed * 2 : movementBudget(st, actor), true, withdraw);
+        // M2: on the Move card, the squares a double move would add show as a paler band
+        if (id === 'move' && menu.some((e) => e.id === 'doubleMove' && e.available)) {
+          const far = reachableSquares(st, actor, actor.sb.speed * 2, true, false);
+          o.farBand = new Set([...far.keys()].filter((k) => !o.reach!.has(k)));
+        }
       }
-      if (hover && o.reach.has(key(hover)) && id !== 'step') o.path = pathTo(o.reach, hover) ?? undefined;
+      // M1: a Large figure's end spaces are lit whole; pointing at any lit square picks the space that covers it
+      o.moverSize = footprint(actor.sb.size);
+      const hover = hoverAt && o.reach ? anchorFor(o.reach, hoverAt, o.moverSize, actor.pos) : null;
+      if (hover && o.reach.has(key(hover)) && id !== 'step') o.path = (id === 'run' ? runPath(actor, hover) : pathTo(o.reach, hover)) ?? undefined;
       if (hover && o.reach.has(key(hover)) && !o.classic) o.cursor = hover;
       // threat lines: foes that get an AoO on the way (red) or can attack you where you stop (amber, dashed)
       if (hover && o.reach.has(key(hover)) && !o.classic && !(hover.x === actor.pos.x && hover.y === actor.pos.y)) {
@@ -304,6 +333,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       // charge: the straight path and the end square for the aimed foe, or the one under the pointer
       const focus = tps.find((t) => t.ok && t.targetId === (aim ?? figureAt(hover)));
       if (focus?.path && focus.dest) { o.path = [actor.pos, ...focus.path]; o.cursor = focus.dest; }
+      // M5: a charge shows where it would end for every foe it can reach, not only the one under the pointer
+      if (mode.entry.id.startsWith('charge')) { o.chargeEnds = tps.filter((t) => t.ok && t.dest && t !== focus).map((t) => t.dest!); o.moverSize = footprint(actor.sb.size); }
       // ranged weapons: first range increment and maximum range
       const w = actor.sb.weapons.find((x) => x.key === mode.entry.weapon);
       if (w && w.kind !== 'melee' && w.rangeInc > 0 && /^(attack|full):/.test(mode.entry.id)) {
@@ -326,10 +357,10 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     over: st.over?.reason, humanTurn, actor: actor.sb.name, cmd, mode: mode ? mode.kind : 'none', label: mode?.entry.label,
     aimed: aim ? st.combatants[aim]?.sb.name : aimSquare ? 'square' : undefined,
     targets: mode?.kind === 'target' ? (mode.entry.targets ?? []).filter((t) => t.ok).length : undefined,
-    ftLeft: mode?.kind === 'square' && overlay.reach && mode.entry.id !== 'step' && mode.entry.id !== 'withdraw' ? movementBudget(st, actor) : undefined,
+    ftLeft: mode?.kind === 'square' && overlay.reach && mode.entry.id !== 'step' && mode.entry.id !== 'withdraw' ? (mode.entry.id === 'run' ? runSpeed(actor) : mode.entry.id === 'doubleMove' ? actor.sb.speed * 2 : movementBudget(st, actor)) : undefined,
     provokePending: !!pending,
   });
-  const legend = legendFor({ humanTurn, mode: mode ? mode.kind : 'none', squareKind: overlay.reach ? 'move' : overlay.area ? 'area' : 'other', threat: !!overlay.threat, range: !!overlay.range, blocked: !!overlay.blocked?.size, lines: overlay.threatLines?.length ? { aoo: overlay.threatLines.some((l) => l.kind === 'aoo'), reach: overlay.threatLines.some((l) => l.kind === 'reach') } : undefined });
+  const legend = legendFor({ humanTurn, mode: mode ? mode.kind : 'none', far: !!overlay.farBand?.size, squareKind: overlay.step ? 'step' : overlay.reach ? 'move' : overlay.area ? 'area' : 'other', threat: !!overlay.threat, range: !!overlay.range, blocked: !!overlay.blocked?.size, lines: overlay.threatLines?.length ? { aoo: overlay.threatLines.some((l) => l.kind === 'aoo'), reach: overlay.threatLines.some((l) => l.kind === 'reach') } : undefined });
 
   const confirmOn = needsConfirm(settings, aids);
   /** One step back (Esc, or right-click on the map): rule card → aim → card → menu. False when already at the top. */
@@ -337,7 +368,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     if (ruleCard) setRuleCard(null);
     else if (aim) setAim(null);
     else if (aimSquare) setAimSquare(null);
-    else if (mode || pending) { setMode(null); setPending(null); }
+    else if (mode || pending) { setMode(null); setPending(null); if (cascade && cmd === 'act' && lastFly.current) setFly(lastFly.current); }
+    else if (fly) { if (fly !== 'groups') setFly('groups'); else { setFly(null); setCmd('top'); } setFlyHint(null); }
     else if (cmd !== 'top') setCmd('top');
     else return false;
     return true;
@@ -357,17 +389,18 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       return doAct({ type: 'maneuver', maneuver: 'reposition', target: foe.id, to: p });
     }
     if (mode?.kind !== 'square' || !overlay.reach) return;
+    p = anchorFor(overlay.reach, p, footprint(st.combatants[st.turn.actorId].sb.size), st.combatants[st.turn.actorId].pos) ?? p; // M1
     const r = overlay.reach.get(key(p));
     if (!r) return;
     const id = mode.entry.id;
     if (id === 'step') return doAct({ type: 'step', to: p });
-    const path = pathTo(overlay.reach, p);
+    const path = id === 'run' ? runPath(st.combatants[st.turn.actorId], p) : pathTo(overlay.reach, p);
     if (!path) return;
     if (r.provokes > 0 && settings.confirmProvoke && !(pending && key(pending.pos) === key(p))) {
       setPending({ pos: p, path, provokes: r.provokes });
       return;
     }
-    doAct(id === 'withdraw' ? { type: 'withdraw', path } : { type: 'move', path });
+    doAct(moveAction(id, path));
   };
 
   const onToken = (id: string) => {
@@ -524,8 +557,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       if ((ev.key === 't' || ev.key === 'T') && charges > 0 && cmd === 'top' && !mode) { ev.preventDefault(); setRewindOpen((v) => !v); return; }
       if (cmd === 'top' && /^[1-4]$/.test(ev.key)) {
         ev.preventDefault();
-        if (ev.key === '1' && top.move.lit) openCmd('move');
-        else if (ev.key === '2' && top.act.lit) openCmd('act');
+        if (ev.key === '1' && top.move.lit) openCmd('move')
+        else if (ev.key === '2' && top.act.lit) { if (cascade) { setMode(null); setCmd('act'); setFly('groups'); lastFly.current = 'groups'; } else openCmd('act'); }
         else if (ev.key === '3') doAct({ type: 'endTurn' });
         else if (ev.key === '4') openSheet(actor.id);
         return;
@@ -574,7 +607,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       }
       if (ev.key === 'Enter' && pending && !(el && el.tagName === 'BUTTON')) {
         // the provoke warning is showing: Enter = "Move anyway" (Esc = Cancel)
-        ev.preventDefault(); doAct(mode?.entry.id === 'withdraw' ? { type: 'withdraw', path: pending.path } : { type: 'move', path: pending.path }); return;
+        ev.preventDefault(); doAct(moveAction(mode?.entry.id ?? 'move', pending.path)); return;
       }
       if (ev.key === 'Enter' && kb && hover && mode && !(el && el.tagName === 'BUTTON' && !el.classList.contains('action-card'))) {
         ev.preventDefault();
@@ -633,23 +666,59 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   // a figure the chosen card can't be used on: say why in the tile box (D8 phase 2)
   const blockedWhy = mode?.kind === 'target' && hover ? (mode.entry.targets ?? []).find((t) => !t.ok && t.targetId === figureAt(hover))?.reason : undefined;
   const hoverLabel = hover ? squareLabel(arena, hover) : '';
-  const hoverReach = hover && overlay.reach?.get(key(hover));
+  const hoverAnchor = hover && overlay.reach ? anchorFor(overlay.reach, hover, footprint(actor.sb.size), actor.pos) : null;
+  const hoverReach = hoverAnchor && overlay.reach?.get(key(hoverAnchor));
   const againId = humanTurn ? lastCard.current[actor.id] : undefined;
   const again = againId ? menu.find((e) => e.id === againId && e.available) : undefined;
   const repeatLast = () => { if (!again) return; openCmd('act'); onMenu(again); };
   // D8 phase 4: the same four commands as the deck's menu, beside the acting figure (FFT: the menu opens next to the unit)
-  const floatMenu = settings.floatMenu && humanTurn && !st.over && cmd === 'top' && !mode && !pending && !curtain && !settings.battleTour ? (
-    <nav className="actor-menu" aria-label={`${actor.sb.name}: commands`}>
-      <div className="am-title">{actor.sb.name}</div>
-      {again && <button className="again" title={`Pick “${again.label}” again`} onClick={repeatLast}>↻ {again.label} <kbd>R</kbd></button>}
-      <button disabled={!top.move.lit} title={top.move.reason ?? 'Move, 5-foot step, withdraw, stand up'} onClick={() => openCmd('move')}>Move <kbd>1</kbd>{!top.move.lit && <small>{top.move.reason}</small>}</button>
-      <button disabled={!top.act.lit} title={top.act.reason ?? 'Attack, maneuvers, magic, items and more'} onClick={() => openCmd('act')}>Act ▸ <kbd>2</kbd>{!top.act.lit && <small>{top.act.reason}</small>}</button>
-      <button className={!top.move.lit && !top.act.lit ? 'hot' : ''} onClick={() => doAct({ type: 'endTurn' })}>End turn <kbd>3</kbd></button>
-      <button onClick={() => openSheet(actor.id)}>Status <kbd>4</kbd></button>
-      {undo?.ok && <button onClick={undoMove}>↶ Undo move <kbd>U</kbd></button>}
-      {charges > 0 && <button className="rewind" disabled={!rewindLeft} title={rewindLeft ? 'Go back to the start of one of your recent turns' : 'No rewinds left this bout'} onClick={() => setRewindOpen(true)}>⟲ Rewind {rewindLeft}/{charges} <kbd>T</kbd></button>}
-    </nav>
+  // FFT: Move lights its squares at once with no window in the way; the other movement cards are under Act ▸ Movement
+  const flyShown = cascade && !!fly && !mode;
+  const flyEntries = fly && fly !== 'groups' ? menu.filter((e) => deckTab(e) === fly && (e.available || e.pinned)) : [];
+  const pickFly = (e: MenuEntry) => {
+    setFlyHint(null);
+    setFly(null); setCmd('act'); setTab(deckTab(e));
+    onMenu(e);
+  };
+  const floatMenu = settings.floatMenu && humanTurn && !st.over && ((cmd === 'top' && !mode) || flyShown) && !pending && !curtain && !settings.battleTour ? (
+    <div className="actor-menu-row">
+      <nav className="actor-menu" aria-label={`${actor.sb.name}: commands`}>
+        <div className="am-title">{actor.sb.name}</div>
+        {again && <button className="again" title={`Pick “${again.label}” again`} onClick={repeatLast}>↻ {again.label} <kbd>R</kbd></button>}
+        <button disabled={!top.move.lit} title={top.move.reason ?? 'Move, 5-foot step, withdraw, stand up'} onClick={() => openCmd('move')}>Move <kbd>1</kbd>{!top.move.lit && <small>{top.move.reason}</small>}</button>
+        <button disabled={!top.act.lit} title={top.act.reason ?? 'Attack, maneuvers, magic, items and more'} className={fly ? 'hot' : ''} onClick={() => { if (cascade) { setMode(null); setPending(null); setAim(null); setCmd('act'); setFly('groups'); lastFly.current = 'groups'; } else openCmd('act'); }}>Act ▸ <kbd>2</kbd>{!top.act.lit && <small>{top.act.reason}</small>}</button>
+        <button className={!top.move.lit && !top.act.lit ? 'hot' : ''} onClick={() => doAct({ type: 'endTurn' })}>End turn <kbd>3</kbd></button>
+        <button onClick={() => openSheet(actor.id)}>Status <kbd>4</kbd></button>
+        {undo?.ok && <button onClick={undoMove}>↶ Undo move <kbd>U</kbd></button>}
+        {charges > 0 && <button className="rewind" disabled={!rewindLeft} title={rewindLeft ? 'Go back to the start of one of your recent turns' : 'No rewinds left this bout'} onClick={() => setRewindOpen(true)}>⟲ Rewind {rewindLeft}/{charges} <kbd>T</kbd></button>}
+      </nav>
+      {flyShown && (
+        <nav className="actor-menu am-groups" aria-label="Act: groups">
+          <div className="am-title">Act</div>
+          {deck.tabs.filter((tb) => tb.total > 0).map((tb) => (
+            <button key={tb.id} className={fly === tb.id ? 'hot' : ''} disabled={!tb.lit} onClick={() => { setFly(tb.id); lastFly.current = tb.id; }} onMouseEnter={() => tb.lit && fly !== tb.id && (setFly(tb.id), lastFly.current = tb.id)}>
+              {tb.icon} {tb.id === 'move' ? 'Movement' : tb.label} <kbd>{tb.lit}</kbd>
+            </button>
+          ))}
+        </nav>
+      )}
+      {flyShown && fly && fly !== 'groups' && (
+        <nav className="actor-menu am-cards" aria-label={`${fly}: actions`}>
+          <div className="am-title">{fly === 'move' ? 'Movement' : DECK_TABS.find((x) => x.id === fly)?.label}</div>
+          <div className="am-list">
+            {flyEntries.map((e) => (
+              <button key={e.id} disabled={!e.available} onClick={() => pickFly(e)} onMouseEnter={() => setFlyHint(e)} onFocus={() => setFlyHint(e)}>
+                {e.label} <kbd>{e.cost}</kbd>{!e.available && e.reason && <small>{e.reason}</small>}
+              </button>
+            ))}
+            {!flyEntries.length && <div className="small muted">Nothing here right now.</div>}
+          </div>
+          {flyHint && flyEntries.includes(flyHint) && <div className="am-desc">{flyHint.hint}</div>}
+        </nav>
+      )}
+    </div>
   ) : null;
+  const flyCols = !flyShown ? 1 : fly === 'groups' ? 2 : 3;
 
   // Interleave local feedback (errors, /help) at the point in the log where it happened.
   const entries: ({ type: 'log'; e: LogEntry } | { type: 'local'; m: LocalMsg })[] = [];
@@ -694,6 +763,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       <section className="map-wrap panel">
         <div className={`map-stage${fast ? ' pops-fast' : ''}`}>
         <div className="map-status">
+          <span className="arena-plate" title="The arena you are fighting in">🏟 Arena {arena.number}: {arena.name}</span>
           {settings.promptPill ? <span className={`prompt-pill${st.over ? ' over' : humanTurn ? ' mine' : ''}`} role="status" aria-live="polite">{prompt}</span>
             : st.over ? <b>{st.over.reason}</b> : humanTurn ? <span><b>{actor.sb.name}</b>, your turn.{mode ? ` ${mode.entry.label}: ${mode.kind === 'target' ? 'click a highlighted foe.' : 'click a square.'}` : ''}</span> : <span><b>{actor.sb.name}</b> is acting…</span>}
           <span className="spacer" />
@@ -713,7 +783,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
             onPointerDown={() => setFast(true)} onPointerUp={() => setFast(false)} onPointerLeave={() => setFast(false)} onPointerCancel={() => setFast(false)}
             onContextMenu={(e) => e.preventDefault()}>⏩ Hold to speed up</button>
         )}
-        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={floatMenu} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} />
+        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={floatMenu} actorMenuCols={flyCols} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} statusPlates={settings.statusWords} />
         <div className="map-under">
           {(hints.length > 0 || legend.length > 0) && <div className={`key-hints${settings.mapColours === 'colourblind' ? ' cb' : ''}`}>{settings.mapColours !== 'classic' && legend.map((l) => <span key={l} className="legend"><i className={`sw sw-${l}`} aria-hidden />{LEGEND_TEXT[l]}</span>)}{hints.map((h) => <span key={h}>{h}</span>)}</div>}
           {/* Always present, fixed size: if it appeared only on hover, the map box would shrink under the mouse and
@@ -737,7 +807,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         {pending && (
           <div className="confirm-bar">
             ⚠ Moving to {squareLabel(arena, pending.pos)} leaves a threatened square — you will provoke {pending.provokes > 1 ? 'attacks' : 'an attack'} of opportunity.
-            <button className="danger" onClick={() => doAct(mode?.entry.id === 'withdraw' ? { type: 'withdraw', path: pending.path } : { type: 'move', path: pending.path })}>Move anyway</button>
+            <button className="danger" onClick={() => doAct(moveAction(mode?.entry.id ?? 'move', pending.path))}>Move anyway</button>
             <button className="ghost" onClick={() => setPending(null)}>Cancel</button>
           </div>
         )}
@@ -998,6 +1068,19 @@ function Result({ st, scene, onRematch, onExit, onClose, onFinish, onRewind, rew
         {scene && <VictoryScene outcome={outcome} hue={hero?.sb.portrait.hue ?? 210} kind={spriteFor(hero?.sheet?.classId, hero?.monster?.id)} team={hero?.team ?? 'A'} />}
         <h2>{outcome === 'draw' ? 'A draw' : outcome === 'defeat' ? 'Defeat' : 'Victory!'}</h2>
         <p>{st.over?.reason} ({st.round} round{st.round === 1 ? '' : 's'})</p>
+        {(() => {
+          // B3: name the blow that decided it (an AoO gets its reason), with the moments before it
+          const d = decidingBlow(st);
+          if (!d) return null;
+          return (
+            <div className="deciding">
+              <div className="deciding-head">{d.aoo ? '⚡ Decided by an attack of opportunity' : 'The deciding blow'}</div>
+              {d.aoo && <div className="deciding-why">{d.aoo}</div>}
+              <div className="deciding-line">{d.line}</div>
+              {d.before.length > 0 && <details><summary>Just before</summary>{d.before.map((l, i) => <div key={i} className="small muted">{l}</div>)}</details>}
+            </div>
+          );
+        })()}
         <table className="rewards">
           <thead><tr><th>Gladiator</th><th>Result</th><th>XP</th><th>Gold</th></tr></thead>
           <tbody>

@@ -1,4 +1,4 @@
-import { arenaOf, current, enemiesOf, profileOf, reachableSquares, movementBudget, type Action, type BattleState, type Combatant } from '../engine/combat';
+import { arenaOf, current, enemiesOf, profileOf, reachableSquares, runSquares, runSpeed, movementBudget, type Action, type BattleState, type Combatant } from '../engine/combat';
 import { parseSquare } from '../engine/data/arenas';
 import { pathTo } from '../engine/grid';
 import { castableSpells } from '../engine/magic';
@@ -8,7 +8,7 @@ import { DIRTY_TRICKS, type DirtyTrick, type ManeuverId } from '../engine/maneuv
 export const HELP = [
   'Commands (or just type to speak in character):',
   '  /attack <foe> · /full <foe> · /charge <foe> · /trip <foe>',
-  '  /move <square> · /step <square> · /withdraw <square>   e.g. /move H7',
+  '  /move <square> · /step <square> · /withdraw <square> · /double <square> · /run <square>   e.g. /move H7',
   '  /draw <weapon> · /defend · /stand · /pa on|off · /ce on|off · /defensive on|off',
   '  /cast <spell> [on <creature> | at <square>] · /channel   e.g. /cast fireball at K8',
   '  /feint <foe> · /hide · /search · /use <item> [on <foe>]   e.g. /use tanglefoot on Brannoc',
@@ -61,14 +61,20 @@ export function parseCommand(st: BattleState, input: string): Action | string {
       if (cmd.startsWith('f')) return { type: 'fullAttack', target: foe.id, weapon: wield.key };
       return { type: 'attack', target: foe.id, weapon: wield.key };
     }
-    case 'move': case 'm': case 'withdraw': {
+    case 'run': {
       const p = square();
       if (!p) return `"${arg}" is not a square on this map (e.g. H7).`;
-      const withdraw = cmd === 'withdraw';
-      const budget = withdraw ? c.sb.speed * 2 : movementBudget(st, c);
+      if (!runSquares(st, c).has(`${p.x},${p.y}`)) return `Can't run to ${arg.toUpperCase()} (straight line, up to ${runSpeed(c)} ft, nothing in the way).`;
+      return { type: 'run', to: p };
+    }
+    case 'move': case 'm': case 'withdraw': case 'double': case 'doublemove': {
+      const p = square();
+      if (!p) return `"${arg}" is not a square on this map (e.g. H7).`;
+      const withdraw = cmd === 'withdraw', double = cmd.startsWith('double');
+      const budget = withdraw || double ? c.sb.speed * 2 : movementBudget(st, c);
       const path = pathTo(reachableSquares(st, c, budget, true, withdraw), p);
       if (!path) return `Can't reach ${arg.toUpperCase()} this turn.`;
-      return withdraw ? { type: 'withdraw', path } : { type: 'move', path };
+      return withdraw ? { type: 'withdraw', path } : double ? { type: 'doubleMove', path } : { type: 'move', path };
     }
     case 'cast': case 'c': {
       // /cast <spell name> [on <foe>|at <square>]

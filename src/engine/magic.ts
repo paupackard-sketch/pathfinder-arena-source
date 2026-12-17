@@ -225,7 +225,7 @@ export function useDomainPower(st: BattleState, c: Combatant, power: DomainPower
 
 // ---------------- saves ----------------
 
-export function rollSave(st: BattleState, rng: Rng, c: Combatant, type: 'fort' | 'ref' | 'will', dc: number, vs?: SaveVs): { ok: boolean; line: string } {
+export function rollSave(st: BattleState, rng: Rng, c: Combatant, type: 'fort' | 'ref' | 'will', dc: number, vs?: SaveVs): { ok: boolean; line: string; said?: string } {
   const r = rng.die(20);
   // Racial bonuses against some effects (Hardy, Elven immunities, Illusion resistance, Fearless).
   const race = specialSaveBonus(c, vs);
@@ -239,7 +239,10 @@ export function rollSave(st: BattleState, rng: Rng, c: Combatant, type: 'fort' |
   const ok = viaSong || r === 20 || (r !== 1 && total >= dc);
   const used = c.effects.filter((e) => e.flags?.dischargeOnSave);
   if (used.length) { c.effects = c.effects.filter((e) => !e.flags?.dischargeOnSave); refreshStats(st, c); }
-  return { ok, line: `${c.sb.name} ${type === 'fort' ? 'Fort' : type === 'ref' ? 'Reflex' : 'Will'} DC ${dc}: (${r})${bonus >= 0 ? '+' : ''}${bonus}${race ? ` (incl. +${race.value} ${race.source})` : ''}${charm ? ` (incl. +${charm} charmed life)` : ''} = ${total}${song && song.check > total ? ` — ${song.name}'s Perform check ${song.check} replaces it` : ''} ${ok ? '✔' : '✘'}` };
+  // B4 (playtest 2026-12-17): every save shows its result over the figure, and a sentence says the numbers.
+  pop(st, c, ok ? 'Saved!' : 'Failed save', 'info');
+  const said = `${type === 'fort' ? 'Fortitude' : type === 'ref' ? 'Reflex' : 'Will'} save ${viaSong ? `${song!.check} (${song!.name}'s song)` : total} vs DC ${dc}${r === 20 ? ', natural 20' : r === 1 ? ', natural 1' : ''}`;
+  return { ok, said, line: `${c.sb.name} ${type === 'fort' ? 'Fort' : type === 'ref' ? 'Reflex' : 'Will'} DC ${dc}: (${r})${bonus >= 0 ? '+' : ''}${bonus}${race ? ` (incl. +${race.value} ${race.source})` : ''}${charm ? ` (incl. +${charm} charmed life)` : ''} = ${total}${song && song.check > total ? ` — ${song.name}'s Perform check ${song.check} replaces it` : ''} ${ok ? '✔' : '✘'}` };
 }
 
 /** The best Perform check of a Countersong (sonic / language-dependent effects) or Distraction (pattern / figment) running within 30 ft of `c`. */
@@ -699,7 +702,7 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
           lines.push(`${t.sb.name} weakens (−${pen} Str).`);
           continue;
         }
-        if (s.ok && !(eff.kind === 'condition' && eff.onSave)) { lines.push(`${t.sb.name} resists.`); continue; }
+        if (s.ok && !(eff.kind === 'condition' && eff.onSave)) { lines.push(`${t.sb.name} resists (${s.said ?? 'saved'}).`); continue; }
         if (eff.kind === 'colorSpray') {
           if (t.sb.hd <= 2) { const r = rng.die(4) + rng.die(4); addSongFx(st, t, spell, dc, condition('unconsciousFx', r, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} collapses, unconscious for ${r} rounds!`); }
           else if (t.sb.hd <= 4) { const r = rng.die(4); addSongFx(st, t, spell, dc, condition('blinded', r, spell.name, { spellLevel: level, cl })); addSongFx(st, t, spell, dc, condition('stunned', r, spell.name, { spellLevel: level, cl })); lines.push(`${t.sb.name} is blinded and stunned for ${r} round${r === 1 ? '' : 's'}!`); }
@@ -718,7 +721,7 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
         if (spell.id === 'slow') fx.mods = [...fx.mods, { target: 'attack', value: -1, type: 'untyped', source: 'Slow' }, { target: 'ac', value: -1, type: 'untyped', source: 'Slow' }, { target: 'ref', value: -1, type: 'untyped', source: 'Slow' }];
         addSongFx(st, t, spell, dc, fx);
         if (spell.immunityRounds) addEffect(st, t, { id: `${spell.id}_immune`, name: `Immune to ${spell.name}`, source: spell.name, mods: [], rounds: spell.immunityRounds, total: spell.immunityRounds });
-        lines.push(`${t.sb.name} is ${fx.name.toLowerCase()}${Number.isFinite(rounds) ? ` for ${rounds} round${rounds === 1 ? '' : 's'}` : ''}!`);
+        lines.push(`${t.sb.name} is ${fx.name.toLowerCase()}${Number.isFinite(rounds) ? ` for ${rounds} round${rounds === 1 ? '' : 's'}` : ''}${s.said ? ` (failed: ${s.said})` : ''}!`);
       }
       text += ` ${lines.join(' ') || 'Nothing happens.'}`;
       insertLog(st, at, { kind: 'narration', actor: c.id, text, mech, sfx: lines.some((l) => /!$/.test(l)) ? 'crit' : 'miss' });

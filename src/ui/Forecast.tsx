@@ -1,6 +1,7 @@
 // Battle forecast strip (BATTLE_UI_TACTICS_PLAN.md, build step 1): your panel, the odds box, the target's panel.
 // Interface idea from the tactics genre (attacker | forecast | defender); our own layout and art.
 import { hostile, hpBarForViewer, hpForViewer, isConscious, targetAC, cmdFor, type BattleState, type Combatant } from '../engine/combat';
+import { statusWords } from './statusWords';
 import type { MenuEntry, TargetPreview } from '../engine/preview';
 import { Portrait } from './Portrait';
 
@@ -48,7 +49,7 @@ export function UnitCard({ st, c, viewer, loss, role }: { st: BattleState; c: Co
   const after = loss !== undefined && !hidden ? c.hp - loss : undefined;
   const ac = targetAC(st, null, c, null).ac;
   const touch = targetAC(st, null, c, null, {}, true).ac;
-  const conds = c.effects.filter((e) => !e.id.endsWith('_immune')).map((e) => e.name).slice(0, 4);
+  const conds = statusWords(c).slice(0, 5); // B4: the same words as over the figure, with rounds left
   return (
     <div className={`unit-card ${tag === 'Foe' ? 'foe' : 'ally'}`} aria-label={`${sb.name} (${tag})`}>
       <div className="uc-head">
@@ -67,7 +68,7 @@ export function UnitCard({ st, c, viewer, loss, role }: { st: BattleState; c: Co
         <span>AC {ac}</span><span>touch {touch}</span><span>CMD {cmdFor(c, 'trip').cmd - sb.cmdTripBonus}</span>
         <span>Fort {sgn(sb.saves.fort)}</span><span>Ref {sgn(sb.saves.ref)}</span><span>Will {sgn(sb.saves.will)}</span>
       </div>
-      {conds.length > 0 && <div className="uc-conds">{conds.map((n) => <span key={n} className="uc-cond">{n}</span>)}</div>}
+      {conds.length > 0 && <div className="uc-conds">{conds.map((w) => <span key={w.word} className={`uc-cond plate-${w.tone}`} title={w.what}>{w.word}{w.rounds !== undefined ? ` · ${w.rounds} rd` : ''}</span>)}</div>}
     </div>
   );
 }

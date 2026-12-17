@@ -19,6 +19,8 @@ import { Codex } from './Codex';
 import { leagueRound } from '../engine/league';
 import { afterChange, boutRecord, campaignFingerprint, campaignResumable, clearBout, discardChoices, readBout, resumeLabel, writeBout, type BoutContext, type KeyValue, type SavedBout } from './boutSave';
 import { BRAND_MARK, TITLE_LOGO } from './titleArt';
+import { boutLogId, boutLogText } from '../engine/boutLog';
+import { keepLog, sendLog } from './boutLog';
 
 /** T-O1: localStorage, or nothing when the browser won't give it. */
 const storage = (): KeyValue | null => { try { return localStorage; } catch { return null; } };
@@ -68,6 +70,24 @@ export function App() {
     if (!ls || !players.active || !boutCtx) return;
     if (afterChange(boutCtx, st) === 'clear') clearBout(players.active, ls);
     else writeBout(boutRecord(players.active, boutCtx, st, startCopy), ls);
+  };
+  // Bout log (2026-12-17): every bout's text log goes to the local log server while it runs (logs/bouts/ on this
+  // computer) and into the browser's log book (last 10 bouts) at the end, and every few seconds before that.
+  const logRef = useRef<{ key: string; id: string; started: string; timer?: ReturnType<typeof setTimeout>; kept: number } | null>(null);
+  const logBout = (st: BattleState) => {
+    const key = `${st.seed}-${restarts}`;
+    if (logRef.current?.key !== key) { if (logRef.current?.timer) clearTimeout(logRef.current.timer); logRef.current = { key, id: boutLogId(st), started: new Date().toISOString(), kept: 0 }; }
+    const L = logRef.current;
+    const kind = bout ? (bout.practice ? 'practice' : 'campaign') : family ? 'family' : 'sandbox';
+    const flush = () => {
+      L.timer = undefined;
+      const text = boutLogText(st, { kind, when: L.started, notes: [`Player: ${me?.name ?? '?'}${campaign ? ` · hero ${campaign.gladiator.name}, level ${campaign.gladiator.level}, difficulty ${campaign.difficulty}` : ''}`, restarts ? `Restarted ${restarts}×` : ''].filter(Boolean) });
+      sendLog(L.id, text);
+      const ls = storage();
+      if (ls && (st.over || Date.now() - L.kept > 5000)) { keepLog(ls, { id: L.id, playerId: players.active ?? '', at: Date.now(), title: text.split('\n')[0].replace(/^# /, ''), text, over: !!st.over }); L.kept = Date.now(); }
+    };
+    if (L.timer) clearTimeout(L.timer);
+    if (st.over) flush(); else L.timer = setTimeout(flush, 600);
   };
   const [mood, setMood] = useState<Mood>('menu');
   const unlocked = useRef(false);
@@ -269,7 +289,7 @@ export function App() {
           onExit={() => { forgetBout(); go(family ? 'campaign' : 'setup'); }}
           onOver={(humanWon) => setMood(humanWon ? 'victory' : 'defeat')}
           onFinish={bout ? finishBout : family ? finishFamily : undefined}
-          onSave={saveBout}
+          onSave={(st) => { saveBout(st); logBout(st); }}
           aids={campaign && bout ? aidsOn(campaign) : undefined}
           rewinds={rewindCharges({ humans: Object.values(battle.combatants).filter((c) => c.controller === 'human' && !c.companionOf).length, family: !!family, campaign: !!bout, practice: bout?.practice, aids: campaign && bout ? aidsOn(campaign) : undefined, params: campaign && bout ? offerParams(campaign, bout) : undefined })}
           onRewind={() => setMood('battle')}

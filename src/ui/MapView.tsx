@@ -5,6 +5,8 @@ import { PixelSprite, spriteFor } from './sprites';
 import { TERRAIN_TILE, Tile, charTile } from './tiles';
 import { ArenaTile, sandFloorFor } from './arenaTiles';
 import { cageSquares, colLabel, rowLabel } from '../engine/data/arenas';
+import { coveredSquares } from './moveSquares';
+import { plateText, statusWords } from './statusWords';
 import { footprint, key } from '../engine/grid';
 import type { Pos } from '../engine/types';
 import { ZONE_STYLE } from '../engine/zones';
@@ -31,6 +33,14 @@ export interface Overlay {
   area?: Pos[];
   aimed?: string; // the target locked by the first click (orange)
   kbCursor?: Pos; // keyboard / gamepad cursor square (white, dashed): arrows move it, Enter acts on it
+  /** M1: the mover's footprint (2 for Large): its end spaces are lit whole and the cursor covers its space. */
+  moverSize?: number;
+  /** M4: the lit squares are 5-foot steps (own colour, "5 ft" on each). */
+  step?: boolean;
+  /** M2: squares only a double move reaches, shown paler around the normal move range (not clickable here). */
+  farBand?: Set<string>;
+  /** M5: where a charge at each chargeable foe would end (the aimed one gets the full path and cursor). */
+  chargeEnds?: Pos[];
   cursor?: Pos; // tactics colours: the square under the pointer / the charge's end square (orange outline)
   range?: { near: Set<string>; far: Set<string> }; // ranged attack: within the first range increment / out to maximum range
   blocked?: Set<string>; // figures the chosen card can't be used on (greyed dotted ring; the reason shows on hover)
@@ -164,7 +174,7 @@ function useFit(vbW: number, vbH: number) {
 }
 
 
-export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides }: {
+export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1 }: {
   st: BattleState; overlay: Overlay; selectedId?: string;
   onSquare: (p: Pos) => void; onToken: (id: string) => void; onHover: (p: Pos | null) => void;
   /** Right-click on the map: go back one step (like Esc). Returns false when there was nothing to go back from (the browser menu then shows). */
@@ -173,6 +183,10 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   actorMenu?: ReactNode;
   /** Results of the latest step, floated over the tokens. */
   flash?: PopView[];
+  /** B4: status words over the figures (off: the older emoji icons). */
+  statusPlates?: boolean;
+  /** B1: how many cascading windows the actor menu has open (each about 168 px wide). */
+  actorMenuCols?: number;
   /** Pixel sprites, name tags and status icons. */
   labels?: boolean;
   /** New arena tileset, Kenney pixel tiles, or the simple drawn map. */
@@ -201,6 +215,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   const actor = st.turn.actorId;
   const pal = overlay.cb ? PAL.cb : PAL.tactics;
   const lpcOn = art === 'arena' && figures === 'lpc' && labels;
+  const [tick, setTick] = useState(0); // B4: cycles the status words
+  useEffect(() => { const id = setInterval(() => setTick((n) => n + 1), 1300); return () => clearInterval(id); }, []);
   const EXTRA = lpcOn ? 20 : 0; // room above the top row for the taller LPC figures
   const { box, fit } = useFit(W, H + EXTRA);
   const levels = fit ? zoomLevels(fit.cell, fit.cw, fit.ch) : [CELL];
@@ -363,9 +379,19 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const [x, y] = k.split(',').map(Number);
         return <rect key={`t${k}`} x={PAD + x * CELL} y={PAD + y * CELL} width={CELL} height={CELL} fill="#b8432f" opacity="0.22" pointerEvents="none" />;
       })}
-      {overlay.reach && [...overlay.reach].map(([k, r]) => {
+      {overlay.farBand && [...overlay.farBand].map((k) => {
         const [x, y] = k.split(',').map(Number);
-        if (x === st.combatants[actor]?.pos.x && y === st.combatants[actor]?.pos.y) return null;
+        return <rect key={`fb${k}`} pointerEvents="none" x={PAD + x * CELL + 3} y={PAD + y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={4} fill={pal.move} fillOpacity={0.12} stroke={pal.moveEdge} strokeOpacity={0.35} strokeDasharray="3 3" />;
+      })}
+      {overlay.reach && [...coveredSquares(overlay.reach, overlay.moverSize ?? 1)].map(([k, r]) => {
+        const [x, y] = k.split(',').map(Number);
+        if ((overlay.moverSize ?? 1) <= 1 && x === st.combatants[actor]?.pos.x && y === st.combatants[actor]?.pos.y) return null;
+        if (overlay.step && !overlay.classic) return (
+          <g key={`r${k}`} pointerEvents="none" className="step-sq">
+            <rect x={PAD + x * CELL + 3} y={PAD + y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={6} fill="#5fe0c0" fillOpacity={0.28} stroke="#a8fff0" strokeWidth={2} strokeDasharray="5 3" />
+            <text x={PAD + x * CELL + CELL / 2} y={PAD + y * CELL + CELL / 2 + 4} className="step-label">5 ft</text>
+          </g>
+        );
         return (
           <g key={`r${k}`} pointerEvents="none">
             <rect x={PAD + x * CELL + 2} y={PAD + y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} {...(overlay.classic ? { fill: r.provokes ? '#d4882c' : '#4f9e6a', opacity: 0.33, stroke: r.provokes ? '#d4882c' : '#4f9e6a' } : { fill: pal.move, fillOpacity: 0.3, stroke: r.provokes ? pal.provoke : pal.moveEdge, strokeWidth: r.provokes ? (overlay.cb ? 3 : 2) : 1, strokeOpacity: 0.9 })} />
@@ -384,8 +410,9 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         <polyline pointerEvents="none" points={overlay.path.map((p) => `${PAD + p.x * CELL + CELL / 2},${PAD + p.y * CELL + CELL / 2}`).join(' ')} fill="none" stroke="#f3e6c8" strokeWidth={3} strokeDasharray="6 5" opacity={0.9} />
       )}
       {overlay.kbCursor && <rect pointerEvents="none" x={PAD + overlay.kbCursor.x * CELL + 2} y={PAD + overlay.kbCursor.y * CELL + 2} width={CELL - 4} height={CELL - 4} fill="#ffffff" fillOpacity={0.12} stroke="#ffffff" strokeWidth={2} strokeDasharray="6 3" className="kb-cursor" />}
-      {overlay.cursor && !overlay.pending && <rect pointerEvents="none" x={PAD + overlay.cursor.x * CELL + 1} y={PAD + overlay.cursor.y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="none" stroke={pal.aimed} strokeWidth={2.5} />}
-      {overlay.pending && <rect pointerEvents="none" x={PAD + overlay.pending.x * CELL} y={PAD + overlay.pending.y * CELL} width={CELL} height={CELL} fill="none" stroke={overlay.classic ? '#f3e6c8' : pal.aimed} strokeWidth={3} />}
+      {overlay.chargeEnds?.map((p) => <rect key={`ce${p.x},${p.y}`} pointerEvents="none" x={PAD + p.x * CELL + 3} y={PAD + p.y * CELL + 3} width={(overlay.moverSize ?? 1) * CELL - 6} height={(overlay.moverSize ?? 1) * CELL - 6} rx={3} fill={pal.aimed} fillOpacity={0.18} stroke={pal.aimed} strokeOpacity={0.7} strokeDasharray="4 3" />)}
+      {overlay.cursor && !overlay.pending && <rect pointerEvents="none" x={PAD + overlay.cursor.x * CELL + 1} y={PAD + overlay.cursor.y * CELL + 1} width={(overlay.moverSize ?? 1) * CELL - 2} height={(overlay.moverSize ?? 1) * CELL - 2} fill="none" stroke={pal.aimed} strokeWidth={2.5} />}
+      {overlay.pending && <rect pointerEvents="none" x={PAD + overlay.pending.x * CELL} y={PAD + overlay.pending.y * CELL} width={(overlay.moverSize ?? 1) * CELL} height={(overlay.moverSize ?? 1) * CELL} fill="none" stroke={overlay.classic ? '#f3e6c8' : pal.aimed} strokeWidth={3} />}
 
       {/* tokens */}
       {Object.values(st.combatants).map((c) => {
@@ -407,8 +434,9 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const footY = PAD + c.pos.y * CELL + 36; // feet of an LPC figure
         const topY = lpcFig ? cy - r - 24 : cy - r; // above the head for label stacks
         const sideBox = viewer && !hidden && !down && !dormant ? { tag: sideTag(c, viewer) } : null;
+        const held = statusPlates && c.effects.some((e) => e.flags?.helpless || e.flags?.noActions);
         return (
-          <g key={c.id} className={`token ${isTarget ? `targetable${overlay.classic ? '' : overlay.aimed === c.id ? ' tgt-aimed' : ' tgt-tactics'}` : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : 1}
+          <g key={c.id} className={`token ${held ? 'held ' : ''}${isTarget ? `targetable${overlay.classic ? '' : overlay.aimed === c.id ? ' tgt-aimed' : ' tgt-tactics'}` : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : isActor && overlay.reach && (overlay.moverSize ?? 1) > 1 ? 0.6 : 1}
             onClick={(e) => { e.stopPropagation(); onToken(c.id); }} style={{ cursor: 'pointer' }}>
             {sideBox && <rect x={PAD + c.pos.x * CELL} y={PAD + c.pos.y * CELL} width={n * CELL} height={n * CELL} fill={sideBox.tag === 'Foe' ? '#d9573f' : '#5b93d6'} opacity={0.3} pointerEvents="none" className="side-tint" />}
             {lpcFig ? (<>
@@ -437,8 +465,14 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               </text>
             )}
             </>)}
-            {labels && statusIcons(c).length > 0 && <text x={cx + r - 2} y={lpcFig ? topY + 6 : cy - r + 4} className="status-icons">{statusIcons(c).slice(0, 3).join('')}</text>}
-            {proneBadge && <text x={cx} y={topY - 3} className="badge">PRONE</text>}
+            {!statusPlates && labels && statusIcons(c).length > 0 && <text x={cx + r - 2} y={lpcFig ? topY + 6 : cy - r + 4} className="status-icons">{statusIcons(c).slice(0, 3).join('')}</text>}
+            {!statusPlates && proneBadge && <text x={cx} y={topY - 3} className="badge">PRONE</text>}
+            {statusPlates && !hidden && !dormant && (() => {
+              // B4: one status word over the head, cycling through them, coloured by kind
+              const words = statusWords(c); const p = plateText(words, tick);
+              if (!p) return null;
+              return <text x={cx} y={topY - 3} className={`status-plate plate-${p.tone}`}><title>{words.map((w) => `${w.word}${w.rounds !== undefined ? ` (${w.rounds} rd)` : ''}: ${w.what}`).join('\n')}</title>{p.text}</text>;
+            })()}
             {!hidden && aimTags?.[c.id] && (() => {
               const w = aimTags[c.id].length * 7 + 10, ty = topY - (isActor ? 26 : (proneBadge ? 20 : 8));
               return (
@@ -534,20 +568,23 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const t = st.combatants[p.target];
         if (!t || (t.controller !== 'human' && hasFlag(t.effects, 'invisible'))) return null; // don't give away a hidden foe
         const n = footprint(t.sb.size);
-        const before = flash.slice(0, i).filter((q) => q.target === p.target).length;
-        const x = PAD + (t.pos.x + n / 2) * CELL, y = PAD + t.pos.y * CELL - 4 - before * 15 - (lpcOn && n === 1 && lpcFigureFor(t.sheet?.classId, t.monster?.id) ? 24 : 0);
+        const plate = p.tone === 'action' || p.tone === 'aoo';
+        const before = flash.slice(0, i).filter((q) => q.target === p.target && (q.tone === 'action' || q.tone === 'aoo') === plate).length;
+        // B2: the action's name (or an AoO) is a plate under the figure, the results rise above it
+        const x = PAD + (t.pos.x + n / 2) * CELL, y = plate ? PAD + (t.pos.y + n) * CELL + 14 + before * 16 : PAD + t.pos.y * CELL - 4 - before * 15 - (lpcOn && n === 1 && lpcFigureFor(t.sheet?.classId, t.monster?.id) ? 24 : 0);
+        if (plate) return <text key={`pop${p.id}`} x={x} y={y} className={`map-plate plate-${p.tone}`}>{p.text}</text>;
         return <text key={`pop${p.id}`} x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text>;
       })}
       {actorMenu && st.combatants[actor] && (() => {
         // counter-scale so the menu keeps its CSS size at every zoom; flip to the left / upwards near the edges
         const c = st.combatants[actor], n = footprint(c.sb.size), k = 1 / (scale || 1);
-        const w = 168 * k, h = 190 * k;
+        const w = (168 * actorMenuCols + 4 * (actorMenuCols - 1)) * k, h = (actorMenuCols > 1 ? 300 : 190) * k;
         const right = PAD + (c.pos.x + n) * CELL + 6 * k, left = PAD + c.pos.x * CELL - 6 * k - w;
         const x = right + w <= W ? right : Math.max(0, left);
         const y = Math.max(-EXTRA, Math.min(PAD + c.pos.y * CELL - 10 * k, H - h));
         return (
           <foreignObject x={x} y={y} width={w} height={h} className="actor-menu-fo">
-            <div className="actor-menu-wrap" style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: 168 }}
+            <div className="actor-menu-wrap" style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: 168 * actorMenuCols + 4 * (actorMenuCols - 1) }}
               onClick={(e) => e.stopPropagation()} onMouseMove={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}>
               {actorMenu}

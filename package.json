@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "publish-source": "node tools/publish-source.mjs"
+    "publish-source": "node tools/publish-source.mjs",
+    "sim": "vite-node tools/sim.ts --"
   },
   "dependencies": {
     "@tonejs/midi": "2.0.28",

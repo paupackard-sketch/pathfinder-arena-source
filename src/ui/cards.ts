@@ -310,6 +310,10 @@ export const RULE_CARDS: Omit<CardData, 'kind' | 'tags'>[] = [
     text: 'Move up to your speed. Leaving a square an enemy threatens provokes an attack of opportunity. Standing up, drawing a weapon and picking up an item are move actions too.' },
   { id: 'rule:weapons-in-hand', title: 'Drop or draw a weapon', tile: 104, typeLine: 'Free action / move action', stats: [['Drop', 'free, no AoO'], ['Draw', 'move action'], ['BAB +1', 'draw as part of a move']],
     text: 'Dropping what you hold is a free action and provokes no attack of opportunity; it lands in your square, and picking it up again is a move action that provokes. Drawing a weapon is a move action; with base attack bonus +1 or more you can draw it as part of a regular move. With BAB +1 you can also draw while charging, if the charge is no longer than your speed.' },
+  { id: 'rule:double_move', title: 'Double move', tile: 66, typeLine: 'Move action + standard action', stats: [['Distance', 'up to 2× speed']],
+    text: 'Use your standard action as a second move action and move up to double your speed in one go. Leaving threatened squares provokes, but each foe gets at most one attack of opportunity for your movement in a round.' },
+  { id: 'rule:run', title: 'Run', tile: 66, typeLine: 'Full-round action', stats: [['Distance', '4× speed (3× in heavy armour)'], ['AC', 'lose Dex bonus until your next turn']],
+    text: 'Move up to four times your speed in a straight line (three times in heavy armour). No 5-foot step, no difficult terrain, and you must see where you are going. You lose your Dexterity bonus to AC until your next turn unless you have the Run feat. Leaving threatened squares provokes.' },
   { id: 'rule:withdraw', title: 'Withdraw', tile: 66, typeLine: 'Full-round action', stats: [['Distance', 'up to 2× speed']],
     text: 'Move up to double your speed. Leaving the square you start in does not provoke from foes you can see; leaving any later threatened square still does.' },
   { id: 'rule:feint', title: 'Feint', tile: 85, typeLine: 'Standard action (move with Improved Feint)', stats: [['Check', 'Bluff vs 10 + BAB + Wis'], ['Or', '10 + Sense Motive, if higher']],
@@ -331,6 +335,8 @@ export function cardIdForMenu(menuId: string): string {
     case 'move': case 'standUp': case 'pick': return 'rule:move';
     case 'draw': case 'drop': return 'rule:weapons-in-hand';
     case 'withdraw': return 'rule:withdraw';
+    case 'doubleMove': return 'rule:double_move';
+    case 'run': return 'rule:run';
     case 'totalDefense': return 'rule:defensive';
     case 'feint': return 'rule:feint';
     case 'hide': case 'search': return 'rule:stealth';
@@ -418,7 +424,7 @@ export function menuIcon(id: string, group?: string): number {
     case 'charge': return 106;
     case 'flurry': case 'ki': case 'stun': case 'ko': return 88;
     case 'cdg': return 103;
-    case 'move': case 'withdraw': case 'step': case 'stand': case 'edge': return 66;
+    case 'move': case 'withdraw': case 'doubleMove': case 'run': case 'step': case 'stand': case 'edge': return 66;
     case 'total': case 'shake': return 102;
     case 'cast': case 'sla': case 'recall': case 'sc': return spellIcon();
     case 'channel': case 'smite': return 115;

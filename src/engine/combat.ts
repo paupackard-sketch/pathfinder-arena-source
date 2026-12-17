@@ -4,7 +4,7 @@ import { diceAvg, diceMax, fmtDice, rollDice } from './dice';
 import { scaleLion } from './data/monsters';
 import { RACES } from './data/races';
 import { hasTrait } from './data/traits';
-import { WEAPONS } from './data/items';
+import { ARMORS, WEAPONS } from './data/items';
 import { FAMILIARS, familiarMonster, hasFamiliar } from './data/familiars';
 import { COMPANIONS, companionMonster } from './data/companions';
 import { CLASSES, rageRounds, ragePowersAt, saveFor } from './data/classes';
@@ -45,7 +45,7 @@ import { conjureIceArmor } from './magic';
 export type Team = 'A' | 'B' | 'beast';
 export type AiIntel = 'novice' | 'beast' | 'brute' | 'tactician' | 'mastermind';
 
-export type CondId = 'prone' | 'totalDefense' | 'charging' | 'fightingDefensively' | 'stable' | 'dead' | 'ferocity' | 'withdrawing';
+export type CondId = 'prone' | 'totalDefense' | 'charging' | 'fightingDefensively' | 'stable' | 'dead' | 'ferocity' | 'withdrawing' | 'running';
 export interface Cond { id: CondId; expiresAtTurnOf?: string; expiresAtRound?: number }
 
 export interface Combatant {
@@ -391,7 +391,9 @@ export function healHp(c: Combatant, amount: number, st?: BattleState): number {
 
 // ---------- battle messages (the short "12 DMG" / "Missed!" pop-ups for the message window and the map) ----------
 
-export type PopKind = 'dmg' | 'heal' | 'miss' | 'crit' | 'status' | 'down' | 'info';
+/** 'action': the name of what a figure does (FFT's ability-name box); 'aoo': an attack of opportunity, shown on the
+ *  attacker before its roll (B2, playtest 2026-12-17). */
+export type PopKind = 'dmg' | 'heal' | 'miss' | 'crit' | 'status' | 'down' | 'info' | 'action' | 'aoo';
 export interface Pop { id: number; at: number; round: number; target: string; by?: string; text: string; kind: PopKind }
 /** Records a short result message on a creature. `at` is the log length at the time (groups pops with their action). */
 export function pop(st: BattleState, tgt: Combatant, text: string, kind: PopKind, by?: Combatant) {
@@ -511,7 +513,8 @@ export function targetAC(st: BattleState, att: Combatant | null, tgt: Combatant,
   // An invisible attacker denies the target its Dex bonus — unless the target has uncanny dodge (barbarian 2nd).
   const unseen = !!att && fx(att, 'invisible') && !tgt.sb.flags.uncannyDodge;
   const feinted = !!att && tgt.feint?.by === att.id && p?.kind === 'melee';
-  const deniedDex = helpless || fx(tgt, 'deniedDex') || unseen || feinted;
+  // Run (Core p.188): a runner loses its Dex bonus to AC until its next turn, unless it has the Run feat.
+  const deniedDex = helpless || fx(tgt, 'deniedDex') || unseen || feinted || has(tgt, 'running');
   const base = touch ? sb.ac.touchBase : sb.ac.base;
   parts.push({ label: touch ? 'touch base' : 'base (10+armor+shield+size+natural)', value: base });
   if (!deniedDex) {
@@ -865,6 +868,52 @@ export function applyDamage(st: BattleState, tgt: Combatant, dmg: number, by?: C
   return false;
 }
 
+/** Run (Core p.188): ×4 speed, ×3 in heavy armour; the Run feat makes it ×5 / ×4. Heavy loads aren't tracked. */
+export function runSpeed(c: Combatant): number {
+  const heavy = !!c.sheet?.armor && ARMORS[c.sheet.armor.id]?.weight === 'heavy';
+  const feat = !!c.sheet?.feats.includes('run');
+  return c.sb.speed * ((heavy ? 3 : 4) + (feat ? 1 : 0));
+}
+
+/** Why an attack of opportunity happened, in words (B2): "Kessa left a square Bram threatens (10-ft reach)". */
+export function aooWhy(e: Combatant, mover: Combatant, p: AttackProfile, reason: string, forMovement: boolean): string {
+  const reach = p.reach > 5 ? ` (${p.reach}-ft reach${e.sb.size === 'large' ? ', Large' : ''})` : '';
+  return forMovement
+    ? `${mover.sb.name} left a square ${e.sb.name} threatens${reach}`
+    : `${mover.sb.name} was ${reason} within ${e.sb.name}'s reach${reach}`;
+}
+
+/** The name shown over a figure when it acts (B2; FFT's ability-name box). Moves, toggles and talk get none. */
+export function actionBanner(_st: BattleState, a: Action): string | undefined {
+  // only the action's name, as FFT does: the attack arrow already shows who is targeted
+  const name = (_id?: string) => '';
+  switch (a.type) {
+    case 'attack': return `Attack${name(a.target)}`;
+    case 'fullAttack': return `Full attack${name(a.target)}`;
+    case 'flurry': return `Flurry of blows${name(a.target)}`;
+    case 'charge': return `Charge!${name(a.target)}`;
+    case 'trip': return `Trip${name(a.target)}`;
+    case 'coupDeGrace': return `Coup de grace${name(a.target)}`;
+    case 'cast': return `${SPELLS[a.spell]?.name ?? 'Spell'}${name(a.target)}`;
+    case 'spellCombat': return `Spell combat: ${SPELLS[a.spell]?.name ?? 'spell'}${name(a.target)}`;
+    case 'channel': return 'Channel energy';
+    case 'hex': return `Hex${name(a.target)}`;
+    case 'feint': return `Feint${name(a.target)}`;
+    case 'bomb': return `Bomb${name(a.target)}`;
+    case 'grapple': return `Grapple${name(a.target)}`;
+    case 'totalDefense': return 'Total defense';
+    case 'withdraw': return 'Withdraw';
+    case 'useItem': return `${CONSUMABLES[a.item]?.name ?? 'Item'}${name(a.target)}`;
+    case 'rage': return a.on ? 'Rage!' : undefined;
+    case 'mutagen': return 'Mutagen';
+    case 'moonbeam': return `Moonbeam${name(a.target)}`;
+    case 'domainPower': return `Domain power${name(a.target)}`;
+    // A1 (playtest 2026-12-17): a Beginner opponent's wasted turn reads as a choice, not as the AI being stuck
+    case 'say': return /^\*(hesitates|circles warily|fumbles|takes a deep breath|shouts a boast)/.test(a.text) ? 'Hesitates…' : undefined;
+    default: return undefined;
+  }
+}
+
 /** Resolves AoOs against `mover`. Returns true if the mover fell. */
 export function provoke(st: BattleState, rng: Rng, mover: Combatant, at: Pos, reason: string, forMovement: boolean): { fell: boolean; damage: number } {
   let damage = 0;
@@ -874,7 +923,9 @@ export function provoke(st: BattleState, rng: Rng, mover: Combatant, at: Pos, re
     e.aooLeft--;
     if (forMovement) e.aooVs[mover.id] = st.round;
     const at = st.log.length;
+    pop(st, e, 'Attack of opportunity!', 'aoo');
     const res = rollAttack(st, rng, e, mover, p, { vsMovement: forMovement, aoo: true }, `AoO (${p.name})`);
+    res.mech.unshift(`⚡ Attack of opportunity: ${aooWhy(e, mover, p, reason, forMovement)}.`);
     damage += res.damage;
     insertLog(st, at, {
       kind: 'narration', actor: e.id, text: narr.aoo(e.sb.name, mover.sb.name, reason, res.hit, res.crit, st.log.length),
@@ -891,6 +942,10 @@ export type Action =
   | { type: 'move'; path: Pos[] }
   | { type: 'step'; to: Pos }
   | { type: 'withdraw'; path: Pos[] }
+  /** M2 (playtest 2026-12-17): two move actions as one path, up to twice your speed (your whole turn). */
+  | { type: 'doubleMove'; path: Pos[] }
+  /** M3: Run (Core p.188), full-round: up to ×4 speed (×3 in heavy armour) in a straight line to `to`. */
+  | { type: 'run'; to: Pos }
   | { type: 'attack'; target: string; weapon: string }
   | { type: 'fullAttack'; target: string; weapon: string; twf?: boolean }
   | { type: 'charge'; target: string; weapon: string }
@@ -992,6 +1047,7 @@ export function act(prev: BattleState, a: Action): BattleState {
   if (c.grapple && ['move', 'withdraw', 'step', 'charge'].includes(a.type)) throw new IllegalAction("You can't move while grappling.");
   if (c.grapple?.pinned && c.grapple.role === 'target' && !['escape', 'say', 'endTurn', 'concede', 'toggle'].includes(a.type)) throw new IllegalAction('You are pinned: you can only try to escape.');
 
+  { const banner = actionBanner(st, a); if (banner && !(c.controller !== 'human' && fx(c, 'invisible'))) pop(st, c, banner, 'action'); }
   switch (a.type) {
     case 'say':
       pushLog(st, { kind: 'say', actor: c.id, text: a.text });
@@ -1004,14 +1060,44 @@ export function act(prev: BattleState, a: Action): BattleState {
       break;
     }
 
+    case 'run': {
+      need(!has(c, 'prone'), 'You are prone — stand up first.');
+      need(!t.stepped, "You can't run after a 5-foot step.");
+      need(!fx(c, 'stuck'), "You're stuck fast — break free first.");
+      need(!fx(c, 'blind'), "You can't run when you can't see where you're going.");
+      useFull();
+      const budget = runSpeed(c);
+      const path = [c.pos, ...lineSquares(c.pos, a.to)];
+      need(path.length >= 2, 'Pick a square to run to.');
+      const ctx = moveCtx(st, c);
+      for (let i = 1; i < path.length; i++) {
+        need(canStand(ctx, path[i], i === path.length - 1), `Can't run through ${squareLabel(arena, path[i])}.`);
+        need(squaresOf({ pos: path[i], size: c.sb.size }).every((s) => terrainAt(ctx.arena, s) !== 'difficult'), "You can't run across difficult terrain.");
+      }
+      const cost = pathCostFt(path, t.diagParity);
+      need(cost <= budget, `That run is ${cost} ft; you can run ${budget} ft.`);
+      const keepsDex = c.sheet?.feats.includes('run');
+      pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} breaks into a run.`, mech: [`Run (full-round, up to ${budget} ft in a straight line): ${squareLabel(arena, path[0])} → ${squareLabel(arena, path[path.length - 1])} (${cost} ft)${keepsDex ? '' : '; loses Dex to AC until next turn'}`], sfx: 'step' });
+      for (let i = 1; i < path.length; i++) {
+        const r = provoke(st, rng, c, c.pos, 'moving away', true);
+        if (r.fell) break;
+        c.pos = path[i];
+      }
+      if (!keepsDex) addCond(c, 'running', c.id, st.round + 1);
+      t.movedFt += cost;
+      break;
+    }
+
+    case 'doubleMove':
     case 'move':
     case 'withdraw': {
       need(!has(c, 'prone'), 'You are prone — stand up first.');
       need(!t.stepped, 'You already took a 5-foot step this turn.');
       const viaDraw = a.type === 'move' && !!t.moveAfterDraw;
-      if (a.type === 'withdraw') useFull(); else if (!viaDraw) useMove();
+      if (a.type === 'doubleMove') { need(t.move && t.standard && !t.limited && t.movedFt === 0, 'A double move needs both your move and standard actions.'); t.move = false; t.standard = false; }
+      else if (a.type === 'withdraw') useFull(); else if (!viaDraw) useMove();
       if (a.type === 'move') { t.moveAfterDraw = false; t.movedWithMove = !viaDraw; }
-      const budget = a.type === 'withdraw' ? c.sb.speed * 2 : c.sb.speed;
+      const budget = a.type === 'move' ? c.sb.speed : c.sb.speed * 2;
       const path = a.path;
       need(path.length >= 2 && key(path[0]) === key(c.pos), 'Path must start at your square.');
       need(!fx(c, 'stuck'), "You're stuck fast — break free first.");
@@ -1023,7 +1109,7 @@ export function act(prev: BattleState, a: Action): BattleState {
       }
       const cost = pathCostFt(path, t.diagParity) + path.slice(1).filter((p) => terrainAt(ctx.arena, p) === 'difficult').length * 5;
       need(cost <= budget, `That path costs ${cost} ft; you have ${budget} ft.`);
-      pushLog(st, { kind: 'narration', actor: c.id, text: narr.move(c.sb.name, squareLabel(arena, path[path.length - 1]), a.type === 'withdraw', st.log.length), mech: [`${a.type === 'withdraw' ? 'Withdraw (full-round)' : 'Move'}: ${squareLabel(arena, path[0])} → ${squareLabel(arena, path[path.length - 1])} (${cost} ft)`], sfx: 'step' });
+      pushLog(st, { kind: 'narration', actor: c.id, text: narr.move(c.sb.name, squareLabel(arena, path[path.length - 1]), a.type === 'withdraw', st.log.length), mech: [`${a.type === 'withdraw' ? 'Withdraw (full-round)' : a.type === 'doubleMove' ? 'Double move (move + standard)' : 'Move'}: ${squareLabel(arena, path[0])} → ${squareLabel(arena, path[path.length - 1])} (${cost} ft)`], sfx: 'step' });
       for (let i = 1; i < path.length; i++) {
         const leaving = c.pos;
         if (!(a.type === 'withdraw' && i === 1)) {
@@ -2430,6 +2516,29 @@ export function movementBudget(st: BattleState, c: Combatant): number {
   if (t.standard && !t.limited) return speed;
   return 0;
 }
+
+/** M3: every square a Run can end on (straight line, no difficult terrain, nothing in the way), with its cost and
+ *  how many squares on the way provoke. `prev` chains follow each line, so the map works with pathTo for most squares;
+ *  use runPath for the exact line. */
+export function runSquares(st: BattleState, c: Combatant): Map<string, { cost: number; provokes: number; prev?: string | null }> {
+  const ctx = moveCtx(st, c);
+  const budget = runSpeed(c);
+  const out = new Map<string, { cost: number; provokes: number; prev?: string | null }>();
+  const reachSq = Math.floor(budget / 5);
+  for (let y = c.pos.y - reachSq; y <= c.pos.y + reachSq; y++) for (let x = c.pos.x - reachSq; x <= c.pos.x + reachSq; x++) {
+    if (x === c.pos.x && y === c.pos.y) continue;
+    const path = runPath(c, { x, y });
+    if (pathCostFt(path, ctx.startDiagParity) > budget) continue;
+    let ok = true, provokes = 0;
+    for (let i = 1; i < path.length && ok; i++) {
+      ok = canStand(ctx, path[i], i === path.length - 1) && squaresOf({ pos: path[i], size: c.sb.size }).every((s) => terrainAt(ctx.arena, s) !== 'difficult');
+      if (ctx.threat(path[i - 1]).length) provokes++;
+    }
+    if (ok) out.set(key({ x, y }), { cost: pathCostFt(path, ctx.startDiagParity), provokes, prev: key(path[path.length - 2]) });
+  }
+  return out;
+}
+export const runPath = (c: Combatant, to: Pos): Pos[] => [c.pos, ...lineSquares(c.pos, to)];
 
 export function reachableSquares(st: BattleState, c: Combatant, budget: number, safe = true, withdraw = false) {
   return reachable(moveCtx(st, c), budget, safe, withdraw);

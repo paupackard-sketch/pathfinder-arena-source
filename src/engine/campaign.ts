@@ -14,7 +14,7 @@ import { STYLE_LIST, generateGladiator, prepareFromPriority } from './generator'
 import { spellsPerDay } from './data/spells';
 import { CORE_RACES, FORUM_RACE_UNLOCKS, RACES } from './data/races';
 import { Rng } from './rng';
-import { afterFirstBout, closeChoice, freeChanges, isOpen } from './creation';
+import { abilityRebuild, afterFirstBout, closeChoice, freeChanges, isOpen, rebuildProblem } from './creation';
 import type { AiIntel } from './combat';
 import type { Ability, CharacterSheet, OwnedArmor, OwnedWeapon } from './types';
 
@@ -136,6 +136,10 @@ export interface CampaignState {
   unlocked: { arenas: string[]; lion: boolean };
   seed: number;
   bouts: number;
+  /** T1 (playtest 2026-12-17): how the hero was made. Missing in older saves (treated like Quick start). */
+  createdWith?: 'quick' | 'custom';
+  /** T1: the one free ability-score rebuild of a Quick-start hero has been used. */
+  rebuildUsed?: boolean;
   /** Auto difficulty: rises 0.25 per win, falls 1 per loss (rung = floor): settles near 4 wins in 5. */
   skill?: number;
   /** Beginner aids (on by default for Auto/Beginner): hero points in bouts, rematches after a loss. */
@@ -207,6 +211,20 @@ export function levelUpInfo(before: CharacterSheet, after: CharacterSheet) {
   if (spellsPerDay(after.classId, after.level).length > spellsPerDay(after.classId, before.level).length) lines.push('New spell level unlocked — prepare your spells.');
   return lines;
 }
+/**
+ * T5 (playtest 2026-12-17): the "Last bout" level-up lines, re-checked against the hero now. The to-do lines (new feats,
+ * the level-4 ability increase, a new spell level to prepare) are marked done once the player has made those choices.
+ */
+export function levelUpStatus(lines: string[], st: CampaignState): { text: string; done: boolean }[] {
+  const g = st.gladiator;
+  const top = spellsPerDay(g.classId, g.level).length - 1;
+  return lines.map((text) => {
+    if (/new feats? to choose/.test(text)) return { text, done: pendingFeats(g) === 0 };
+    if (/^Ability score increase/.test(text)) return { text, done: !pendingAbility(g) };
+    if (/prepare your spells/.test(text)) return { text, done: top > 0 && ((st.spellPriority?.[top]?.length ?? 0) > 0 || (g.spellsKnown?.[top]?.length ?? 0) > 0) };
+    return { text, done: false };
+  });
+}
 export const pendingFeats = (s: CharacterSheet) => Math.max(0, featBudget(s).total - s.feats.length);
 export const pendingAbility = (s: CharacterSheet) => s.level >= 4 && s.levelUps.length < 1;
 
@@ -233,6 +251,18 @@ export function reprepare(state: CampaignState) {
 export function newGladiator(o: { name: string; styleId: string; raceId: string; seed: number }): CharacterSheet {
   const g = generateGladiator({ level: 1, styleId: o.styleId, raceId: o.raceId, pointBuy: 32, seed: o.seed, name: o.name });
   return { ...g, levelUps: [], xp: 0, record: { wins: 0, losses: 0 } };
+}
+
+/** T1: redo the base ability scores (32-point buy) when abilityRebuild allows it. Returns why not, or undefined. */
+export function rebuildAbilities(st: CampaignState, base: CharacterSheet['baseAbilities']): string | undefined {
+  const kind = abilityRebuild(st);
+  if (!kind) return 'Your one free rebuild has been used.';
+  const why = rebuildProblem(base);
+  if (why) return why;
+  st.gladiator = recheckFeats({ ...st.gladiator, baseAbilities: { ...base } });
+  if (kind === 'quick') st.rebuildUsed = true;
+  reprepare(st);
+  return undefined;
 }
 
 /** After changing ability scores or race: keep only feats whose prerequisites still hold (in the order taken). */

@@ -35,6 +35,10 @@ export function inReach(aPos: Pos, aSize: Size, bPos: Pos, bSize: Size, reach: n
   let d = 5 * (Math.max(dx, dy) + Math.floor(Math.min(dx, dy) / 2));
   if (reach === 10 && dx === 2 && dy === 2) d = 10; // PF exception: 10-ft reach threatens the 2nd diagonal
   if (reachOnly && adjacent) return false;
+  // Core p.194: "Large or larger creatures using reach weapons can strike up to double their natural reach but can't
+  // strike at their natural reach or less" (a Large tall creature's natural reach is 10 ft). A reach weapon is the only
+  // reachOnly attack, and only humanoids (tall) wield them here.
+  if (reachOnly && aSize === 'large' && d <= 10) return false;
   return d <= reach;
 }
 

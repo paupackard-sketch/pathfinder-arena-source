@@ -2,7 +2,7 @@
 // approved (see "Things to fix Pathfinder Arena", battle-message table). Pure, so it is unit-tested.
 import type { Pop } from '../engine/combat';
 
-export type PopTone = 'dmg' | 'hits' | 'crit' | 'miss' | 'heal' | 'save' | 'fail' | 'status' | 'ineffective' | 'down' | 'info';
+export type PopTone = 'dmg' | 'hits' | 'crit' | 'miss' | 'heal' | 'save' | 'fail' | 'status' | 'ineffective' | 'down' | 'info' | 'action' | 'aoo';
 export interface PopWord { text: string; tone: PopTone }
 
 const dmgOf = (text: string): number => { const m = /^(\d+)\s*DMG/i.exec(text.trim()); return m ? +m[1] : 0; };
@@ -10,6 +10,8 @@ const dmgOf = (text: string): number => { const m = /^(\d+)\s*DMG/i.exec(text.tr
 /** The wording and colour tone of one result. */
 export function popWord(p: Pick<Pop, 'text' | 'kind'>): PopWord {
   const t = p.text.trim();
+  if (p.kind === 'action') return { text: t, tone: 'action' };
+  if (p.kind === 'aoo') return { text: '⚡ Attack of opportunity!', tone: 'aoo' };
   const heal = /^\+(\d+)\s*HP up!?$/i.exec(t);
   if (heal) return { text: `HP up! +${heal[1]}`, tone: 'heal' };
   if (/^\d+\s*DMG/i.test(t)) return { text: t, tone: 'dmg' };
@@ -53,7 +55,7 @@ export function popViews(pops: Pop[]): PopView[] {
 }
 
 /** How long a batch stays on the map (ms): shorter while the player holds "speed up". */
-export const popHold = (fast: boolean) => (fast ? 450 : 1700);
+export const popHold = (fast: boolean) => (fast ? 450 : 2400);
 
 /** The lines for the message window: one target's results, hits folded into one sentence. */
 export function summarizeTarget(list: Pop[]): { text: string; tone: PopTone }[] {

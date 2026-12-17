@@ -10,7 +10,7 @@ import type { CampaignState } from './campaign';
 import type { CharacterSheet } from './types';
 import { CLASS_SKILLS, SKILL_IDS, type SkillId } from './data/skills';
 import { WEAPONS, weaponPrice } from './data/items';
-import { finalAbilities, abilityMod } from './character';
+import { finalAbilities, abilityMod, pointBuyTotal } from './character';
 import { WEALTH_BY_LEVEL } from './generator';
 import { traitProblem } from './data/traits';
 
@@ -133,3 +133,31 @@ export const recommendedAlignment = (classId: string, channel?: 'positive' | 'ne
   channel === 'negative' ? 'NE' : classId === 'monk' ? 'LG' : classId === 'barbarian' ? 'CG' : 'NG';
 /** Recommended traits: faster initiative, plus a stronger will (fighters) or steadier casting (spellcasters). */
 export const recommendedTraits = (caster: boolean) => (caster ? ['reactionary', 'focused_mind'] : ['reactionary', 'indomitable_faith']);
+
+// ---------------- ability-score rebuild (T1, playtest 2026-12-17) ----------------
+
+/**
+ * When the ability scores can be redone in Training: free before the first bout (like every creator choice), and once at
+ * any time for a Quick-start hero, whose scores were picked for them. Older saves don't say how the hero was made, so they
+ * count as Quick start. A house aid, not a forum rule: drop the 'quick' case to remove it.
+ */
+export function abilityRebuild(st: CampaignState): 'free' | 'quick' | null {
+  if (freeChanges(st)) return 'free';
+  if (st.createdWith !== 'custom' && !st.rebuildUsed) return 'quick';
+  return null;
+}
+
+/** Why a set of base scores can't be used (32-point buy, 7–18 before racial modifiers), or undefined. */
+export function rebuildProblem(base: Record<string, number>): string | undefined {
+  if (Object.values(base).some((v) => v < 7 || v > 18)) return 'Scores must stay between 7 and 18 before racial modifiers.';
+  const pb = pointBuyTotal(base as CharacterSheet['baseAbilities']);
+  if (pb > 32) return `That costs ${pb} points; the arena allows 32.`;
+  return undefined;
+}
+
+/** Feats the new scores would lose (their prerequisites no longer hold), in the order taken. */
+export function featsLostBy(st: CampaignState, base: CharacterSheet['baseAbilities'], recheck: (s: CharacterSheet) => CharacterSheet): string[] {
+  const kept = recheck({ ...st.gladiator, baseAbilities: base }).feats;
+  const left = [...kept];
+  return st.gladiator.feats.filter((f) => { const i = left.indexOf(f); if (i < 0) return true; left.splice(i, 1); return false; });
+}
