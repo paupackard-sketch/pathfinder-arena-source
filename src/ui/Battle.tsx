@@ -220,7 +220,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     const text = cap ? captionFor(cap) : undefined;
     if (!cap || !text) return;
     setCaption({ id: cap.actor!, text, key: cap.id });
-    const tm = setTimeout(() => setCaption(null), 1600);
+    const tm = setTimeout(() => setCaption(null), 2400);
     return () => clearTimeout(tm);
   }, [st.log.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -454,6 +454,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     if (e.needs === 'square') return setMode(mode?.kind === 'square' && mode.entry.id === e.id ? null : { kind: 'square', entry: e });
     if (e.id.startsWith('cast:')) { const [, spell, level] = e.id.split(':'); return doAct({ type: 'cast', spell, level: +level }); }
     if (e.id === 'channel') return doAct({ type: 'channel' });
+    if (e.id.startsWith('delay:')) return doAct({ type: 'delay', after: e.id.slice(6) });
     if (e.id.startsWith('shake:')) return doAct({ type: 'shakeOff', effect: e.id.slice(6) });
     if (e.id.startsWith('pick:')) { const [, kind, idx] = e.id.split(':'); return doAct({ type: 'pickUp', kind: kind as 'weapon' | 'shield', index: +idx }); }
     if (e.id === 'hide') return doAct({ type: 'hide' });
@@ -1074,9 +1075,10 @@ function Result({ st, scene, onRematch, onExit, onClose, onFinish, onRewind, rew
           if (!d) return null;
           return (
             <div className="deciding">
-              <div className="deciding-head">{d.aoo ? '⚡ Decided by an attack of opportunity' : 'The deciding blow'}</div>
+              <div className="deciding-head">{d.aoo ? '⚡ Decided by an attack of opportunity' : 'How it ended'}</div>
               {d.aoo && <div className="deciding-why">{d.aoo}</div>}
               <div className="deciding-line">{d.line}</div>
+              {d.after.map((l, i) => <div key={i} className="deciding-line">{l}</div>)}
               {d.before.length > 0 && <details><summary>Just before</summary>{d.before.map((l, i) => <div key={i} className="small muted">{l}</div>)}</details>}
             </div>
           );

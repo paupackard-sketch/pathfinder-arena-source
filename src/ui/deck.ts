@@ -20,7 +20,7 @@ const PREFIX: Record<string, DeckTab> = {
   cast: 'magic', channel: 'magic', power: 'magic', moon: 'magic', hex: 'magic', rev: 'magic', sla: 'magic', recall: 'magic', arcane: 'magic',
   mutagen: 'magic', rage: 'magic', perf: 'magic', sug: 'magic', flicker: 'magic', ki: 'magic', stun: 'magic', ko: 'magic', swash: 'magic', flex: 'magic', bond: 'magic',
   item: 'items',
-  totalDefense: 'other', hide: 'other', search: 'other', wake: 'other', shake: 'other',
+  totalDefense: 'other', delay: 'other', hide: 'other', search: 'other', wake: 'other', shake: 'other',
 };
 
 export function deckTab(e: MenuEntry): DeckTab {

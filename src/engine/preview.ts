@@ -11,7 +11,7 @@ import { capUp, METAMAGIC } from './data/spells';
 import { planHex, activeDomainPowers, castableSpells, casterLevel, channelInfo, concentrationBonus, defensiveDC, planSpell, saveChance, spellDC, spellVs, spellExpectation, spellProfile } from './magic';
 import { SPELLS, durationRounds } from './data/spells';
 import { HEXES, activeHexes } from './data/witch';
-import { chargeDrawProblem, drawCost, runSpeed } from './combat';
+import { chargeDrawProblem, delayName, delayTarget, drawCost, runSpeed } from './combat';
 import { canBeWoken, cdgInReach, cdgWeaponOk, feintOdds, fx, hostile, isDead, thrownProfile } from './combat';
 import { cageSquares } from './data/arenas';
 import { canHide, hideChance } from './stealth';
@@ -262,6 +262,10 @@ export function actionMenu(st: BattleState): MenuEntry[] {
   out.push({ id: 'doubleMove', label: 'Double move', cost: 'full', available: twoMoves && !prone && !t.stepped, reason: prone ? 'Prone — stand up first' : !twoMoves ? 'Needs your move and standard actions' : t.stepped ? 'Already took a 5-ft step' : undefined, needs: 'square', hint: `Move up to ${c.sb.speed * 2} ft, using your move and standard actions. Leaving a threatened square provokes (each foe gets at most one attack of opportunity for your movement this round).` });
   out.push({ id: 'run', label: 'Run', cost: 'full', available: canFull && !prone && !t.stepped && !fx(c, 'blind'), reason: !canFull ? 'Needs your whole turn' : prone ? 'Prone' : t.stepped ? 'Already took a 5-ft step' : fx(c, 'blind') ? "You can't see where you're going" : undefined, needs: 'square', hint: `Run up to ${runSpeed(c)} ft in a straight line (×${runSpeed(c) / c.sb.speed} speed; ×3 in heavy armour). No difficult terrain. You lose your Dex bonus to AC until your next turn. Leaving threatened squares provokes.` });
   out.push({ id: 'withdraw', label: 'Withdraw', cost: 'full', available: canFull && !prone, reason: !canFull ? 'Needs your whole turn' : prone ? 'Prone' : undefined, needs: 'square', hint: `Move up to ${c.sb.speed * 2} ft; leaving your starting square doesn't provoke.` });
+  // Delay (Core p.203), like FFT's Wait: act after the next fighter, from now on
+  const behind = delayTarget(st);
+  const fresh = t.standard && t.move && t.swift && t.movedFt === 0 && !t.stepped;
+  out.push({ id: `delay:${behind?.id ?? ''}`, label: behind ? `Delay: act after ${delayName(c, behind)}` : 'Delay', cost: 'free', available: !!behind && fresh, reason: !behind ? 'You already act last this round' : !fresh ? 'Only before you do anything this turn' : undefined, needs: 'none', hint: 'Take no action now and act right after them. Your place in the order stays there for the rest of the bout. Pick it again to wait longer.' });
   out.push({ id: 'totalDefense', label: 'Total defense', cost: 'standard', available: canStd, reason: canStd ? undefined : 'No standard action left', needs: 'none', hint: '+4 dodge AC until your next turn. You make no attacks of opportunity.' });
   // ---- rogue tools: feint, hide, search ----
   const meleeInHand = wield?.kind === 'melee';

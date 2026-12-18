@@ -70,11 +70,15 @@ export function boutLogId(st: BattleState, when = new Date()): string {
 
 /** B3 (playtest 2026-12-17): the blow that decided the bout, and the few lines before it, for the result screen.
  *  "You won through an attack of opportunity, but it was unclear." */
-export function decidingBlow(st: BattleState): { line: string; aoo?: string; before: string[] } | null {
+export function decidingBlow(st: BattleState): { line: string; aoo?: string; after: string[]; before: string[] } | null {
   if (!st.over) return null;
-  const acts = st.log.filter((e) => e.kind === 'narration' && e.actor);
-  const last = acts[acts.length - 1];
-  if (!last) return null;
+  const idx = st.log.map((e, i) => (e.kind === 'narration' && e.actor ? i : -1)).filter((i) => i >= 0);
+  const li = idx[idx.length - 1];
+  if (li === undefined) return null;
+  const last = st.log[li];
   const aoo = last.mech?.[0]?.startsWith('⚡') ? last.mech[0].replace(/^⚡\s*/, '') : undefined;
-  return { line: last.text, aoo, before: acts.slice(-4, -1).map((e) => e.text) };
+  // what followed it ("The effort tears X's wounds open.", "X crumples to the sand!"), without the closing victory line
+  const tail = st.log.slice(li + 1).filter((e) => e.kind === 'result');
+  const after = tail.slice(0, tail.length && tail[tail.length - 1].sfx === 'victory' ? -1 : undefined).map((e) => e.text);
+  return { line: last.text, aoo, after, before: idx.slice(-4, -1).map((i) => st.log[i].text) };
 }

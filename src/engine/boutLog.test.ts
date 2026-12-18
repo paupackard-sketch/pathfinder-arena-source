@@ -80,11 +80,13 @@ describe('decidingBlow (B3)', () => {
     const st = { over: { winner: 'A', reason: 'x' }, log: [
       { id: 1, round: 1, actor: 'a', kind: 'narration', text: 'Bram charges.' },
       { id: 2, round: 2, actor: 'a', kind: 'narration', text: 'Bram skewers Kessa as she backs off.', mech: ['⚡ Attack of opportunity: Kessa left a square Bram threatens (10-ft reach, Large).'] },
-      { id: 3, round: 2, kind: 'result', text: 'Bram wins!' },
+      { id: 3, round: 2, kind: 'result', text: 'Kessa crumples to the sand!' },
+      { id: 4, round: 2, kind: 'result', text: 'Bram wins!', sfx: 'victory' },
     ] } as never;
     const d = decidingBlow(st)!;
     expect(d.aoo).toContain('left a square Bram threatens');
     expect(d.line).toContain('skewers');
     expect(d.before).toEqual(['Bram charges.']);
+    expect(d.after).toEqual(['Kessa crumples to the sand!']);
   });
 });

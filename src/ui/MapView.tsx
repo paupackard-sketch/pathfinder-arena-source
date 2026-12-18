@@ -467,12 +467,6 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
             </>)}
             {!statusPlates && labels && statusIcons(c).length > 0 && <text x={cx + r - 2} y={lpcFig ? topY + 6 : cy - r + 4} className="status-icons">{statusIcons(c).slice(0, 3).join('')}</text>}
             {!statusPlates && proneBadge && <text x={cx} y={topY - 3} className="badge">PRONE</text>}
-            {statusPlates && !hidden && !dormant && (() => {
-              // B4: one status word over the head, cycling through them, coloured by kind
-              const words = statusWords(c); const p = plateText(words, tick);
-              if (!p) return null;
-              return <text x={cx} y={topY - 3} className={`status-plate plate-${p.tone}`}><title>{words.map((w) => `${w.word}${w.rounds !== undefined ? ` (${w.rounds} rd)` : ''}: ${w.what}`).join('\n')}</title>{p.text}</text>;
-            })()}
             {!hidden && aimTags?.[c.id] && (() => {
               const w = aimTags[c.id].length * 7 + 10, ty = topY - (isActor ? 26 : (proneBadge ? 20 : 8));
               return (
@@ -483,7 +477,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               );
             })()}
             {!hidden && caption?.id === c.id && (
-              <text key={caption.key} x={cx} y={topY - 22 - (proneBadge ? 10 : 0)} className="map-caption" pointerEvents="none">{caption.text}</text>
+              <text key={caption.key} x={cx} y={topY - 24 - (proneBadge ? 10 : 0)} className="map-caption" pointerEvents="none">{caption.text}</text>
             )}
             {!hidden && isActor && <text x={cx} y={topY - (proneBadge ? 16 : 6)} className="turn-mark" pointerEvents="none">▼</text>}
             {down && <text x={cx} y={lpcFig ? footY - 8 : cy + 6} className="down-x">{isDead(c) ? '☠' : '✕'}</text>}
@@ -536,6 +530,20 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
           <g key={`lab${c.id}`} pointerEvents="none" opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : 1}>
             {labels && <>{plate(nm.length, cy + r + 17)}<text x={cx} y={cy + r + 17} className="name-tag">{nm}</text></>}
             {side && <>{plate(side.length, cy + r + 28, 5.4)}<text x={cx} y={cy + r + 28} className="side-tag">{side}</text></>}
+            {statusPlates && !hidden && !dormant && (() => {
+              // B4: one status word above the head (over the turn number), cycling through them, coloured by kind;
+              // drawn in this layer so a neighbour's sprite never covers it
+              const words = statusWords(c); const p = plateText(words, tick);
+              if (!p) return null;
+              const pw = p.text.length * 6.6 + 8;
+              return (
+                <g pointerEvents="auto">
+                  <title>{words.map((w) => `${w.word}${w.rounds !== undefined ? ` (${w.rounds} rd)` : ''}: ${w.what}`).join('\n')}</title>
+                  <rect x={cx - pw / 2} y={topY - 19} width={pw} height={13} rx={3} fill="#120e0a" opacity={0.8} />
+                  <text x={cx} y={topY - 9} className={`status-plate plate-${p.tone}`}>{p.text}</text>
+                </g>
+              );
+            })()}
             {fall && <>{plate(fall.length, cy + r - 4, 6.4)}<text x={cx} y={cy + r - 4} className={`fall-label${fall === 'DYING' ? ' dying' : ''}`}>{fall}</text></>}
             {!hidden && nums?.[c.id] && (
               <g>
@@ -571,7 +579,10 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const plate = p.tone === 'action' || p.tone === 'aoo';
         const before = flash.slice(0, i).filter((q) => q.target === p.target && (q.tone === 'action' || q.tone === 'aoo') === plate).length;
         // B2: the action's name (or an AoO) is a plate under the figure, the results rise above it
-        const x = PAD + (t.pos.x + n / 2) * CELL, y = plate ? PAD + (t.pos.y + n) * CELL + 14 + before * 16 : PAD + t.pos.y * CELL - 4 - before * 15 - (lpcOn && n === 1 && lpcFigureFor(t.sheet?.classId, t.monster?.id) ? 24 : 0);
+        const lpcT = lpcOn && n === 1 && lpcFigureFor(t.sheet?.classId, t.monster?.id);
+        const below = PAD + (t.pos.y + n) * CELL + (sides ? 38 : 27) + before * 16;
+        const headTop = PAD + t.pos.y * CELL - (lpcT ? 24 : 0) - (statusPlates && statusWords(t).length ? 16 : 0);
+        const x = PAD + (t.pos.x + n / 2) * CELL, y = plate ? (below <= H - 2 ? below : headTop - 8 - before * 16) : headTop - 4 - before * 15;
         if (plate) return <text key={`pop${p.id}`} x={x} y={y} className={`map-plate plate-${p.tone}`}>{p.text}</text>;
         return <text key={`pop${p.id}`} x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text>;
       })}

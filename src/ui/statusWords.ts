@@ -31,20 +31,23 @@ export function statusWords(c: Combatant): StatusWord[] {
   if (c.grapple) out.push({ word: 'GRAPPLED', tone: 'bad', what: MEANS.GRAPPLED });
   for (const e of c.effects) {
     if (e.id.endsWith('_immune') || e.flags?.hidden) continue;
-    let word = WORDS[e.id] ?? effectWord(e)?.toUpperCase();
+    // FFT names the status itself (Protect, Haste): use the effect's own name when it is short, else a generic word
+    let word = WORDS[e.id] ?? (e.name.length <= 14 && !/[(:]/.test(e.name) ? e.name.toUpperCase() : effectWord(e)?.toUpperCase());
     if (!word) continue;
     if (e.id === 'paralyzed' && e.flags?.saveEachRound) word = 'HELD';
     word = word.replace(/!$/, '');
     const stop = !!(e.flags?.noActions || e.flags?.helpless);
-    const rounds = Number.isFinite(e.rounds) ? e.rounds : undefined;
+    const rounds = Number.isFinite(e.rounds) && e.rounds < 100 ? e.rounds : undefined; // hours-long buffs: no count
     out.push({ word, tone: e.harmful ? (stop ? 'stop' : 'bad') : 'good', rounds, what: MEANS[word] ?? `${e.name} (${e.source})` });
   }
   const rank = { stop: 0, bad: 1, good: 2 } as const;
   return out.sort((a, b) => rank[a.tone] - rank[b.tone]);
 }
 
-/** The label drawn over the figure at this tick: one word (cycling), its rounds, and how many more there are. */
-export function plateText(words: StatusWord[], tick: number): { text: string; tone: StatusTone } | null {
+/** The label drawn over the figure at this tick: one word (cycling), its rounds, and how many more there are.
+ *  Only harmful words go on the map (buffs would crowd it); the unit card and the tooltip list them all. */
+export function plateText(all: StatusWord[], tick: number): { text: string; tone: StatusTone } | null {
+  const words = all.filter((w) => w.tone !== 'good');
   if (!words.length) return null;
   const w = words[tick % words.length];
   return { text: `${w.word}${w.rounds !== undefined ? ` ${w.rounds}` : ''}${words.length > 1 ? ` +${words.length - 1}` : ''}`, tone: w.tone };

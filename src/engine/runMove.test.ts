@@ -67,3 +67,28 @@ describe('run', () => {
     } finally { ARENAS[ARENA].cells[3][5] = 'floor'; }
   });
 });
+
+describe('the AI runs to a far foe (M3)', () => {
+  it('a brute 145 ft away runs instead of walking, and stops outside the foe\'s reach', async () => {
+    const { nextAiAction } = await import('./ai');
+    let st = setup();
+    const me = st.combatants.g1;
+    me.controller = 'ai'; me.ai = 'brute';
+    st.combatants.g2.pos = { x: 29, y: 3 };
+    let a = nextAiAction(st);
+    while (a.type === 'toggle') { st = act(st, a); a = nextAiAction(st); }
+    expect(a.type).toBe('run');
+    const after = act(st, a);
+    expect(after.combatants.g1.pos.x).toBeGreaterThan(12); // farther than a double move
+    expect(after.combatants.g1.pos.x).toBeLessThan(28); // not next to the foe
+  });
+  it('close foes: no running', async () => {
+    const { nextAiAction } = await import('./ai');
+    const st = setup();
+    st.combatants.g1.controller = 'ai'; st.combatants.g1.ai = 'brute';
+    st.combatants.g2.pos = { x: 10, y: 3 };
+    let s2 = st, a = nextAiAction(s2);
+    while (a.type === 'toggle') { s2 = act(s2, a); a = nextAiAction(s2); }
+    expect(a.type).not.toBe('run');
+  });
+});

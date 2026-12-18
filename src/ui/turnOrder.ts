@@ -39,7 +39,7 @@ export function captionFor(e: LogEntry): string | undefined {
   // Skip the concentration checks that come before the spell itself ("Cast defensively: …", "Concentration …").
   const mech = e.mech ?? [];
   let i = 0;
-  while (i < mech.length && /^(Cast defensively|Concentration)/.test(mech[i])) i++;
+  while (i < mech.length && /^(Cast defensively|Concentration|⚡)/.test(mech[i])) i++; // ⚡: the AoO reason has its own banner
   const line = mech[i];
   if (!line || /^\s/.test(line)) return undefined; // indented lines are details, not an action name
   const head = line.split(/[:(]/)[0].trim().replace(/[.,;]+$/, '');

@@ -1,7 +1,7 @@
 import { hasPerformance, isArchaeologist } from './data/bard';
 import {
   aooProfile, attackContext, attackOdds, chargePlan, current, enemiesOf, has, isConscious, isHelpless, movementBudget,
-  profileOf, cdgInReach, cdgWeaponOk, reachableSquares, threateners, threatens, cmbFor, cmdFor, arenaOf, canBeWoken, isDead, fx, feintOdds, flankedBy, thrownProfile, twfPenalties,
+  profileOf, cdgInReach, cdgWeaponOk, reachableSquares, runSquares, runSpeed, threateners, threatens, cmbFor, cmdFor, arenaOf, canBeWoken, isDead, fx, feintOdds, flankedBy, thrownProfile, twfPenalties,
   type Action, type BattleState, type Combatant,
 } from './combat';
 import { distanceFt, inReach, isFlanking, key, pathTo } from './grid';
@@ -79,11 +79,11 @@ export function nextAiAction(st: BattleState): Action {
   const a = c0.ai === 'novice' ? noviceAction(st, c0) : decide(st);
   const c = current(st);
   // Grappled: no moving (PF1). A plan to move or charge becomes an escape attempt (or the end of the turn).
-  if (c.grapple && ['move', 'step', 'withdraw', 'charge'].includes(a.type)) {
+  if (c.grapple && ['move', 'step', 'withdraw', 'charge', 'run', 'doubleMove'].includes(a.type)) {
     return st.turn.standard && c.grapple.role !== 'grappler' ? { type: 'escape' } : { type: 'endTurn' };
   }
   // Stuck in a web: any plan to move becomes an attempt to break free.
-  if (fx(c, 'stuck') && ['move', 'step', 'withdraw', 'charge'].includes(a.type)) {
+  if (fx(c, 'stuck') && ['move', 'step', 'withdraw', 'charge', 'run', 'doubleMove'].includes(a.type)) {
     return st.turn.standard && !c.grapple ? { type: 'escape' } : { type: 'endTurn' };
   }
   return a;
@@ -472,6 +472,24 @@ function decide(st: BattleState): Action {
     const far = foes.every((f) => distanceFt(c.pos, c.sb.size, f.pos, f.sb.size) > 30);
     // keep your distance — but a long stand-off (no line of sight, no usable spell) means it's time to close in
     if ((!far && st.round <= 6) || budget === 0 || !t.standard) return end;
+  }
+  // Run (M3, Core p.188): a melee fighter far from its foe runs to close in, if that gains at least 10 ft over a double
+  // move and nobody gets an attack of opportunity on the way. Never ends next to a foe that could then full-attack it
+  // while it has no Dex to AC: it stops just outside reach.
+  if (melee && budget > 0 && canFull && !t.stepped && !c.grapple && !fx(c, 'stuck') && !fx(c, 'blind') && !(smart && ranged)) {
+    const dist = distanceFt(c.pos, c.sb.size, target.pos, target.sb.size);
+    if (dist > c.sb.speed * 2 + melee.reach && runSpeed(c) > c.sb.speed * 2) {
+      let best: { pos: Pos; d: number } | null = null;
+      for (const [k, r] of runSquares(st, c)) {
+        if (r.provokes) continue;
+        const [x, y] = k.split(',').map(Number);
+        const pos = { x, y };
+        if (foes.some((f) => threatens(f, c, pos))) continue;
+        const d = distanceFt(pos, c.sb.size, target.pos, target.sb.size);
+        if (!best || d < best.d) best = { pos, d };
+      }
+      if (best && best.d <= dist - c.sb.speed * 2 - 10) return { type: 'run', to: best.pos };
+    }
   }
   // Move into reach (prefer flanking squares, avoid AoOs if smart)
   if (melee && budget > 0) {

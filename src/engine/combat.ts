@@ -60,6 +60,8 @@ export interface Combatant {
   ai: AiIntel;
   initiative: number;
   aooLeft: number;
+  /** Delay (Core p.203): the round in which this creature delayed; its start-of-turn upkeep has already run. */
+  delayedRound?: number;
   /** round in which this creature last took a movement AoO against each mover */
   aooVs: Record<string, number>;
   wielded: string; // attack profile key currently in hand
@@ -883,35 +885,26 @@ export function aooWhy(e: Combatant, mover: Combatant, p: AttackProfile, reason:
     : `${mover.sb.name} was ${reason} within ${e.sb.name}'s reach${reach}`;
 }
 
-/** The name shown over a figure when it acts (B2; FFT's ability-name box). Moves, toggles and talk get none. */
-export function actionBanner(_st: BattleState, a: Action): string | undefined {
-  // only the action's name, as FFT does: the attack arrow already shows who is targeted
-  const name = (_id?: string) => '';
-  switch (a.type) {
-    case 'attack': return `Attack${name(a.target)}`;
-    case 'fullAttack': return `Full attack${name(a.target)}`;
-    case 'flurry': return `Flurry of blows${name(a.target)}`;
-    case 'charge': return `Charge!${name(a.target)}`;
-    case 'trip': return `Trip${name(a.target)}`;
-    case 'coupDeGrace': return `Coup de grace${name(a.target)}`;
-    case 'cast': return `${SPELLS[a.spell]?.name ?? 'Spell'}${name(a.target)}`;
-    case 'spellCombat': return `Spell combat: ${SPELLS[a.spell]?.name ?? 'spell'}${name(a.target)}`;
-    case 'channel': return 'Channel energy';
-    case 'hex': return `Hex${name(a.target)}`;
-    case 'feint': return `Feint${name(a.target)}`;
-    case 'bomb': return `Bomb${name(a.target)}`;
-    case 'grapple': return `Grapple${name(a.target)}`;
-    case 'totalDefense': return 'Total defense';
-    case 'withdraw': return 'Withdraw';
-    case 'useItem': return `${CONSUMABLES[a.item]?.name ?? 'Item'}${name(a.target)}`;
-    case 'rage': return a.on ? 'Rage!' : undefined;
-    case 'mutagen': return 'Mutagen';
-    case 'moonbeam': return `Moonbeam${name(a.target)}`;
-    case 'domainPower': return `Domain power${name(a.target)}`;
-    // A1 (playtest 2026-12-17): a Beginner opponent's wasted turn reads as a choice, not as the AI being stuck
-    case 'say': return /^\*(hesitates|circles warily|fumbles|takes a deep breath|shouts a boast)/.test(a.text) ? 'Hesitates…' : undefined;
-    default: return undefined;
+/** Who the acting creature would delay behind: the next creature in the order this round that is in the fight.
+ *  Undefined when it already acts last. Name it with delayName (a hidden foe is never named). */
+export function delayTarget(st: BattleState): Combatant | undefined {
+  for (const id of st.order.slice(st.turnIdx + 1)) {
+    const o = st.combatants[id];
+    if (!o || isDead(o) || (o.dormantUntilRound && st.round < o.dormantUntilRound)) continue;
+    return o;
   }
+  return undefined;
+}
+/** How the delayer sees the creature it waits for: a hidden foe stays "the next fighter". */
+export function delayName(c: Combatant, o: Combatant): string {
+  return hostile(c, o) && fx(o, 'invisible') ? 'the next fighter' : o.sb.name;
+}
+
+/** A banner over a figure for what the map's action caption can't show (B2/A1, playtest 2026-12-17): a Beginner
+ *  opponent's wasted turn ("Hesitates…"). Action names come from the caption (captionFor in ui/turnOrder.ts). */
+export function actionBanner(_st: BattleState, a: Action): string | undefined {
+  if (a.type === 'say' && /^\*(hesitates|circles warily|fumbles|takes a deep breath|shouts a boast)/.test(a.text)) return 'Hesitates…';
+  return undefined;
 }
 
 /** Resolves AoOs against `mover`. Returns true if the mover fell. */
@@ -1004,6 +997,8 @@ export type Action =
   | { type: 'grapple'; target: string }
   | { type: 'grappleAction'; mode: 'damage' | 'pin' | 'release' }
   | { type: 'escape' }
+  /** Delay (Core p.203): take no action now and act right after `after` in the order, this round and from now on. */
+  | { type: 'delay'; after: string }
   | { type: 'say'; text: string }
   | { type: 'endTurn' }
   | { type: 'concede' };
@@ -1891,6 +1886,23 @@ export function act(prev: BattleState, a: Action): BattleState {
       break;
     }
 
+    case 'delay': {
+      need(t.standard && t.move && t.swift && t.movedFt === 0 && !t.stepped, 'You can only delay before you do anything this turn.');
+      const next = delayTarget(st);
+      need(!!next && next.id === a.after, 'You can delay until after the next fighter in the order.');
+      const i = st.order.indexOf(c.id), j = st.order.indexOf(a.after);
+      need(j > i, 'You can only delay until later in this round.');
+      st.order.splice(i, 1);
+      st.order.splice(j, 0, c.id); // j already shifted down by one: lands right after `after`
+      c.initiative = next!.initiative;
+      c.delayedRound = st.round;
+      pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} holds back, waiting for ${delayName(c, next!)} to move first.`, mech: [`Delay: acts after ${delayName(c, next!)} (initiative ${next!.initiative}) this round and from now on.`] });
+      st.rng = rng.state;
+      startTurn(st);
+      checkVictory(st);
+      return st;
+    }
+
     case 'endTurn':
       endTurn(st, rng);
       st.rng = rng.state;
@@ -2340,6 +2352,17 @@ function startTurn(st: BattleState) {
   for (let guard = 0; guard < 50 && !st.over; guard++) {
     const c = st.combatants[st.order[st.turnIdx]];
     st.turn = blankTurn(c.id);
+    // Back from a delay in the same round: the start-of-turn upkeep already ran; only a fresh set of actions.
+    if (c.delayedRound === st.round) {
+      c.delayedRound = undefined;
+      if (isDead(c) || !isConscious(c) || fx(c, 'noActions') || fx(c, 'helpless')) {
+        pushLog(st, { kind: 'result', actor: c.id, text: `${c.sb.name} waited too long: no turn this round.` });
+        tickEffects(st, c); advance(st); continue;
+      }
+      if (fx(c, 'moveOnly')) st.turn.standard = false;
+      if (fx(c, 'limited') || c.hp <= 0 || has(c, 'ferocity') || nonlethalStaggered(c)) st.turn.limited = true;
+      break;
+    }
     // expire "until your next turn" effects
     c.conditions = c.conditions.filter((k) => !(k.expiresAtTurnOf === c.id && (k.expiresAtRound ?? 0) <= st.round && k.id !== 'ferocity'));
     for (const o of Object.values(st.combatants)) {
