@@ -191,6 +191,13 @@ export interface CharacterSheet {
   patron?: string;
   /** Animal companion (oracle Primal Companion): kind, its name and its armor bonus (Calisto: masterwork studded leather, +3). */
   companion?: { id: string; name?: string; armor?: number };
+  /** Wizard arcane school (data/schools.ts; undefined = universalist), its two opposition schools, and the power's
+   *  own choice: Abjuration's resisted energy or Transmutation's enhanced ability. */
+  school?: string;
+  opposition?: string[];
+  schoolOption?: string;
+  /** Favored class bonus taken at each level (PF1 Core p.31): +1 hit point (default) or +1 skill rank. */
+  favoredBonus?: 'hp' | 'skill';
   /** Cleric: the deity's favored weapon (clerics are proficient with it). */
   favoredWeapon?: string;
   /** One-use items carried into the bout (consumable ids; repeats = several). */

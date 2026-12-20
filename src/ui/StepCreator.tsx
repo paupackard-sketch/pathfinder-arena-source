@@ -5,7 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DIFFICULTIES, DIFFICULTY_UNLOCKS, eligibleFeats, featBudget, unlockText, unlockedRaces, type CampaignState, type DifficultyId } from '../engine/campaign';
 import { buildStatBlock, pointBuyTotal, pointCost } from '../engine/character';
-import { ALIGNMENTS, OPEN_LABEL, STEPS, alignmentProblem, recommendedSkills, skillChoices, type OpenChoice, type StepId } from '../engine/creation';
+import { ALIGNMENTS, OPEN_LABEL, STEPS, alignmentProblem, favoredSkillUseful, recommendedSkills, skillChoices, type OpenChoice, type StepId } from '../engine/creation';
+import { FavoredPick } from './FavoredPick';
+import { SchoolPick } from './SchoolPick';
+import { SCHOOLS, schoolOf } from '../engine/data/schools';
 import { buildDraft, classChoiceKinds, draftTemplate, finishDraft, type ClassChoice, type Draft } from '../engine/draft';
 import { CLASSES, casterStatFor } from '../engine/data/classes';
 import { CLASS_SKILLS, SKILLS, SKILL_IDS, type SkillId } from '../engine/data/skills';
@@ -214,7 +217,7 @@ export function StepCreator({ classes, totalWins, name, onName, onDone }: {
                 </select>
               </label>
             </div>
-            <p className="small">{RACES[d.raceId].name} {CLASSES[d.classId].name} · {sheet.alignment ? ALIGNMENTS.find((a) => a.id === sheet.alignment)?.name : 'alignment later'} · traits: {(sheet.traits ?? []).map((t) => TRAITS[t]?.name).join(', ') || '—'}</p>
+            <p className="small">{RACES[d.raceId].name} {CLASSES[d.classId].name}{schoolOf(sheet) ? ` (${SCHOOLS[schoolOf(sheet)!].name.toLowerCase()})` : ''} · {sheet.alignment ? ALIGNMENTS.find((a) => a.id === sheet.alignment)?.name : 'alignment later'} · traits: {(sheet.traits ?? []).map((t) => TRAITS[t]?.name).join(', ') || '—'}</p>
             {!!sheet.open?.length && <p className="small"><span className="badge-later">later</span> Waiting for you in Training: {sheet.open.map((o) => OPEN_LABEL[o as OpenChoice] ?? o).join(', ')}. Until then they give no bonus.</p>}
             {!!built.recommended.length && <p className="small"><span className="badge-rec">recommended</span> Filled in for you: {built.recommended.map((r) => (r === 'spells' ? 'spells' : 'class choices')).join(' and ')}. Free to change in Training until your first bout.</p>}
             <StatSummary sb={sb} sheet={sheet} />
@@ -275,8 +278,11 @@ function ClassChoices({ d, sheet, set }: { d: Draft; sheet: ReturnType<typeof bu
           <select value={sheet.familiar ?? ''} onChange={(e) => put({ familiar: e.target.value })}>
             {Object.values(FAMILIARS).map((f) => <option key={f.id} value={f.id}>{f.name} ({f.masterBonus})</option>)}
           </select>
-          <span className="small muted">Arena rule: familiars have half hit points. A bonded object (bought, not free) and specialist schools aren't in the game yet: you're a universalist.</span>
+          <span className="small muted">Arena rule: familiars have half hit points. A bonded object (bought, not free) isn't in the game yet.</span>
         </label>
+      )}
+      {kinds.includes('familiar') && schoolOf(sheet) && (
+        <SchoolPick value={{ school: cur.school, opposition: cur.opposition, schoolOption: cur.schoolOption }} onChange={(v) => put({ school: v.school, opposition: v.opposition, schoolOption: v.schoolOption })} />
       )}
       {kinds.includes('mutagen') && (
         <label>Mutagen boosts
@@ -304,7 +310,8 @@ function SkillsStep({ d, sheet, set, skills }: { d: Draft; sheet: ReturnType<typ
           </button>
         ))}
       </div>
-      <p className="small muted">{chosen.length}/{usable} chosen. Favored class bonus: +1 hit point per level (the game's choice for now).</p>
+      <p className="small muted">{chosen.length}/{usable} chosen.</p>
+      <FavoredPick value={d.favored ?? 'hp'} useful={favoredSkillUseful(sheet)} onPick={(v) => set({ favored: v, ...(v === 'hp' && d.skills && d.skills !== 'later' ? { skills: d.skills.slice(0, skillChoices({ ...sheet, favoredBonus: undefined }).usable) } : {}) })} />
     </>
   );
 }

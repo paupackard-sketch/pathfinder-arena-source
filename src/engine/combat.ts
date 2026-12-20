@@ -1,4 +1,5 @@
 import { ARENAS, cageSquares, squareLabel, type ArenaDef } from './data/arenas';
+import { SCHOOLS, schoolOf, schoolPowerUses, energyAbsorption, schoolResist, type SchoolPowerId } from './data/schools';
 import { buildStatBlock, iterativeOffsets, monsterStatBlock } from './character';
 import { diceAvg, diceMax, fmtDice, rollDice } from './dice';
 import { scaleLion } from './data/monsters';
@@ -79,6 +80,9 @@ export interface Combatant {
   liberated?: ActiveEffect[];
   /** Exploiter wizard: arcane reservoir points left today. */
   reservoir?: number;
+  /** Wizard school power uses left today (3 + Int), and abjuration Energy Absorption points left. */
+  schoolUses?: number;
+  absorbLeft?: number;
   liberationOn?: boolean;
   /** Witch hexes used on this creature: key "casterId:hex" → no more today, or one Accursed Hex retry in that round. */
   hexMarks?: Record<string, { day?: true; retryRound?: number }>;
@@ -273,6 +277,7 @@ export function createBattle(opts: { arenaId: string; fighters: FighterSetup[]; 
     c.slots = buildSlots(c);
     c.channelLeft = channelInfo(c)?.uses ?? 0;
     if (f.sheet.classId === 'wizard' && f.sheet.archetype === 'exploiter') c.reservoir = reservoirStart(f.sheet.level);
+    if (schoolOf(f.sheet)) { c.schoolUses = schoolPowerUses(sb.mod.int); const ab = energyAbsorption(f.sheet); if (ab) c.absorbLeft = ab; }
     const powers = domainPowers(c);
     if (powers.length) c.powerUses = Object.fromEntries(powers.map((p) => [p.id, p.kind === 'liberation' ? f.sheet.level : domainPowerUses(c)]));
     if (hasRevelation(f.sheet, 'moonbeam')) c.revelationUses = { ...c.revelationUses, moonbeam: Math.max(1, sb.mod.cha) };
@@ -772,13 +777,22 @@ export function applyDamage(st: BattleState, tgt: Combatant, dmg: number, by?: C
     pushLog(st, { kind: 'system', actor: tgt.id, text: `${tgt.sb.name}’s damage reduction stops ${blocked} damage.`, mech: [`DR ${dr.amount}/${dr.by}`] });
     if (dmg <= 0) { pop(st, tgt, 'Ineffective', 'info'); return false; }
   }
-  // Energy resistance (racial, e.g. tiefling fire 5): subtracted from each instance of that energy.
-  const resist = opts.energy && tgt.sheet ? RACES[tgt.sheet.raceId]?.resist?.[opts.energy] ?? 0 : 0;
+  // Energy resistance (racial, e.g. tiefling fire 5; abjurer's Resistance 5): subtracted from each instance of that
+  // energy. Resistances don't stack: the highest applies.
+  const sr = schoolResist(tgt.sheet);
+  const resist = opts.energy && tgt.sheet ? Math.max(RACES[tgt.sheet.raceId]?.resist?.[opts.energy] ?? 0, sr?.energy === opts.energy ? sr.value : 0) : 0;
   if (resist > 0 && dmg > 0) {
     const blocked = Math.min(resist, dmg);
     dmg -= blocked;
     pushLog(st, { kind: 'system', actor: tgt.id, text: `${tgt.sb.name} resists ${blocked} ${opts.energy} damage.`, mech: [`${opts.energy} resistance ${resist}`] });
     if (dmg <= 0) { pop(st, tgt, 'Ineffective', 'info'); return false; }
+  }
+  // Abjuration Energy Absorption (6th): the rest of the energy damage comes off the day's pool first.
+  if (opts.energy && ENERGY_TYPES.has(opts.energy) && (tgt.absorbLeft ?? 0) > 0 && dmg > 0) {
+    const soak = Math.min(tgt.absorbLeft!, dmg);
+    tgt.absorbLeft! -= soak; dmg -= soak;
+    pushLog(st, { kind: 'system', actor: tgt.id, text: `${tgt.sb.name}'s wards absorb ${soak} ${opts.energy} damage.`, mech: [`Energy Absorption: ${tgt.absorbLeft} points left today.`] });
+    if (dmg <= 0) { pop(st, tgt, 'Absorbed', 'info'); return false; }
   }
   if (dmg > 0) pop(st, tgt, `${dmg} DMG${opts.nonlethal ? ' (nonlethal)' : ''}`, 'dmg', by);
   if (opts.nonlethal) {
@@ -885,6 +899,30 @@ export function aooWhy(e: Combatant, mover: Combatant, p: AttackProfile, reason:
     : `${mover.sb.name} was ${reason} within ${e.sb.name}'s reach${reach}`;
 }
 
+const ENERGY_TYPES = new Set(['acid', 'cold', 'electricity', 'fire', 'sonic']);
+
+/** Hand of the Apprentice: the wielded melee weapon as a thrown attack, Int instead of Str on the roll (Core p.82). */
+export function apprenticeProfile(c: Combatant): AttackProfile | undefined {
+  const w = c.sb.weapons.find((p) => p.key === c.wielded && p.kind === 'melee' && p.weaponId !== 'unarmed' && !p.natural);
+  if (!w) return undefined;
+  return { ...w, key: `apprentice:${w.key}`, kind: 'thrown', bonus: w.bonus - c.sb.mod.str + c.sb.mod.int, reach: 0, reachOnly: false, rangeInc: 30 };
+}
+/** The hidden spell entry a school power casts (variants by the target's state: Grave Touch on a shaken foe,
+ *  Blinding Ray on a bigger one). Undefined: no effect on this target (Dazing Touch on more HD than your level). */
+export function schoolPowerSpell(c: Combatant, power: SchoolPowerId, tgt: Combatant): string | undefined {
+  const lvl = c.sheet?.level ?? 1;
+  switch (power) {
+    case 'acid_dart': return 'school_acid_dart';
+    case 'force_missile': return 'school_force_missile';
+    case 'telekinetic_fist': return 'school_telekinetic_fist';
+    case 'diviners_fortune': return 'school_diviners_fortune';
+    case 'blinding_ray': return tgt.sb.hd > lvl ? 'school_blinding_ray_dazzle' : 'school_blinding_ray';
+    case 'dazing_touch': return tgt.sb.hd > lvl ? undefined : 'school_dazing_touch';
+    case 'grave_touch': return tgt.effects.some((e) => e.id === 'shaken') && tgt.sb.hd < lvl ? 'school_grave_touch_fear' : 'school_grave_touch';
+    default: return undefined;
+  }
+}
+
 /** Who the acting creature would delay behind: the next creature in the order this round that is in the fight.
  *  Undefined when it already acts last. Name it with delayName (a hidden foe is never named). */
 export function delayTarget(st: BattleState): Combatant | undefined {
@@ -954,6 +992,8 @@ export type Action =
   | { type: 'channel' }
   | { type: 'domainPower'; power: string; target: string }
   | { type: 'moonbeam'; target: string }
+  /** Wizard arcane school power (data/schools.ts): Acid Dart, Force Missile, Dazing Touch… Protective Ward needs no target. */
+  | { type: 'schoolPower'; target?: string }
   | { type: 'flicker' }
   | { type: 'hex'; hex: string; target: string; option?: 'ac' | 'attack' | 'saves' }
   | { type: 'wake'; target: string }
@@ -1708,6 +1748,78 @@ export function act(prev: BattleState, a: Action): BattleState {
       pushLog(st, { kind: 'narration', actor: c.id, sfx: 'shield', text: `${c.sb.name} flickers — and is gone.`,
         mech: [`Flicker (Whimsy revelation, Sp, swift action): invisible for ${lvl} round${lvl === 1 ? '' : 's'}; ends when ${c.sb.name} attacks. ${c.revelationUses!.flicker} use(s) left today.`] });
       pop(st, c, 'Vanished', 'status');
+      break;
+    }
+
+    case 'schoolPower': {
+      // Wizard arcane school power (Core pp. 79-82): standard action, 3 + Int uses a day. The Sp ones provoke like
+      // casting; Protective Ward (Su) doesn't; Hand of the Apprentice is a thrown-weapon attack.
+      const school = schoolOf(c.sheet);
+      need(!!school, 'You have no arcane school.');
+      need((c.schoolUses ?? 0) > 0, 'Your school power is used up for today.');
+      const def = SCHOOLS[school!];
+      const lvl = c.sheet!.level;
+      if (def.power === 'protective_ward') {
+        useStandard();
+        c.schoolUses! -= 1;
+        const rounds = Math.max(1, c.sb.mod.int), bonus = 1 + Math.floor(lvl / 5);
+        const near = Object.values(st.combatants).filter((o) => !hostile(c, o) && isConscious(o) && (o.id === c.id || distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) <= 10));
+        for (const o of near) {
+          o.effects = o.effects.filter((e) => e.id !== 'protective_ward');
+          addEffectRaw(st, o, { id: 'protective_ward', name: 'Protective Ward', source: c.sb.name, rounds, total: rounds, mods: [{ target: 'ac', value: bonus, type: 'deflection', source: 'Protective Ward' }] });
+        }
+        pushLog(st, { kind: 'narration', actor: c.id, sfx: 'shield', text: `A shimmering ward spreads from ${c.sb.name}${near.length > 1 ? `, covering ${near.filter((o) => o.id !== c.id).map((o) => o.sb.name).join(', ')}` : ''}.`,
+          mech: [`Protective Ward (abjuration, Su): +${bonus} deflection to AC for ${rounds} round${rounds === 1 ? '' : 's'}, you and allies within 10 ft. ${c.schoolUses} use(s) left.`] });
+        disabledCost();
+        break;
+      }
+      const tgt = tgtOf(a.target ?? '');
+      if (def.power === 'hand_of_the_apprentice') {
+        const p = apprenticeProfile(c);
+        need(!!p, 'Wield a melee weapon to send it flying.');
+        need(hostile(c, tgt), 'Target a foe.');
+        need(distanceFt(c.pos, c.sb.size, tgt.pos, tgt.sb.size) <= 30, 'Hand of the Apprentice reaches 30 ft.');
+        const ctx = attackContext(st, c, tgt, p!);
+        need(ctx.ok, ctx.reason ?? 'Illegal attack.');
+        useStandard();
+        c.schoolUses! -= 1;
+        if (ctx.provokes) { const r = provoke(st, rng, c, c.pos, 'making a ranged attack while threatened', false); if (r.fell) break; }
+        t.attackedRanged = true;
+        const at = st.log.length;
+        const res = rollAttack(st, rng, c, tgt, p!, {}, `Hand of the Apprentice (${p!.name})`);
+        insertLog(st, at, { kind: 'narration', actor: c.id, text: `${c.sb.name}'s ${p!.name.toLowerCase()} leaps from their hand toward ${tgt.sb.name}${res.hit ? ` and strikes${res.crit ? ' — a critical hit!' : '!'}` : ' but misses'}, then flies back.`,
+          mech: [...res.mech, `Hand of the Apprentice (universalist, Su): Int instead of Dex on the attack. ${c.schoolUses} use(s) left.`], sfx: res.crit ? 'crit' : res.hit ? 'hit' : 'miss' });
+        disabledCost();
+        break;
+      }
+      if (def.power === 'diviners_fortune') {
+        // "For 1 round": until the start of the diviner's next turn (like the cleric's touch powers).
+        need(!hostile(c, tgt) && isConscious(tgt), 'Touch a conscious ally or yourself.');
+        need(tgt.id === c.id || distanceFt(c.pos, c.sb.size, tgt.pos, tgt.sb.size) <= (c.sb.size === 'large' ? 10 : 5), 'You must touch the ally (adjacent).');
+        useStandard();
+        c.schoolUses! -= 1;
+        const r = provoke(st, rng, c, c.pos, 'using a spell-like ability', false);
+        if (r.fell) break;
+        const eff = SPELLS.school_diviners_fortune.effect;
+        const mods = eff.kind === 'buff' && eff.mods ? eff.mods(lvl) : [];
+        tgt.effects = tgt.effects.filter((e) => e.id !== 'diviners_fortune');
+        addEffectRaw(st, tgt, { id: 'diviners_fortune', name: "Diviner's Fortune", source: c.sb.name, mods, rounds: Infinity, total: 1, untilTurnOf: c.id });
+        pushLog(st, { kind: 'narration', actor: c.id, sfx: 'shield', text: tgt.id === c.id ? `${c.sb.name} glimpses the next moments before they happen.` : `${c.sb.name} touches ${tgt.sb.name}, whispering what is about to happen.`,
+          mech: [`Diviner's Fortune (divination, Sp): +${mods[0]?.value ?? 1} insight on attacks, saves and skill checks until ${c.sb.name}'s next turn. ${c.schoolUses} use(s) left.`] });
+        disabledCost();
+        break;
+      }
+      const spellId = schoolPowerSpell(c, def.power, tgt);
+      need(!!spellId, `${tgt.sb.name} has more Hit Dice than your wizard level: Dazing Touch has no effect.`);
+      const plan = planSpell(st, c, spellId!, tgt.id);
+      need(plan.ok, plan.reason ?? 'Illegal target.');
+      useStandard();
+      c.schoolUses! -= 1;
+      const r = provoke(st, rng, c, c.pos, 'using a spell-like ability', false);
+      if (r.fell) break;
+      castSpell(st, rng, c, spellId!, 1, tgt.id, undefined, undefined, { name: `${SPELLS[spellId!].name} (${def.name.toLowerCase()} school)`, cl: lvl, sla: true });
+      pushLog(st, { kind: 'system', actor: c.id, text: `${c.schoolUses} ${SPELLS[spellId!].name} use(s) left today.` });
+      disabledCost();
       break;
     }
 

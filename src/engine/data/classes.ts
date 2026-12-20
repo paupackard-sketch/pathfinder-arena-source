@@ -21,7 +21,7 @@ const C: ClassDef[] = [
   },
   {
     id: 'wizard', name: 'Wizard', hd: 6, bab: 'half', goodSaves: ['will'], weaponProf: 'wizard',
-    armorProf: [], bonusFeatLevels: [1], role: 'Arcane caster', blurb: 'Prepared arcane spells up to 3rd level. Scribe Scroll is replaced by a bonus feat (arena rule). School and familiar arrive later.',
+    armorProf: [], bonusFeatLevels: [1], role: 'Arcane caster', blurb: 'Prepared arcane spells up to 3rd level. Scribe Scroll is replaced by a bonus feat (arena rule). A familiar, and an arcane school (or none: universalist) with its powers.',
     playable: true, primary: ['int', 'dex', 'con', 'wis', 'cha', 'str'],
   },
   // ---- Campaign unlocks (forum order: Barbarian → Alchemist → Magus → Oracle → Bard → Brawler → Swashbuckler → Inquisitor) ----

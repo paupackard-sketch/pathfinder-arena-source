@@ -1,6 +1,7 @@
 // Gladiator Campaign rules (pure, no DOM): progression, rewards, feat budgets, shop, NPC ladder, PvE difficulty.
 // Everything follows the RPG Crossing arena rules (rules thread + Scoreboard + NPC thread) on top of PF1 Core.
 import { buildStatBlock, finalAbilities } from './character';
+import { schoolProblem, type SchoolId } from './data/schools';
 import { SAVE_VERSION, migrateCampaign } from './saveFormat';
 import { traitProblem } from './data/traits';
 import { CLASSES, CLASS_UNLOCKS, STARTER_CLASSES, XP_FOR_LEVEL, babFor, casterStatFor } from './data/classes';
@@ -228,6 +229,19 @@ export function levelUpStatus(lines: string[], st: CampaignState): { text: strin
 export const pendingFeats = (s: CharacterSheet) => Math.max(0, featBudget(s).total - s.feats.length);
 export const pendingAbility = (s: CharacterSheet) => s.level >= 4 && s.levelUps.length < 1;
 
+/** Sets the wizard's arcane school (data/schools.ts) and re-prepares the spells for its slots. */
+export function setSchool(state: CampaignState, v: { school?: string; opposition?: string[]; schoolOption?: string }) {
+  const s = state.gladiator;
+  if (s.classId !== 'wizard' || s.archetype === 'exploiter') throw new Error('Only wizards (not Exploiters) have an arcane school.');
+  const school = (v.school ?? 'universalist') as SchoolId;
+  const why = schoolProblem(school, v.opposition);
+  if (why) throw new Error(why);
+  s.school = school === 'universalist' ? undefined : school;
+  s.opposition = s.school ? [...v.opposition!] : undefined;
+  s.schoolOption = s.school ? v.schoolOption : undefined;
+  reprepare(state);
+}
+
 /** Re-prepares a caster's slots from their spell priorities (after level-ups or edits). */
 export function reprepare(state: CampaignState) {
   const s = state.gladiator;
@@ -241,7 +255,7 @@ export function reprepare(state: CampaignState) {
     return;
   }
   const sb = buildStatBlock(s);
-  s.spells = prepareFromPriority(s.classId, s.level, sb.caster?.statMod ?? 0, state.spellPriority ?? s.spells ?? [], s.domains, s.archetype);
+  s.spells = prepareFromPriority(s.classId, s.level, sb.caster?.statMod ?? 0, state.spellPriority ?? s.spells ?? [], s.domains, s.archetype, { id: s.school, opposition: s.opposition });
   s.preBuffs = (s.preBuffs ?? []).filter((id) => keep(id, s.spells!.flat()));
 }
 

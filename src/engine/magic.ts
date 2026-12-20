@@ -1,4 +1,5 @@
 import { parseDice, rollDice, diceAvg } from './dice';
+import { intenseBonus } from './data/schools';
 import { sneakSidesFor } from './data/archetypes';
 import { METAMAGIC, canIntensify, capUp, parsePrepared, type Metamagic } from './data/spells';
 import { SPELLS, DOMAINS, rangeFt, durationRounds, spellLevelFor, spellsPerDay, bonusSpells, type SpellDef, type DomainPower } from './data/spells';
@@ -570,6 +571,8 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
         let dmg = 0;
         for (let i = 0; i < (res.crit ? 2 : 1); i++) { const d = rollDice({ terms: p.dmg.terms, bonus: p.dmg.bonus + res.ctx.dmgBonus }, rng); dmg += d.total; mech.push(`  ↳ ${eff.kind === 'damage' ? eff.energy : eff.energy} damage${res.crit ? ` ×${i + 1}` : ''}: ${d.text}`); }
         if (res.ctx.sneak) { const d = rollDice({ terms: [{ count: c.sb.sneakDice, sides: (c.sheet?.classId === 'rogue' ? sneakSidesFor(c.sheet.archetype, 'spell') : undefined) ?? 6 }], bonus: 0 }, rng); dmg += d.total; mech.push(`  ↳ sneak attack: ${d.text}`); }
+        const intense = eff.kind === 'damage' ? intenseBonus(c.sheet, spell.school) : 0;
+        if (intense) { dmg += intense; mech.push(`  ↳ Intense Spells: +${intense}`); }
         if (spell.save?.on === 'half') { const s = saveFor(t); mech.push(`  ${s.line}`); if (s.ok) dmg = Math.floor(dmg / 2); }
         dmg = Math.max(1, dmg);
         text += ` ${res.crit ? 'A critical hit! ' : ''}${t.sb.name} takes ${dmg} damage.`;
@@ -589,7 +592,9 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
       // area / save damage
       const dice = eff.kind === 'damage' ? eff.dice(cl, up) : eff.first;
       const roll = rollDice(parseDice(dice), rng);
-      mech.push(`${spell.name}: ${roll.text}${spell.save ? ` (${spell.save.type === 'ref' ? 'Reflex' : spell.save.type} DC ${dc} half)` : ''}`);
+      const intenseA = eff.kind === 'damage' ? intenseBonus(c.sheet, spell.school) : 0;
+      if (intenseA) roll.total += intenseA;
+      mech.push(`${spell.name}: ${roll.text}${intenseA ? ` +${intenseA} Intense Spells = ${roll.total}` : ''}${spell.save ? ` (${spell.save.type === 'ref' ? 'Reflex' : spell.save.type} DC ${dc} half)` : ''}`);
       const hits: [Combatant, number][] = [];
       for (const t of targets) {
         let dmg = roll.total;
@@ -615,6 +620,8 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
       const n = Math.min(5, 1 + Math.floor((cl - 1) / 2));
       let dmg = 0;
       for (let i = 0; i < n; i++) { const d = rollDice(parseDice('1d4+1'), rng); dmg += d.total; mech.push(`  ↳ missile ${i + 1}: ${d.text}`); }
+      const intenseM = intenseBonus(c.sheet, spell.school);
+      if (intenseM) { dmg += intenseM; mech.push(`  ↳ Intense Spells: +${intenseM} (once per spell)`); }
       text += ` ${n} glowing dart${n > 1 ? 's' : ''} strike${n > 1 ? '' : 's'} unerringly for ${dmg}.`;
       insertLog(st, at, { kind: 'narration', actor: c.id, text, mech, sfx: 'hit' });
       applyDamage(st, t, dmg, c);
@@ -678,11 +685,13 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
       const lines: string[] = [];
       let strTarget: Combatant | undefined;
       let strRes: ReturnType<typeof attackRoll> | undefined;
-      if (eff.kind === 'strPenalty') {
+      // Rays and touches with a condition (Ray of Enfeeblement; school powers such as Dazing Touch) need the touch attack to hit.
+      if (eff.kind === 'strPenalty' || (eff.kind === 'condition' && spell.attack)) {
         strTarget = targets[0];
-        strRes = attackRoll(st, rng, c, strTarget, spellProfile(c, spell, strTarget), { touch: true }, `${spell.name} (ranged touch)`);
+        const melee = spell.attack === 'meleeTouch';
+        strRes = attackRoll(st, rng, c, strTarget, spellProfile(c, spell, strTarget), { touch: true }, `${spell.name} (${melee ? 'melee' : 'ranged'} touch)`);
         mech.push(...strRes.mech);
-        if (!strRes.hit) { insertLog(st, at, { kind: 'narration', actor: c.id, text: `${text} The ray misses.`, mech, sfx: 'miss' }); return true; }
+        if (!strRes.hit) { insertLog(st, at, { kind: 'narration', actor: c.id, text: `${text} ${melee ? 'The touch' : 'The ray'} misses.`, mech, sfx: 'miss' }); return true; }
       }
       for (const t of ordered) {
         if (t.id === c.id && spell.area) continue;
@@ -999,7 +1008,7 @@ export function spellExpectation(st: BattleState, c: Combatant, spellId: string,
   for (const t of plan.targets) {
     const pFail = spell.save ? 1 - saveChance(t, spell.save.type, dc, spellVs(spell)) : 1;
     if (eff.kind === 'damage' || eff.kind === 'dot') {
-      const avg = diceAvg(parseDice(eff.kind === 'damage' ? eff.dice(cl, capUp(meta)) : eff.first));
+      const avg = diceAvg(parseDice(eff.kind === 'damage' ? eff.dice(cl, capUp(meta)) : eff.first)) + (eff.kind === 'damage' ? intenseBonus(c.sheet, spell.school) : 0);
       let pHit = 1;
       if (spell.attack) {
         const ctx = attackContext(st, c, t, spellProfile(c, spell, t, meta), { touch: true });
@@ -1012,7 +1021,7 @@ export function spellExpectation(st: BattleState, c: Combatant, spellId: string,
       if (spell.save) lines.push(`${t.sb.name}: fails ${spell.save.type === 'ref' ? 'Reflex' : spell.save.type === 'fort' ? 'Fort' : 'Will'} DC ${dc} ${Math.round(pFail * 100)}%`);
       dmg += sign(t) * e;
     } else if (eff.kind === 'missiles') {
-      dmg += Math.min(5, 1 + Math.floor((cl - 1) / 2)) * 3.5;
+      dmg += Math.min(5, 1 + Math.floor((cl - 1) / 2)) * 3.5 + intenseBonus(c.sheet, spell.school);
     } else if (eff.kind === 'condition' || eff.kind === 'colorSpray' || eff.kind === 'sleep') {
       if (t.id === c.id && spell.area) continue;
       if (spell.humanoidOnly && t.sb.creatureType !== 'humanoid') { lines.push(`${t.sb.name}: immune (not humanoid)`); continue; }

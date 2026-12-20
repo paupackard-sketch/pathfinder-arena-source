@@ -1,4 +1,5 @@
 import { addBonus, parseDice, scaleWeaponDice } from './dice';
+import { schoolMods } from './data/schools';
 import { ARMORS, WEAPONS } from './data/items';
 import { wornMods } from './data/worn';
 import { sneakSidesFor } from './data/archetypes';
@@ -43,7 +44,7 @@ export function buildStatBlock(sheet: CharacterSheet, effects: ActiveEffect[] = 
   const race = RACES[sheet.raceId];
   const cls = CLASSES[sheet.classId];
   const level = sheet.level;
-  const fx = [...effectMods(effects), ...wornMods(sheet.worn)];
+  const fx = [...effectMods(effects), ...wornMods(sheet.worn), ...schoolMods(sheet)];
   const abilities = finalAbilities(sheet, fx);
   const mod = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(abilities[a])])) as Record<Ability, number>;
   const size = shiftSize(race.size, effects);
@@ -104,8 +105,8 @@ export function buildStatBlock(sheet: CharacterSheet, effects: ActiveEffect[] = 
   const base = 10 + armorBonus + shieldBonus + natural + sizeMod + other;
   const touchBase = 10 + sizeMod + other;
 
-  // Hit points: max at every level (arena house rule), Con per level, favored class +1/level.
-  let hpMax = level * (cls.hd + mod.con) + level;
+  // Hit points: max at every level (arena house rule), Con per level, favored class +1/level (unless taken as skill ranks).
+  let hpMax = level * (cls.hd + mod.con) + (sheet.favoredBonus === 'skill' ? 0 : level);
   if (has('toughness')) hpMax += Math.max(3, level);
   hpMax += sumModifiers(mods, 'hp');
   hpMax = Math.max(hpMax, level);
@@ -145,7 +146,7 @@ export function buildStatBlock(sheet: CharacterSheet, effects: ActiveEffect[] = 
 
   // Skills (auto-assigned ranks; see data/skills.ts)
   const cs = CLASS_SKILLS[cls.id];
-  const perLevel = Math.max(1, (cs?.points ?? 2) + mod.int) + (race.id === 'human' ? 1 : 0);
+  const perLevel = Math.max(1, (cs?.points ?? 2) + mod.int) + (race.id === 'human' ? 1 : 0) + (sheet.favoredBonus === 'skill' ? 1 : 0);
   // Skills the player trained (creator / Training), else the class's priority list.
   const ranked = new Set(sheet.trainedSkills ? sheet.trainedSkills.slice(0, perLevel) : (cs?.priority ?? []).slice(0, perLevel));
   // Class skills: the class's, an oracle's mystery's, and those a trait adds.

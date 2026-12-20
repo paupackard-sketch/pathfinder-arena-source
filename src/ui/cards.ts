@@ -1,6 +1,7 @@
 // Card Codex: every spell, feat, weapon, armor, consumable, creature, class, race, arena and core rule as a game card.
 // Cards are built from the engine's data tables, so new content shows up here automatically.
 import { SPELLS, DOMAINS } from '../engine/data/spells';
+import { SCHOOLS } from '../engine/data/schools';
 import { ARCHETYPES } from '../engine/data/archetypes';
 import { FEATS } from '../engine/data/feats';
 import { WEAPONS, ARMORS } from '../engine/data/items';
@@ -211,6 +212,11 @@ function classCards(): CardData[] {
   for (const a of Object.values(ARCHETYPES)) {
     out.push({ id: `class:archetype_${a.id}`, kind: 'class', title: a.name, tile: 100, typeLine: `${a.classId[0].toUpperCase()}${a.classId.slice(1)} archetype`, stats: [], text: a.desc, tags: [a.classId, 'archetype'] });
   }
+  for (const s of Object.values(SCHOOLS)) {
+    out.push({ id: `class:school_${s.id}`, kind: 'class', title: s.id === 'universalist' ? 'Universalist wizard' : `${s.name} school`, tile: 100, typeLine: 'Wizard arcane school',
+      stats: s.id === 'universalist' ? [] : [['Extra slot', 'one per spell level, for a school spell'], ['Opposition', 'two schools; their spells take two slots']],
+      text: `${s.blurb} ${s.powers.map((p) => `${p.name}: ${p.desc}`).join(' ')}`, tags: ['wizard', 'school'] });
+  }
   for (const [id, d] of Object.entries(DOMAINS)) {
     out.push({ id: `class:domain_${id}`, kind: 'class', title: `${d.name} domain`, tile: 100, typeLine: 'Cleric domain',
       stats: [['Spells', d.spells.map((s) => SPELLS[s]?.name ?? `${s.replace(/_/g, ' ')} (not in the game)`).join(', ')]], text: d.blurb + (d.power ? ` Power: ${d.power.name}. ${d.power.desc}` : ''), tags: ['cleric', 'domain'] });
@@ -362,6 +368,7 @@ export function cardIdForMenu(menuId: string): string {
     case 'rev': return 'class:mystery_waves';
     case 'flicker': return 'class:mystery_whimsy';
     case 'moon': return 'class:mystery_lunar';
+    case 'school': { const s = Object.values(SCHOOLS).find((x) => x.power === a); return s ? `class:school_${s.id}` : 'class:wizard'; }
     case 'hex': return HEXES[a] ? `class:hex_${a}` : 'class:witch';
     case 'power': { const d = domainOf(a); return d ? `class:domain_${d}` : 'class:cleric'; }
     default: return 'rule:turn';
@@ -421,6 +428,7 @@ export function menuIcon(id: string, group?: string): number {
   const spellIcon = () => { const s = SPELLS[rest]; return !s ? 130 : s.tags.includes('heal') ? 115 : s.tags.includes('damage') ? 129 : s.tags.includes('buff') ? 116 : 130; };
   switch (head) {
     case 'moon': return 66;
+    case 'school': return 130;
     case 'flicker': return 115;
     case 'hex': return 66;
     case 'attack': case 'full': case 'twf': case 'power': case 'draw': case 'drop': case 'pick': return WEAPONS[rest] ? weaponTile(rest, WEAPONS[rest].kind, WEAPONS[rest].hands) : 104;

@@ -9,17 +9,20 @@ import { RACES } from './data/races';
 import { prepareFromPriority } from './generator';
 import { chooseLater, recommendedSkills, recommendedAlignment, recommendedTraits, alignmentProblem, type RecommendedPick } from './creation';
 import { traitProblem } from './data/traits';
+import { schoolProblem, type SchoolId } from './data/schools';
 import type { SkillId } from './data/skills';
 import type { Ability, CharacterSheet } from './types';
 
 export type Later = 'later';
-export interface ClassChoice { domains?: string[]; favoredEnemies?: string[]; curse?: string; familiar?: string; mutagen?: 'str' | 'dex' | 'con' }
+export interface ClassChoice { domains?: string[]; favoredEnemies?: string[]; curse?: string; familiar?: string; mutagen?: 'str' | 'dex' | 'con'; school?: string; opposition?: string[]; schoolOption?: string }
 export interface Draft {
   classId: string; styleId: string; raceId: string; seed: number; name: string;
   flex?: Ability; abilities?: Record<Ability, number>;
   alignment?: string | Later;
   classChoice?: ClassChoice | Later;
   skills?: SkillId[] | Later;
+  /** Favored class bonus: +1 hp (default) or +1 skill rank per level. */
+  favored?: 'hp' | 'skill';
   feats?: string[] | Later;
   traits?: string[] | Later;
   spells?: string[][] | Later;
@@ -49,6 +52,7 @@ export function buildDraft(d: Draft): { sheet: CharacterSheet; spellPriority?: s
     if (cc.curse) s.curse = cc.curse;
     if (cc.familiar !== undefined) s.familiar = cc.familiar || undefined;
     if (cc.mutagen) s.mutagen = cc.mutagen;
+    if (s.classId === 'wizard' && cc.school && !schoolProblem(cc.school as SchoolId, cc.opposition)) { s.school = cc.school; s.opposition = cc.opposition ? [...cc.opposition] : undefined; s.schoolOption = cc.schoolOption; }
   }
   // alignment (a cleric's channel follows it: good channels positive energy, evil negative)
   if (d.alignment === 'later') s = chooseLater(s, 'alignment');
@@ -58,6 +62,7 @@ export function buildDraft(d: Draft): { sheet: CharacterSheet; spellPriority?: s
     if (s.classId === 'cleric') s.channel = al.endsWith('G') ? 'positive' : al.endsWith('E') ? 'negative' : t.channel;
   }
   // skills, traits, feats
+  if (d.favored === 'skill') s.favoredBonus = 'skill';
   if (d.skills === 'later') s = chooseLater(s, 'skills'); else s.trainedSkills = d.skills ? [...d.skills] : recommendedSkills(s);
   if (d.traits === 'later') s = chooseLater(s, 'traits');
   else s.traits = d.traits && !traitProblem(d.traits) ? [...d.traits] : recommendedTraits(!!casterStatFor(d.classId) && d.classId !== 'alchemist');
@@ -72,7 +77,7 @@ export function buildDraft(d: Draft): { sheet: CharacterSheet; spellPriority?: s
     if (!custom) recommended.push('spells');
     spellPriority = custom ? custom.map((l) => [...l]) : dedupe(t.spells ?? t.spellsKnown);
     if (isSpontaneous(d.classId)) s.spellsKnown = spellPriority?.map((l) => [...l]);
-    else if (spellPriority) s.spells = prepareFromPriority(s.classId, s.level, buildStatBlock(s).caster?.statMod ?? 0, spellPriority, s.domains, s.archetype);
+    else if (spellPriority) s.spells = prepareFromPriority(s.classId, s.level, buildStatBlock(s).caster?.statMod ?? 0, spellPriority, s.domains, s.archetype, { id: s.school, opposition: s.opposition });
   }
   if (recommended.length) s.recommended = [...recommended];
   return { sheet: s, spellPriority, recommended };

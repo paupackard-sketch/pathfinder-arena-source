@@ -19,7 +19,7 @@ const PREFIX: Record<string, DeckTab> = {
   mnv: 'maneuver', trip: 'maneuver', feint: 'maneuver', grapple: 'maneuver', escape: 'maneuver',
   cast: 'magic', channel: 'magic', power: 'magic', moon: 'magic', hex: 'magic', rev: 'magic', sla: 'magic', recall: 'magic', arcane: 'magic',
   mutagen: 'magic', rage: 'magic', perf: 'magic', sug: 'magic', flicker: 'magic', ki: 'magic', stun: 'magic', ko: 'magic', swash: 'magic', flex: 'magic', bond: 'magic',
-  item: 'items',
+  item: 'items', school: 'magic',
   totalDefense: 'other', delay: 'other', hide: 'other', search: 'other', wake: 'other', shake: 'other',
 };
 

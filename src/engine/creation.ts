@@ -52,12 +52,20 @@ export const alignmentsFor = (classId: string) => ALIGNMENTS.filter((a) => !alig
 
 // ---------------- skills ----------------
 
-/** Skills trained per level: class points + Int modifier (at least 1), +1 for humans (PF1 Core). */
+/** Skills trained per level: class points + Int modifier (at least 1), +1 for humans, +1 for a favored class bonus
+ *  taken as skill ranks (PF1 Core). */
 export function skillBudget(s: CharacterSheet): number {
   const cs = CLASS_SKILLS[s.classId];
   const int = abilityMod(finalAbilities(s).int);
-  return Math.max(1, (cs?.points ?? 2) + int) + (s.raceId === 'human' ? 1 : 0);
+  return Math.max(1, (cs?.points ?? 2) + int) + (s.raceId === 'human' ? 1 : 0) + (s.favoredBonus === 'skill' ? 1 : 0);
 }
+/** Sets the favored class bonus; trained skills past the new budget are dropped (last picked first). */
+export function setFavoredBonus(s: CharacterSheet, v: 'hp' | 'skill') {
+  s.favoredBonus = v === 'skill' ? 'skill' : undefined;
+  if (s.trainedSkills) s.trainedSkills = s.trainedSkills.slice(0, skillChoices(s).usable);
+}
+/** Whether a skill rank per level would still train another skill that matters in the arena. */
+export const favoredSkillUseful = (s: CharacterSheet) => skillChoices({ ...s, favoredBonus: undefined }).budget < SKILL_IDS.length;
 /** The arena engine models only five skills; points beyond them go to skills with no effect in the arena. */
 export const skillChoices = (s: CharacterSheet) => {
   const budget = skillBudget(s);

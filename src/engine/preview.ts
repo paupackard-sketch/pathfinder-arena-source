@@ -1,4 +1,5 @@
 import { COMPETENCE_SKILLS, fascinateTargets, hasPerformance, inspireCompetenceBonus, inspireCourageBonus, isArchaeologist, luckBonus, performanceDC, PERFORMANCES, STARTABLE, SUGGESTIONS } from './data/bard';
+import { SCHOOLS, intenseBonus, schoolOf } from './data/schools';
 import {
   attackContext, attackOdds, chargePlan, cmbFor, cmdFor, current, enemiesOf, has, isConscious, isHelpless, movementBudget,
   profileOf, threateners, aooProfile, arenaOf,
@@ -11,7 +12,7 @@ import { capUp, METAMAGIC } from './data/spells';
 import { planHex, activeDomainPowers, castableSpells, casterLevel, channelInfo, concentrationBonus, defensiveDC, planSpell, saveChance, spellDC, spellVs, spellExpectation, spellProfile } from './magic';
 import { SPELLS, durationRounds } from './data/spells';
 import { HEXES, activeHexes } from './data/witch';
-import { chargeDrawProblem, delayName, delayTarget, drawCost, runSpeed } from './combat';
+import { apprenticeProfile, chargeDrawProblem, delayName, delayTarget, schoolPowerSpell, drawCost, runSpeed } from './combat';
 import { canBeWoken, cdgInReach, cdgWeaponOk, feintOdds, fx, hostile, isDead, thrownProfile } from './combat';
 import { cageSquares } from './data/arenas';
 import { canHide, hideChance } from './stealth';
@@ -83,7 +84,9 @@ export function spellTargetPreview(st: BattleState, c: Combatant, spellId: strin
     hit = 1 - saveChance(o, s.save.type, spellDC(c, baseLevelOf(c, spellId, level), s.school), spellVs(s));
   }
   const eff = s.effect;
-  const dmg = eff.kind === 'damage' ? `${eff.dice(cl, capUp(meta))} ${eff.energy}` : eff.kind === 'missiles' ? `${Math.min(5, 1 + Math.floor((cl - 1) / 2))}× (1d4+1) force` : eff.kind === 'heal' ? `heals ${eff.dice(cl)}` : eff.kind === 'dot' ? `${eff.first} ${eff.energy} + ${eff.extraRounds(cl)} more round(s)` : eff.kind === 'condition' ? `${eff.cond}` : s.desc.split('.')[0];
+  const intense = intenseBonus(c.sheet, s.school);
+  const plus = intense ? ` +${intense} Intense Spells` : '';
+  const dmg = eff.kind === 'damage' ? `${eff.dice(cl, capUp(meta))} ${eff.energy}${plus}` : eff.kind === 'missiles' ? `${Math.min(5, 1 + Math.floor((cl - 1) / 2))}× (1d4+1) force${plus}` : eff.kind === 'heal' ? `heals ${eff.dice(cl)}` : eff.kind === 'dot' ? `${eff.first} ${eff.energy} + ${eff.extraRounds(cl)} more round(s)` : eff.kind === 'condition' ? `${eff.cond}` : s.desc.split('.')[0];
   return { ...base, hit, needed, bonus, ac, parts, acParts, dmg, expected: Math.max(0, e.dmg), notes: [...e.lines, ...notes] };
 }
 
@@ -703,6 +706,34 @@ export function actionMenu(st: BattleState): MenuEntry[] {
     });
   }
   // Lunar oracle: Moonbeam (Su) — a ray through the spell machinery, no AoO.
+  // Wizard arcane school power (Core pp. 79-82)
+  const school = schoolOf(c.sheet);
+  if (school && c.schoolUses !== undefined) {
+    const def = SCHOOLS[school];
+    const left = c.schoolUses;
+    const pw = def.powers.find((p) => !/^(Resistance|Forewarned|Intense|Enchanting|Physical|Summoner|Extended|Power over|Energy Absorption)/.test(p.name)) ?? def.powers[0];
+    const label = `${pw.name.replace(/ \((Su|Sp)\)/, '')} (${left})`;
+    const base = { id: `school:${def.power}`, label, cost: 'standard' as const, available: canStd && left > 0, group: 'spell' as const,
+      reason: left <= 0 ? 'No uses left today' : !canStd ? 'No standard action left' : undefined, hint: `${def.name} school. ${pw.desc}` };
+    const foes = Object.values(st.combatants).filter((o) => !isDead(o) && hostile(c, o) && !(o.dormantUntilRound && st.round < o.dormantUntilRound));
+    if (def.power === 'protective_ward') out.push({ ...base, needs: 'none' });
+    else if (def.power === 'diviners_fortune') {
+      const reach = c.sb.size === 'large' ? 10 : 5;
+      const allies = Object.values(st.combatants).filter((o) => !hostile(c, o) && isConscious(o) && (o.id === c.id || distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) <= reach));
+      out.push({ ...base, needs: 'target', targets: allies.map((o) => ({ targetId: o.id, targetName: o.id === c.id ? `${o.sb.name} (you)` : o.sb.name, ok: true, hit: 1, crit: 0, needed: 0, dmg: '', expected: 0, parts: [], acParts: [], ac: 0, bonus: 0, notes: [pw.desc], aooRisk: [] })) });
+    } else if (def.power === 'hand_of_the_apprentice') {
+      const p = apprenticeProfile(c);
+      out.push({ ...base, available: base.available && !!p, reason: base.reason ?? (p ? undefined : 'Wield a melee weapon first'), needs: 'target',
+        targets: p ? foes.map((o) => distanceFt(c.pos, c.sb.size, o.pos, o.sb.size) > 30 ? { ...previewAttack(st, c, o, p), ok: false, reason: 'Out of range (30 ft)' } : previewAttack(st, c, o, p)) : [] });
+    } else {
+      out.push({ ...base, needs: 'target', targets: foes.map((o) => {
+        const sp = schoolPowerSpell(c, def.power, o);
+        if (!sp) return { targetId: o.id, targetName: o.sb.name, ok: false, reason: 'More Hit Dice than your wizard level: no effect', hit: 0, crit: 0, needed: 0, dmg: '', expected: 0, parts: [], acParts: [], ac: 0, bonus: 0, notes: [], aooRisk: [] };
+        return spellTargetPreview(st, c, sp, 1, o, [SPELLS[sp].desc, 'spell-like: provokes like casting']);
+      }) });
+    }
+  }
+
   if (c.revelationUses && 'moonbeam' in c.revelationUses) {
     const left = c.revelationUses.moonbeam;
     const lvl = c.sheet?.level ?? 1;

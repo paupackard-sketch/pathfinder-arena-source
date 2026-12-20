@@ -1,8 +1,11 @@
 // Training: the creator's choices that were left for later ("Choose later"), and, until the first bout, every
 // creation choice, free to change. Same rules as the creator (engine/creation.ts).
-import { pendingFeats, reprepare, type CampaignState } from '../engine/campaign';
+import { pendingFeats, reprepare, setSchool, type CampaignState } from '../engine/campaign';
 import { buildStatBlock } from '../engine/character';
-import { ALIGNMENTS, OPEN_LABEL, alignmentProblem, closeChoice, freeChanges, isOpen, setAlignment, setSkills, skillChoices, waitingChoices } from '../engine/creation';
+import { ALIGNMENTS, OPEN_LABEL, alignmentProblem, closeChoice, freeChanges, isOpen, setAlignment, setFavoredBonus, setSkills, skillChoices, waitingChoices, favoredSkillUseful } from '../engine/creation';
+import { FavoredPick } from './FavoredPick';
+import { SchoolPick } from './SchoolPick';
+import { schoolOf } from '../engine/data/schools';
 import { classChoiceKinds } from '../engine/draft';
 import { CLASS_SKILLS, SKILLS, SKILL_IDS, type SkillId } from '../engine/data/skills';
 import { DOMAINS } from '../engine/data/spells';
@@ -45,6 +48,10 @@ export function ChoicesPanel({ state, mutate }: { state: CampaignState; mutate: 
         <b>Traits</b>{isOpen(g, 'traits') && <span className="badge-later">later</span>}
         <TraitPicker state={state} mutate={mutate} />
       </div>
+
+      {free && (
+        <FavoredPick value={g.favoredBonus ?? 'hp'} useful={favoredSkillUseful(g)} onPick={(v) => mutate((st) => setFavoredBonus(st.gladiator, v))} />
+      )}
 
       {show('skills') && (
         <div>
@@ -95,6 +102,10 @@ export function ChoicesPanel({ state, mutate }: { state: CampaignState; mutate: 
                 {Object.values(FAMILIARS).map((f) => <option key={f.id} value={f.id}>{f.name} ({f.masterBonus})</option>)}
               </select>
             </label>
+          )}
+          {schoolOf(g) && (
+            <SchoolPick value={{ school: g.school, opposition: g.opposition, schoolOption: g.schoolOption }} disabled={free ? undefined : 'Changing school after your first bout needs retraining (not in the game yet).'}
+              onChange={(v) => mutate((s) => setSchool(s, v))} />
           )}
           {kinds.includes('mutagen') && (
             <label>Mutagen

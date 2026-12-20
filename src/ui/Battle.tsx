@@ -429,6 +429,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       kind === 'grapple' ? { type: 'grapple', target } :
       kind === 'power' ? { type: 'domainPower', power: weapon, target } :
       kind === 'moon' ? { type: 'moonbeam', target } :
+      kind === 'school' ? { type: 'schoolPower', target } :
       kind === 'hex' ? { type: 'hex', hex: weapon, target, option: (lvl || undefined) as 'ac' | 'attack' | 'saves' | undefined } :
       kind === 'wake' ? { type: 'wake', target } :
       kind === 'feint' ? { type: 'feint', target } :
@@ -454,6 +455,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     if (e.needs === 'square') return setMode(mode?.kind === 'square' && mode.entry.id === e.id ? null : { kind: 'square', entry: e });
     if (e.id.startsWith('cast:')) { const [, spell, level] = e.id.split(':'); return doAct({ type: 'cast', spell, level: +level }); }
     if (e.id === 'channel') return doAct({ type: 'channel' });
+    if (e.id === 'school:protective_ward') return doAct({ type: 'schoolPower' });
     if (e.id.startsWith('delay:')) return doAct({ type: 'delay', after: e.id.slice(6) });
     if (e.id.startsWith('shake:')) return doAct({ type: 'shakeOff', effect: e.id.slice(6) });
     if (e.id.startsWith('pick:')) { const [, kind, idx] = e.id.split(':'); return doAct({ type: 'pickUp', kind: kind as 'weapon' | 'shield', index: +idx }); }

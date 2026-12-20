@@ -7,7 +7,7 @@ import { ARMORS, WEAPONS, armorPrice, weaponPrice } from './data/items';
 import { RACES } from './data/races';
 import { CONSUMABLES } from './data/consumables';
 import { Rng } from './rng';
-import { DOMAINS, SPELLS, bonusSpells, spellsPerDay } from './data/spells';
+import { DOMAINS, SPELLS, bonusSpells, parsePrepared, spellsPerDay } from './data/spells';
 import { ABILITIES, type Ability, type CharacterSheet, type OwnedArmor, type OwnedWeapon } from './types';
 
 /** Gear budget by level: 500 gp start plus typical arena winnings (500×level per win, 200×level per loss). */
@@ -264,10 +264,14 @@ export function styleTemplate(id: string) {
   return s ? { ...s, abilities: { ...s.abilities }, weapons: s.weapons.map((w) => ({ ...w })), spells: s.spells?.map((l) => [...l]) } : undefined;
 }
 
-/** Fill prepared slots: base slots + bonus spells (+1 domain slot per level for clerics), cycling the priority list. */
-export function prepareFromPriority(classId: string, level: number, statMod: number, priority: string[][], domains?: string[], archetype?: string): string[][] {
-  return prepareSpells({ spells: priority, domains, archetype } as Style, classId, level, statMod) ?? [];
+/** Fill prepared slots: base slots + bonus spells (+1 domain slot per level for clerics, +1 school slot for specialist
+ *  wizards), cycling the priority list. A specialist's opposition-school spell takes two slots (Core p.79). */
+export function prepareFromPriority(classId: string, level: number, statMod: number, priority: string[][], domains?: string[], archetype?: string, school?: { id?: string; opposition?: string[] }): string[][] {
+  return prepareSpells({ spells: priority, domains, archetype, school } as Style & { school?: { id?: string; opposition?: string[] } }, classId, level, statMod) ?? [];
 }
+
+/** The Exploiter wizard has no arcane school. */
+const archetypeOk = (archetype?: string) => archetype !== 'exploiter';
 
 function prepareSpells(style: Style, classId: string, level: number, statMod: number): string[][] | undefined {
   if (!style.spells) return undefined;
@@ -276,7 +280,22 @@ function prepareSpells(style: Style, classId: string, level: number, statMod: nu
     const pri = style.spells![L] ?? [];
     const count = base + bonusSpells(statMod, L);
     const out: string[] = [];
-    for (let i = 0; i < count && pri.length; i++) out.push(pri[i % pri.length]);
+    const sch = classId === 'wizard' && archetypeOk(style.archetype) ? (style as { school?: { id?: string; opposition?: string[] } }).school : undefined;
+    const specialist = !!sch?.id && sch.id !== 'universalist';
+    const opp = specialist ? sch!.opposition ?? [] : [];
+    const cost = (id: string) => (L > 0 && opp.includes(SPELLS[parsePrepared(id).spell]?.school ?? '') ? 2 : 1);
+    let used = 0;
+    // Cycle the priority list; an opposition spell that no longer fits is skipped.
+    for (let i = 0; pri.length && used < count && i < pri.length * (count + 1); i++) {
+      const id = pri[i % pri.length];
+      if (used + cost(id) > count) continue;
+      out.push(id); used += cost(id);
+    }
+    // Specialist: one more slot per spell level (1st and up) for a spell of the school, the first one in the list.
+    if (specialist && L > 0 && base > 0) {
+      const own = pri.find((id) => SPELLS[parsePrepared(id).spell]?.school === sch!.id);
+      if (own) out.push(own);
+    }
     if (classId === 'cleric' && L > 0 && style.domains) {
       const dom = style.domains.map((d) => DOMAINS[d]?.spells[L - 1]).find((id) => !!id && !!SPELLS[id]);
       if (dom) out.push(dom);
