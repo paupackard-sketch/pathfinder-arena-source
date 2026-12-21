@@ -187,11 +187,17 @@ function useFit(vbW: number, vbH: number) {
 
 /** P1: a fighter's LPC figure, built from race, class, armour, shield and the weapon in hand when `own` (falls back to the
  *  class sheet while it is drawn or when the race/class is not in the first subset). Small races stand smaller. */
+const FIGURE_SCALE: Partial<Record<string, number>> = { tiny: 0.75, small: 1, medium: 1.25, large: 2.5, huge: 3.75 };
+/** P5: figure sizes the LPC figures are drawn at (1 = a Medium square, 2 = a Large 2x2 space). */
+const LPC_MAX_FOOTPRINT = 2;
+
 function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st }: { c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number; cueNow?: Cue; hitKey?: number; st: BattleState }) {
   const sh = c.sheet;
   const weaponId = c.sb.weapons.find((w) => w.key === c.wielded)?.weaponId;
   const mine = useLpcFigure(own && sh && !c.monster ? { raceId: sh.raceId, classId: sh.classId, armorId: sh.armor?.id, shieldId: sh.shield?.id, weaponId, seed: sh.id } : null);
-  const s = mine?.small ? 1 : 1.25;
+  // scale by the size the fighter is now (P5): Enlarge Person draws the same figure 2x on its 2x2 space, Reduce Person
+  // draws it small; at 32 px squares Medium is 1:1 and Large 2:1 art pixels
+  const s = FIGURE_SCALE[c.sb.size] ?? (mine?.small ? 1 : 1.25);
   // P2: the attack animation for the latest cue: a cast, or the weapon's own swing / thrust / shot
   const own_ = mine?.attack ?? 'slash';
   const kind: AttackAnim | undefined = !cueNow ? undefined : cueNow.kind === 'cast' ? 'spellcast' : cueNow.kind === 'melee' ? (own_ === 'shoot' ? 'slash' : own_) : own_ === 'slash' ? 'thrust' : own_;
@@ -356,17 +362,19 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   // P4: LPC figures are taller than their square and cover the square above (behind) them. A figure fades when that
   // square is pointed at or holds the actor, the aimed foe, a target or the selected figure; a figure standing behind
   // another tall figure gets an outline in its team colour so it is never lost.
-  const tall = (c: Combatant) => lpcOn && footprint(c.sb.size) === 1 && !!lpcFigureFor(c.sheet?.classId, c.monster?.id);
+  const tall = (c: Combatant) => lpcOn && footprint(c.sb.size) <= LPC_MAX_FOOTPRINT && !!lpcFigureFor(c.sheet?.classId, c.monster?.id);
   const occupant = new Map<string, Combatant>();
   for (const c of Object.values(st.combatants)) { const n = footprint(c.sb.size); for (let dx = 0; dx < n; dx++) for (let dy = 0; dy < n; dy++) occupant.set(`${c.pos.x + dx},${c.pos.y + dy}`, c); }
   const seeThrough = new Set<string>(), behind = new Set<string>();
   for (const c of Object.values(st.combatants)) {
     if (!tall(c) || isDead(c)) continue;
-    const above = `${c.pos.x},${c.pos.y - 1}`, o = occupant.get(above);
-    const hovered = hover && hover.x === c.pos.x && hover.y === c.pos.y - 1;
-    const key = o && o.id !== c.id && (o.id === actor || o.id === overlay.aimed || o.id === selectedId || overlay.targets?.has(o.id));
-    if (hovered || key) seeThrough.add(c.id);
-    if (o && o.id !== c.id && tall(o) && !(o.controller !== 'human' && hasFlag(o.effects, 'invisible'))) behind.add(o.id);
+    for (let dx = 0; dx < footprint(c.sb.size); dx++) {
+      const o = occupant.get(`${c.pos.x + dx},${c.pos.y - 1}`);
+      const hovered = hover && hover.x === c.pos.x + dx && hover.y === c.pos.y - 1;
+      const key = o && o.id !== c.id && (o.id === actor || o.id === overlay.aimed || o.id === selectedId || overlay.targets?.has(o.id));
+      if (hovered || key) seeThrough.add(c.id);
+      if (o && o.id !== c.id && tall(o) && !(o.controller !== 'human' && hasFlag(o.effects, 'invisible'))) behind.add(o.id);
+    }
   }
   const hitKeys: Record<string, number> = {};
   for (const p of flash ?? []) if (p.tone === 'dmg' || p.tone === 'crit' || p.tone === 'hits') hitKeys[p.target] = Math.max(hitKeys[p.target] ?? 0, p.id);
@@ -479,9 +487,9 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const isActor = c.id === actor && !st.over;
         const proneBadge = has(c, 'prone') && !down;
         const viewer = sides ? st.combatants[sides.me] : undefined;
-        const lpcFig = lpcOn && n === 1 ? lpcFigureFor(c.sheet?.classId, c.monster?.id) : null;
-        const footY = PAD + c.pos.y * CELL + 36; // feet of an LPC figure
-        const topY = lpcFig ? cy - r - 24 : cy - r; // above the head for label stacks
+        const lpcFig = lpcOn && n <= LPC_MAX_FOOTPRINT ? lpcFigureFor(c.sheet?.classId, c.monster?.id) : null;
+        const footY = PAD + (c.pos.y + n) * CELL - 4; // feet of an LPC figure
+        const topY = lpcFig ? cy - r - 24 * n : cy - r; // above the head for label stacks
         const sideBox = viewer && !hidden && !down && !dormant ? { tag: sideTag(c, viewer) } : null;
         const held = statusPlates && c.effects.some((e) => e.flags?.helpless || e.flags?.noActions);
         return (
@@ -494,11 +502,11 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke={tgtStroke} strokeWidth={overlay.cb && overlay.aimed === c.id ? 4.5 : 3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
               {c.id === selectedId && <ellipse cx={cx} cy={footY} rx={r + 1} ry={(r + 1) * 0.42} fill="none" stroke="#fff" strokeWidth={1} />}
               {/* P3: an invisible figure you can see (your own side) is faded with a dashed outline */}
-              {hasFlag(c.effects, 'invisible') && !hidden && <rect x={cx - CELL * 0.45} y={footY - CELL * 1.55} width={CELL * 0.9} height={CELL * 1.7} rx={10} fill="none" stroke="#e8f0ff" strokeWidth={2.5} strokeDasharray="4 4" />}
+              {hasFlag(c.effects, 'invisible') && !hidden && <rect x={cx - CELL * 0.45 * n} y={footY - CELL * 1.55 * n} width={CELL * 0.9 * n} height={CELL * 1.7 * n} rx={10} fill="none" stroke="#e8f0ff" strokeWidth={2.5} strokeDasharray="4 4" />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
               <g style={lpcFig && behind.has(c.id) ? { filter: `drop-shadow(1px 0 0 ${ring}) drop-shadow(-1px 0 0 ${ring}) drop-shadow(0 -1px 0 ${ring})` } : undefined}><FighterFigure c={c} fig={lpcFig} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} /></g>
               {/* the figure is taller than its square: an invisible box over head and body so a click there picks this figure, not the square above */}
-              <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58} width={CELL - 8} height={PAD + (c.pos.y + 1) * CELL - (footY - 58)} fill="transparent" pointerEvents="all"
+              <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58 * n} width={n * CELL - 8} height={PAD + (c.pos.y + n) * CELL - (footY - 58 * n)} fill="transparent" pointerEvents="all"
                 onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />
             </>) : (<>
             {c.id === actor && !st.over && <circle cx={cx} cy={cy} r={r + 5} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
@@ -597,8 +605,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const down = !isConscious(c);
         const hidden = c.controller !== 'human' && hasFlag(c.effects, 'invisible');
         const viewer = sides ? st.combatants[sides.me] : undefined;
-        const lpcFig = lpcOn && n === 1 ? lpcFigureFor(c.sheet?.classId, c.monster?.id) : null;
-        const topY = lpcFig ? cy - r - 24 : cy - r;
+        const lpcFig = lpcOn && n <= LPC_MAX_FOOTPRINT ? lpcFigureFor(c.sheet?.classId, c.monster?.id) : null;
+        const topY = lpcFig ? cy - r - 24 * n : cy - r;
         const ring = c.team === 'A' ? '#5b93d6' : c.team === 'B' ? '#d9573f' : '#d4a24c';
         const side = viewer && !hidden && !down && !dormant ? sideTag(c, viewer) : null;
         const maxCh = Math.max(4, Math.floor((n * CELL - 6) / 6.2));
@@ -659,9 +667,9 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const plate = p.tone === 'action' || p.tone === 'aoo';
         const before = flash.slice(0, i).filter((q) => q.target === p.target && (q.tone === 'action' || q.tone === 'aoo') === plate).length;
         // B2: the action's name (or an AoO) is a plate under the figure, the results rise above it
-        const lpcT = lpcOn && n === 1 && lpcFigureFor(t.sheet?.classId, t.monster?.id);
+        const lpcT = lpcOn && n <= LPC_MAX_FOOTPRINT && lpcFigureFor(t.sheet?.classId, t.monster?.id);
         const below = PAD + (t.pos.y + n) * CELL + (sides ? 38 : 27) + before * 16;
-        const headTop = PAD + t.pos.y * CELL - (lpcT ? 24 : 0) - (statusPlates && statusWords(t).length ? 16 : 0);
+        const headTop = PAD + t.pos.y * CELL - (lpcT ? 24 * n : 0) - (statusPlates && statusWords(t).length ? 16 : 0);
         const x = PAD + (t.pos.x + n / 2) * CELL, y = plate ? (below <= H - 2 ? below : headTop - 8 - before * 16) : headTop - 4 - before * 15;
         if (plate) return <text key={`pop${p.id}`} x={x} y={y} className={`map-plate plate-${p.tone}`}>{p.text}</text>;
         return <text key={`pop${p.id}`} x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text>;
