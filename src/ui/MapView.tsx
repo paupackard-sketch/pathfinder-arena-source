@@ -12,7 +12,9 @@ import type { Pos } from '../engine/types';
 import { ZONE_STYLE } from '../engine/zones';
 import { hasFlag } from '../engine/effects';
 import { sideTag } from './nextUnit';
-import { LpcToken, lpcFigureFor } from './lpcFigures';
+import { LpcToken, lpcFigureFor, type LpcFigure } from './lpcFigures';
+import { useLpcFigure } from './lpcCompose';
+import type { Combatant } from '../engine/combat';
 import { startZoom, zoomLevels } from './camera';
 
 export type MapArt = 'arena' | 'tiles' | 'drawn';
@@ -174,6 +176,16 @@ function useFit(vbW: number, vbH: number) {
 }
 
 
+/** P1: a fighter's LPC figure, built from race, class, armour, shield and the weapon in hand when `own` (falls back to the
+ *  class sheet while it is drawn or when the race/class is not in the first subset). Small races stand smaller. */
+function FighterFigure({ c, fig, own, down, look, cx, footY }: { c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number }) {
+  const sh = c.sheet;
+  const weaponId = c.sb.weapons.find((w) => w.key === c.wielded)?.weaponId;
+  const mine = useLpcFigure(own && sh && !c.monster ? { raceId: sh.raceId, classId: sh.classId, armorId: sh.armor?.id, shieldId: sh.shield?.id, weaponId, seed: sh.id } : null);
+  const s = mine?.small ? 1 : 1.25;
+  return <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} />;
+}
+
 export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1 }: {
   st: BattleState; overlay: Overlay; selectedId?: string;
   onSquare: (p: Pos) => void; onToken: (id: string) => void; onHover: (p: Pos | null) => void;
@@ -192,7 +204,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   /** New arena tileset, Kenney pixel tiles, or the simple drawn map. */
   art?: MapArt;
   /** Figures on the arena tileset: LPC figures (one per class that has a sheet) or the Kenney tokens. */
-  figures?: 'lpc' | 'kenney';
+  figures?: 'lpc' | 'lpcClass' | 'kenney';
   /** Turn numbers (1 = acting now), drawn on each figure's corner. */
   nums?: Record<string, number>;
   /** Odds shown over each figure that can be aimed at (e.g. "45%"). */
@@ -214,7 +226,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   };
   const actor = st.turn.actorId;
   const pal = overlay.cb ? PAL.cb : PAL.tactics;
-  const lpcOn = art === 'arena' && figures === 'lpc' && labels;
+  const lpcOn = art === 'arena' && (figures === 'lpc' || figures === 'lpcClass') && labels;
   const [tick, setTick] = useState(0); // B4: cycles the status words
   useEffect(() => { const id = setInterval(() => setTick((n) => n + 1), 1300); return () => clearInterval(id); }, []);
   const EXTRA = lpcOn ? 20 : 0; // room above the top row for the taller LPC figures
@@ -445,7 +457,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke={tgtStroke} strokeWidth={overlay.cb && overlay.aimed === c.id ? 4.5 : 3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
               {c.id === selectedId && <ellipse cx={cx} cy={footY} rx={r + 1} ry={(r + 1) * 0.42} fill="none" stroke="#fff" strokeWidth={1} />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
-              <LpcToken fig={lpcFig} pos={c.pos} team={c.team} down={down || has(c, 'prone')} look={looks[c.id]} x={cx - 40} y={footY - 75} scale={1.25} />
+              <FighterFigure c={c} fig={lpcFig} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} />
               {/* the figure is taller than its square: an invisible box over head and body so a click there picks this figure, not the square above */}
               <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58} width={CELL - 8} height={PAD + (c.pos.y + 1) * CELL - (footY - 58)} fill="transparent" pointerEvents="all"
                 onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />

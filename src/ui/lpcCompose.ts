@@ -1,0 +1,81 @@
+// VISUAL_PLAN P1: draws an LPC recipe (lpcRecipe.ts) into one 576x320 sheet in the browser, from the baked part images in
+// assets/generated/sprites/lpc-parts/ (bake: art-samples/lpc-trial/bake-parts.cjs). Same layout as the class sheets
+// (walk up/left/down/right + hurt), so LpcFrame draws either. Each finished sheet is cached by its recipe.
+import { useEffect, useState } from 'react';
+import manifest from '../../assets/generated/sprites/lpc-parts/manifest.json';
+import { lpcRecipe, partKey, type FigureInput, type LpcRecipe } from './lpcRecipe';
+
+const files = import.meta.glob('../../assets/generated/sprites/lpc-parts/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const PART_URL: Record<string, string> = Object.fromEntries(Object.entries(files).map(([p, u]) => [p.replace(/^.*\//, '').replace(/\.png$/, ''), u]));
+const PARTS = manifest as Record<string, { f: string; z: number }[]>;
+
+/** The part images of a recipe in drawing order: by z, ties in recipe order, then layer order (like the generator). */
+export function recipeLayers(r: LpcRecipe, urls: Record<string, string> = PART_URL): string[] {
+  const list: { url: string; z: number; i: number }[] = [];
+  r.items.forEach((it, n) => {
+    for (const [k, p] of (PARTS[partKey(r, it)] ?? []).entries()) {
+      const url = urls[p.f];
+      if (url) list.push({ url, z: p.z, i: n * 10 + k });
+    }
+  });
+  return list.sort((a, b) => a.z - b.z || a.i - b.i).map((x) => x.url);
+}
+
+/** Shield parts, drawn again on top in the rows where the shield is toward the viewer (facing down and right): LPC gives a
+ *  layer one z for every direction, so the helmet (facing right) and the sword (facing down) would cover the shield. */
+export function recipeFrontLayers(r: LpcRecipe, urls: Record<string, string> = PART_URL): string[] {
+  return r.items.filter((it) => it.item.startsWith('shield:')).flatMap((it) => (PARTS[partKey(r, it)] ?? []).map((p) => urls[p.f]).filter(Boolean));
+}
+/** The walk rows facing down and right (y and height, px). */
+export const FRONT_ROWS = [{ y: 128, h: 64 }, { y: 192, h: 64 }];
+
+/** A recipe can be drawn when its body and head parts exist (other missing parts are just left out). */
+export function recipeDrawable(r: LpcRecipe): boolean {
+  return r.items.slice(0, 2).every((it) => (PARTS[partKey(r, it)] ?? []).length > 0);
+}
+
+const W = 576, H = 320;
+const cache = new Map<string, Promise<string | null>>();
+const images = new Map<string, Promise<HTMLImageElement>>();
+function loadImage(url: string): Promise<HTMLImageElement> {
+  let p = images.get(url);
+  if (!p) {
+    p = new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
+    images.set(url, p);
+  }
+  return p;
+}
+export function composeRecipe(r: LpcRecipe): Promise<string | null> {
+  const layers = recipeLayers(r), front = recipeFrontLayers(r), key = layers.join('\n');
+  let p = cache.get(key);
+  if (!p) {
+    p = (async () => {
+      if (typeof document === 'undefined') return null;
+      const ims = await Promise.all(layers.map(loadImage));
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const g = cv.getContext('2d'); if (!g) return null;
+      g.imageSmoothingEnabled = false;
+      for (const im of ims) g.drawImage(im, 0, 0);
+      for (const im of await Promise.all(front.map(loadImage))) for (const row of FRONT_ROWS) g.drawImage(im, 0, row.y, W, row.h, 0, row.y, W, row.h);
+      const blob = await new Promise<Blob | null>((res) => cv.toBlob(res));
+      return blob ? URL.createObjectURL(blob) : cv.toDataURL();
+    })().catch(() => null);
+    cache.set(key, p);
+  }
+  return p;
+}
+
+/** The fighter's own figure: {href, small} once it is drawn, null while loading or when it has no recipe (use the class sheet). */
+export function useLpcFigure(input: FigureInput | null): { href: string; small: boolean } | null {
+  const r = input ? lpcRecipe(input) : null;
+  const ok = !!r && recipeDrawable(r);
+  const sig = ok ? recipeLayers(r!).join('\n') : '';
+  const [href, setHref] = useState<{ sig: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!ok) return;
+    let live = true;
+    composeRecipe(r!).then((u) => { if (live && u) setHref({ sig, url: u }); });
+    return () => { live = false; };
+  }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  return ok && href && href.sig === sig ? { href: href.url, small: !!r!.small } : ok && href ? { href: href.url, small: !!r!.small } : null;
+}

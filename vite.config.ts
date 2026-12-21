@@ -10,4 +10,6 @@ export default defineConfig({
   optimizeDeps: { entries: ['index.html', 'workbench.html'] },
   test: { globals: true, environment: 'node', include: ['src/**/*.test.ts'] },
   assetsInclude: ['**/*.mid'],
+  // the small LPC part images (lpc-parts, P1) stay files: inlined as base64 they would all land in the main script
+  build: { assetsInlineLimit: (file: string) => (file.includes('lpc-parts') ? false : undefined) },
 } as any);

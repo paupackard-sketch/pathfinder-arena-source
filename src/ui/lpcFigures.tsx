@@ -24,11 +24,11 @@ export function lpcFigureFor(classId?: string, monsterId?: string): LpcFigure | 
 }
 
 /** One frame of a sheet drawn into an SVG at (x, y), `scale` times the native 64 px, hard pixel edges. */
-export const LpcFrame = memo(function LpcFrame({ fig, facing = 'down', frame = 0, hurt, x, y, scale, opacity }: { fig: LpcFigure; facing?: Facing; frame?: number; hurt?: boolean; x: number; y: number; scale: number; opacity?: number }) {
+export const LpcFrame = memo(function LpcFrame({ fig, href, facing = 'down', frame = 0, hurt, x, y, scale, opacity }: { fig: LpcFigure; href?: string; facing?: Facing; frame?: number; hurt?: boolean; x: number; y: number; scale: number; opacity?: number }) {
   const sx = (hurt ? 5 : frame) * FRAME, sy = (hurt ? 4 : ROW[facing]) * FRAME;
   return (
     <svg x={x} y={y} width={FRAME * scale} height={FRAME * scale} viewBox={`${sx} ${sy} ${FRAME} ${FRAME}`} opacity={opacity} overflow="hidden" pointerEvents="none">
-      <image href={LPC_URL[fig]} width={SHEET_W} height={SHEET_H} style={{ imageRendering: 'pixelated' }} />
+      <image href={href ?? LPC_URL[fig]} width={SHEET_W} height={SHEET_H} style={{ imageRendering: 'pixelated' }} />
     </svg>
   );
 });
@@ -40,7 +40,7 @@ function facingTo(from: Pos, to: Pos): Facing {
 
 /** A map token: idle = walk frame 0, walks (all 9 frames) while it moves, faces its team's side / its last move / its target,
  *  lying-down frame when it is down or prone. */
-export function LpcToken({ fig, pos, team, down, look, x, y, scale }: { fig: LpcFigure; pos: Pos; team: string; down: boolean; look?: Pos; x: number; y: number; scale: number }) {
+export function LpcToken({ fig, href, pos, team, down, look, x, y, scale }: { fig: LpcFigure; href?: string; pos: Pos; team: string; down: boolean; look?: Pos; x: number; y: number; scale: number }) {
   const prev = useRef(pos);
   const [facing, setFacing] = useState<Facing>(team === 'B' ? 'left' : 'right');
   const [walking, setWalking] = useState(false);
@@ -58,5 +58,5 @@ export function LpcToken({ fig, pos, team, down, look, x, y, scale }: { fig: Lpc
     return () => clearInterval(i);
   }, [walking]);
   const frame = walking ? 1 + (tick % 8) : 0;
-  return <LpcFrame fig={fig} facing={facing} frame={frame} hurt={down} x={x} y={y} scale={scale} />;
+  return <LpcFrame fig={fig} href={href} facing={facing} frame={frame} hurt={down} x={x} y={y} scale={scale} />;
 }

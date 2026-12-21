@@ -16,7 +16,7 @@ export interface Settings {
   mapLabels: boolean; // name tags, status icons and floating results on the map
   victoryScene: boolean; // pixel-art victory / defeat scene at the end of a bout
   battleTour: boolean; // show the short tour of the battle screen on the next bout (turned off once seen)
-  figures: 'lpc' | 'kenney'; // map figures with the arena tileset: LPC figures (every class with a sheet in assets/generated/sprites/lpc) or the Kenney tokens
+  figures: 'lpc' | 'lpcClass' | 'kenney'; // P1 (2026-12-21): 'lpc' = figures built from each fighter's race and gear (first races/classes; others use their class figure), 'lpcClass' = the older one-figure-per-class look; // map figures with the arena tileset: LPC figures (every class with a sheet in assets/generated/sprites/lpc) or the Kenney tokens
   artStyle: 'arena' | 'tiles' | 'drawn';
   // D8 battle UI redesign: old looks are kept as options, never removed (owner's rule, 2026-12-14)
   mapColours: 'tactics' | 'classic' | 'colourblind'; // 'tactics' = blue move / red provokes / yellow-green targets / orange aimed; 'classic' = the pre-redesign green/orange squares and red target rings

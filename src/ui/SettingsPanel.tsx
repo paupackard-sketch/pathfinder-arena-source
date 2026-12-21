@@ -82,7 +82,8 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
         </label>
         <label className="row"><span>Figures on the Arena tileset</span>
           <select value={settings.figures} onChange={(e) => set('figures', e.target.value as Settings['figures'])}>
-            <option value="lpc">LPC figures (pixel gladiators)</option>
+            <option value="lpc">LPC figures that follow race and gear (pixel gladiators)</option>
+            <option value="lpcClass">LPC figures, one per class (older)</option>
             <option value="kenney">Kenney tokens</option>
           </select>
         </label>
