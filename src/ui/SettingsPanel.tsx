@@ -87,6 +87,12 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
             <option value="kenney">Kenney tokens</option>
           </select>
         </label>
+        <label className="row"><span>Portraits</span>
+          <select value={settings.portraits} onChange={(e) => set('portraits', e.target.value as Settings['portraits'])}>
+            <option value="figure">Same as the map figure</option>
+            <option value="art">Painted pixel portraits (older)</option>
+          </select>
+        </label>
         <label className="row"><span>Pixel victory scene at the end of a bout</span>
           <input type="checkbox" checked={settings.victoryScene} onChange={(e) => set('victoryScene', e.target.checked)} />
         </label>

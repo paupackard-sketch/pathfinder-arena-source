@@ -18,6 +18,9 @@ export interface Settings {
   battleTour: boolean; // show the short tour of the battle screen on the next bout (turned off once seen)
   figures: 'lpc' | 'lpcClass' | 'kenney'; // P1 (2026-12-21): 'lpc' = figures built from each fighter's race and gear (first races/classes; others use their class figure), 'lpcClass' = the older one-figure-per-class look; // map figures with the arena tileset: LPC figures (every class with a sheet in assets/generated/sprites/lpc) or the Kenney tokens
   artStyle: 'arena' | 'tiles' | 'drawn';
+  /** P1 follow-up (user, 2026-12-21: portraits should match the figure on the map): 'figure' = head and shoulders of the
+   *  fighter's LPC map figure; 'art' = the older AI-made pixel portraits and glyph discs. */
+  portraits: 'figure' | 'art';
   // D8 battle UI redesign: old looks are kept as options, never removed (owner's rule, 2026-12-14)
   mapColours: 'tactics' | 'classic' | 'colourblind'; // 'tactics' = blue move / red provokes / yellow-green targets / orange aimed; 'classic' = the pre-redesign green/orange squares and red target rings
   promptPill: boolean;
@@ -38,12 +41,20 @@ export function needsConfirm(s: Pick<Settings, 'confirmTargets'>, aids: boolean 
   return aids ?? true; // Sandbox and family bouts: no campaign difficulty, so the safer two-click flow
 }
 
-export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', mapColours: 'tactics', promptPill: true, confirmTargets: 'auto', floatMenu: true, gamepad: true, rewind: true, statusWords: true, cascadeMenu: true };
+export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', portraits: 'figure', mapColours: 'tactics', promptPill: true, confirmTargets: 'auto', floatMenu: true, gamepad: true, rewind: true, statusWords: true, cascadeMenu: true };
 
 const KEY = 'pfarena.settings.v1';
 const ART_MIGRATED = 'pfarena.artStyle.arenaDefault';
 
+/** The portrait look in use (read by Portrait without threading settings through every screen). */
+export let portraitMode: Settings['portraits'] = DEFAULT_SETTINGS.portraits;
+
 export function loadSettings(): Settings {
+  const s = loadSettingsRaw();
+  portraitMode = s.portraits;
+  return s;
+}
+function loadSettingsRaw(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
     const s: Settings = raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : DEFAULT_SETTINGS;
@@ -56,6 +67,7 @@ export function loadSettings(): Settings {
 }
 
 export function saveSettings(s: Settings) {
+  portraitMode = s.portraits;
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
 }
 

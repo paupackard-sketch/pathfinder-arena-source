@@ -1,5 +1,25 @@
 // Portraits: pixel art when one exists for the character (portraitArt.ts), else the procedural glyph on a coloured disc.
 import { portraitArtFor, type PortraitWho } from './portraitArt';
+import { portraitMode } from './settings';
+import { LPC_URL, lpcFigureFor } from './lpcFigures';
+import { useLpcFigure } from './lpcCompose';
+
+/** Head and shoulders of the front-facing first walk frame of an LPC sheet (sheet px): x, y, size. */
+export const BUST = { x: 14, y: 128 + 10, size: 36 };
+
+/** The portrait drawn from the fighter's own map figure (without weapon and shield, which would cover the face);
+ *  the class figure while it is being drawn. */
+function FigurePortrait({ who, fig, hue, size, label, down }: { who: PortraitWho; fig: string; hue: number; size: number; label?: string; down?: boolean }) {
+  const mine = useLpcFigure(who.raceId && who.classId ? { raceId: who.raceId, classId: who.classId, armorId: who.armor?.id, seed: who.id } : null);
+  const href = mine?.href ?? LPC_URL[fig];
+  return (
+    <svg width={size} height={size} viewBox={`${BUST.x} ${BUST.y} ${BUST.size} ${BUST.size}`} role="img" aria-label={label ?? 'portrait'} className="portrait-art portrait-figure"
+      style={{ filter: down ? 'grayscale(1) brightness(0.6)' : undefined }}>
+      <rect x={BUST.x} y={BUST.y} width={BUST.size} height={BUST.size} fill={`hsl(${hue} 30% 26%)`} />
+      <image href={href} width={576} height={320} style={{ imageRendering: 'pixelated' }} />
+    </svg>
+  );
+}
 const GLYPHS: Record<string, string> = {
   sword: 'M50 14 L55 20 L55 62 L62 62 L62 67 L54 67 L54 80 L46 80 L46 67 L38 67 L38 62 L45 62 L45 20 Z',
   dagger: 'M50 22 L55 30 L54 58 L60 58 L60 63 L53 63 L53 76 L47 76 L47 63 L40 63 L40 58 L46 58 L45 30 Z',
@@ -11,6 +31,8 @@ const GLYPHS: Record<string, string> = {
 };
 
 export function Portrait({ hue, glyph, size = 64, label, down, who }: { hue: number; glyph: string; size?: number; label?: string; down?: boolean; who?: PortraitWho }) {
+  const fig = portraitMode === 'figure' && who ? lpcFigureFor(who.classId) : null;
+  if (fig && who) return <FigurePortrait who={who} fig={fig} hue={hue} size={size} label={label} down={down} />;
   const art = portraitArtFor(who, size <= 48);
   if (art) return <img src={art} width={size} height={size} alt={label ?? 'portrait'} className="portrait-art" style={{ imageRendering: 'pixelated', filter: down ? 'grayscale(1) brightness(0.6)' : undefined }} />;
   const id = `g${hue}-${glyph}`;
