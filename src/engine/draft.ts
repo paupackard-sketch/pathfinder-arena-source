@@ -9,12 +9,13 @@ import { RACES } from './data/races';
 import { prepareFromPriority } from './generator';
 import { chooseLater, recommendedSkills, recommendedAlignment, recommendedTraits, alignmentProblem, type RecommendedPick } from './creation';
 import { traitProblem } from './data/traits';
+import { weaponPrice } from './data/items';
 import { schoolProblem, type SchoolId } from './data/schools';
 import type { SkillId } from './data/skills';
 import type { Ability, CharacterSheet } from './types';
 
 export type Later = 'later';
-export interface ClassChoice { domains?: string[]; favoredEnemies?: string[]; curse?: string; familiar?: string; mutagen?: 'str' | 'dex' | 'con'; school?: string; opposition?: string[]; schoolOption?: string }
+export interface ClassChoice { domains?: string[]; favoredEnemies?: string[]; curse?: string; familiar?: string; mutagen?: 'str' | 'dex' | 'con'; school?: string; opposition?: string[]; schoolOption?: string; bonded?: number }
 export interface Draft {
   classId: string; styleId: string; raceId: string; seed: number; name: string;
   flex?: Ability; abilities?: Record<Ability, number>;
@@ -70,6 +71,13 @@ export function buildDraft(d: Draft): { sheet: CharacterSheet; spellPriority?: s
   s = recheckFeats(s);
   // gear
   if (d.gear === 'later') s = chooseLater(s, 'gear');
+  // Arcane bond as a bonded object: that weapon becomes masterwork, paid from the starting gold (arena: nothing is free).
+  if (s.classId === 'wizard' && cc && cc !== 'later' && cc.bonded !== undefined && s.weapons[cc.bonded]) {
+    const w = { ...s.weapons[cc.bonded] };
+    if (!w.mw && !(w.enh ?? 0)) { s.gold -= weaponPrice({ ...w, mw: true }) - weaponPrice(w); w.mw = true; }
+    s.weapons = s.weapons.map((x, i) => (i === cc.bonded ? w : x));
+    s.bondedWeapon = cc.bonded;
+  }
   // spells
   let spellPriority: string[][] | undefined;
   if (casterStatFor(d.classId)) {
@@ -77,7 +85,10 @@ export function buildDraft(d: Draft): { sheet: CharacterSheet; spellPriority?: s
     if (!custom) recommended.push('spells');
     spellPriority = custom ? custom.map((l) => [...l]) : dedupe(t.spells ?? t.spellsKnown);
     if (isSpontaneous(d.classId)) s.spellsKnown = spellPriority?.map((l) => [...l]);
-    else if (spellPriority) s.spells = prepareFromPriority(s.classId, s.level, buildStatBlock(s).caster?.statMod ?? 0, spellPriority, s.domains, s.archetype, { id: s.school, opposition: s.opposition });
+    else if (spellPriority) {
+      s.spells = prepareFromPriority(s.classId, s.level, buildStatBlock(s).caster?.statMod ?? 0, spellPriority, s.domains, s.archetype, { id: s.school, opposition: s.opposition });
+      if (s.classId === 'wizard') s.spellbook = spellPriority.map((l) => [...new Set(l)]);
+    }
   }
   if (recommended.length) s.recommended = [...recommended];
   return { sheet: s, spellPriority, recommended };

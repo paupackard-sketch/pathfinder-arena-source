@@ -191,6 +191,11 @@ export interface CharacterSheet {
   patron?: string;
   /** Animal companion (oracle Primal Companion): kind, its name and its armor bonus (Calisto: masterwork studded leather, +3). */
   companion?: { id: string; name?: string; armor?: number };
+  /** Wizard arcane bond as a bonded object instead of a familiar: index (into weapons) of the bonded weapon or staff,
+   *  which must be masterwork (bought: the arena bans free items). */
+  bondedWeapon?: number;
+  /** Wizard spellbook: the spell lists chosen in Training (the bonded object casts any of them once a bout). */
+  spellbook?: string[][];
   /** Wizard arcane school (data/schools.ts; undefined = universalist), its two opposition schools, and the power's
    *  own choice: Abjuration's resisted energy or Transmutation's enhanced ability. */
   school?: string;

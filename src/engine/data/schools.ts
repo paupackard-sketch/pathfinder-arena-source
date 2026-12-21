@@ -122,3 +122,11 @@ export const energyAbsorption = (s?: CharacterSheet) => (schoolOf(s) === 'abjura
 export function intenseBonus(s: CharacterSheet | undefined, spellSchool: string): number {
   return schoolOf(s) === 'evocation' && spellSchool === 'evocation' ? halfLevel(s!.level) : 0;
 }
+
+/** Arcane bond with a bonded object (Core p.78): the wizard's bonded weapon, if any (masterwork or magic, not lost).
+ *  Exploiters have no arcane bond. */
+export function bondedWeaponOf(s?: CharacterSheet): number | undefined {
+  if (!s || s.classId !== 'wizard' || s.archetype === 'exploiter' || s.bondedWeapon === undefined) return undefined;
+  const w = s.weapons[s.bondedWeapon];
+  return w && (w.mw || (w.enh ?? 0) > 0) && !w.destroyed ? s.bondedWeapon : undefined;
+}

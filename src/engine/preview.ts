@@ -12,7 +12,7 @@ import { capUp, METAMAGIC } from './data/spells';
 import { planHex, activeDomainPowers, castableSpells, casterLevel, channelInfo, concentrationBonus, defensiveDC, planSpell, saveChance, spellDC, spellVs, spellExpectation, spellProfile } from './magic';
 import { SPELLS, durationRounds } from './data/spells';
 import { HEXES, activeHexes } from './data/witch';
-import { apprenticeProfile, chargeDrawProblem, delayName, delayTarget, schoolPowerSpell, drawCost, runSpeed } from './combat';
+import { apprenticeProfile, bondInHand, bondSpells, chargeDrawProblem, delayName, delayTarget, schoolPowerSpell, drawCost, runSpeed } from './combat';
 import { canBeWoken, cdgInReach, cdgWeaponOk, feintOdds, fx, hostile, isDead, thrownProfile } from './combat';
 import { cageSquares } from './data/arenas';
 import { canHide, hideChance } from './stealth';
@@ -605,7 +605,7 @@ export function actionMenu(st: BattleState): MenuEntry[] {
 
   // ---- spells ----
   const threatened = threateners(st, c, c.pos, false).length > 0;
-  for (const k of castableSpells(c)) {
+  const spellEntry = (k: ReturnType<typeof castableSpells>[number], bonded = false): MenuEntry => {
     const s = k.spell;
     const full = s.cast === 'full';
     const avail = (full ? canFull : canStd) && k.left > 0;
@@ -620,9 +620,11 @@ export function actionMenu(st: BattleState): MenuEntry[] {
     if (s.duration) notes.push(`${durationRounds(s, casterLevel(c))} rounds`);
     if (extract) notes.push(threatened && !c.grapple ? '⚠ drinking provokes an AoO' : 'extract: affects only you, no concentration');
     else if (threatened) notes.push(c.toggles.castDefensively ? `cast defensively: ${pct(defChance)} (DC ${defensiveDC(k.level)})` : '⚠ provokes AoO (cast defensively is off)');
+    if (bonded) notes.unshift('Arcane bond: once a bout, from your spellbook, no prepared slot');
+    else if (c.bondKey && !bondInHand(c) && k.level > 0) notes.push(`⚠ bonded object not in hand: concentration DC ${20 + k.level} or the spell is lost`);
     const entry: MenuEntry = {
-      id: `cast:${s.id}:${k.level}`,
-      label: `${k.meta ? `${METAMAGIC[k.meta].name} ` : ''}${s.name}${extract ? ' extract' : ''}${k.level === 0 ? '' : ` · L${k.level}`}${k.atWill ? '' : ` (${k.left})`}`,
+      id: `cast:${s.id}:${k.level}${bonded ? ':bonded' : ''}`,
+      label: bonded ? `${s.name} · L${k.level} (bonded object)` : `${k.meta ? `${METAMAGIC[k.meta].name} ` : ''}${s.name}${extract ? ' extract' : ''}${k.level === 0 ? '' : ` · L${k.level}`}${k.atWill ? '' : ` (${k.left})`}`,
       cost: full ? 'full' : 'standard',
       available: avail,
       reason: k.left <= 0 ? 'No slots left' : full && !canFull ? 'Full-round to cast' : !canStd ? 'No standard action left' : undefined,
@@ -635,8 +637,10 @@ export function actionMenu(st: BattleState): MenuEntry[] {
         (s.who === 'enemy' ? hostile(c, o) : s.who === 'ally' ? !hostile(c, o) : true));
       entry.targets = cands.map((o) => spellTargetPreview(st, c, s.id, k.level, o, notes));
     }
-    out.push(entry);
-  }
+    return entry;
+  };
+  for (const k of castableSpells(c)) out.push(spellEntry(k));
+  for (const k of bondSpells(c)) out.push(spellEntry(k, true));
   const ch = channelInfo(c);
   if (ch) {
     out.push({

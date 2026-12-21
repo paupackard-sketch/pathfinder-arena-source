@@ -1,5 +1,5 @@
 import { ARENAS, cageSquares, squareLabel, type ArenaDef } from './data/arenas';
-import { SCHOOLS, schoolOf, schoolPowerUses, energyAbsorption, schoolResist, type SchoolPowerId } from './data/schools';
+import { SCHOOLS, bondedWeaponOf, oppositionOf, schoolOf, schoolPowerUses, energyAbsorption, schoolResist, type SchoolPowerId } from './data/schools';
 import { buildStatBlock, iterativeOffsets, monsterStatBlock } from './character';
 import { diceAvg, diceMax, fmtDice, rollDice } from './dice';
 import { scaleLion } from './data/monsters';
@@ -21,7 +21,7 @@ import { hasFlag, maxFlag, type ActiveEffect } from './effects';
 import { reservoirStart } from './data/archetypes';
 import { liberationStartTurn, readScroll, scrollReadable, tickLiberated } from './magic';
 import { adorationReaction, buildSlots, findSlot, castSpell, castPreBuffs, channelEnergy, channelInfo, domainPowers, domainPowerUses, planSpell, removeEffect, rollSave, spiritualWeaponAttack, useDomainPower, type Slot } from './magic';
-import { SPELLS } from './data/spells';
+import { SPELLS, parsePrepared, spellLevelFor, spellsPerDay, type SpellDef } from './data/spells';
 import { parseDice } from './dice';
 import { createZone, escapeWeb, fogMiss, terrainArena, zonesAt, zonesStartTurn, zoneTouch, type Zone } from './zones';
 import { canHide, revealExposed, search, tryHide } from './stealth';
@@ -83,6 +83,9 @@ export interface Combatant {
   /** Wizard school power uses left today (3 + Int), and abjuration Energy Absorption points left. */
   schoolUses?: number;
   absorbLeft?: number;
+  /** Arcane bond (bonded object): the bonded weapon's attack-profile key, and the once-a-bout unprepared casting left. */
+  bondKey?: string;
+  bondUses?: number;
   liberationOn?: boolean;
   /** Witch hexes used on this creature: key "casterId:hex" → no more today, or one Accursed Hex retry in that round. */
   hexMarks?: Record<string, { day?: true; retryRound?: number }>;
@@ -278,6 +281,8 @@ export function createBattle(opts: { arenaId: string; fighters: FighterSetup[]; 
     c.channelLeft = channelInfo(c)?.uses ?? 0;
     if (f.sheet.classId === 'wizard' && f.sheet.archetype === 'exploiter') c.reservoir = reservoirStart(f.sheet.level);
     if (schoolOf(f.sheet)) { c.schoolUses = schoolPowerUses(sb.mod.int); const ab = energyAbsorption(f.sheet); if (ab) c.absorbLeft = ab; }
+    // the bonded object starts in hand (else every spell needs concentration DC 20 + level)
+    { const bw = bondedWeaponOf(f.sheet); if (bw !== undefined) { c.bondKey = `w${bw}`; c.bondUses = 1; if (sb.weapons.some((w) => w.key === c.bondKey)) c.wielded = c.bondKey; } }
     const powers = domainPowers(c);
     if (powers.length) c.powerUses = Object.fromEntries(powers.map((p) => [p.id, p.kind === 'liberation' ? f.sheet.level : domainPowerUses(c)]));
     if (hasRevelation(f.sheet, 'moonbeam')) c.revelationUses = { ...c.revelationUses, moonbeam: Math.max(1, sb.mod.cha) };
@@ -899,6 +904,30 @@ export function aooWhy(e: Combatant, mover: Combatant, p: AttackProfile, reason:
     : `${mover.sb.name} was ${reason} within ${e.sb.name}'s reach${reach}`;
 }
 
+/** Spells the bonded object can cast now: spellbook spells of 1st level and up that the wizard can cast (has slots of
+ *  that level and Int 10 + level), not from an opposition school. Empty when it's used or there is no bond. */
+export function bondSpells(c: Combatant): { spell: SpellDef; level: number; left: number; atWill: boolean }[] {
+  if (!c.bondKey || !c.sheet || (c.bondUses ?? 0) <= 0) return [];
+  const book = c.sheet.spellbook ?? c.sheet.spells ?? [];
+  const perDay = spellsPerDay('wizard', c.sheet.level, c.sheet.archetype);
+  const int = c.sb.abilities?.int ?? 10;
+  const opp = oppositionOf(c.sheet);
+  const out: { spell: SpellDef; level: number; left: number; atWill: boolean }[] = [];
+  const seen = new Set<string>();
+  book.forEach((ids, L) => {
+    if (L === 0 || !(perDay[L] > 0) || int < 10 + L) return;
+    for (const id of ids) {
+      const s = SPELLS[parsePrepared(id).spell];
+      if (!s || seen.has(s.id) || opp.includes(s.school) || spellLevelFor(s, 'wizard') !== L) continue;
+      seen.add(s.id);
+      out.push({ spell: s, level: L, left: c.bondUses ?? 0, atWill: false });
+    }
+  });
+  return out;
+}
+/** The bonded object is worn or in hand: the bonded weapon is wielded (or in the off hand). */
+export const bondInHand = (c: Combatant) => !c.bondKey || c.wielded === c.bondKey || (c.sheet?.offHand !== undefined && `w${c.sheet.offHand}` === c.bondKey);
+
 const ENERGY_TYPES = new Set(['acid', 'cold', 'electricity', 'fire', 'sonic']);
 
 /** Hand of the Apprentice: the wielded melee weapon as a thrown attack, Int instead of Str on the roll (Core p.82). */
@@ -988,7 +1017,8 @@ export type Action =
   | { type: 'drop'; weapon: string }
   | { type: 'coupDeGrace'; target: string; weapon: string }
   | { type: 'toggle'; key: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir'; value: boolean }
-  | { type: 'cast'; spell: string; level: number; target?: string; point?: Pos }
+  /** bonded: cast through the wizard's bonded object (once a bout, any spellbook spell, no prepared slot). */
+  | { type: 'cast'; spell: string; level: number; target?: string; point?: Pos; bonded?: boolean }
   | { type: 'channel' }
   | { type: 'domainPower'; power: string; target: string }
   | { type: 'moonbeam'; target: string }
@@ -1378,6 +1408,19 @@ export function act(prev: BattleState, a: Action): BattleState {
       const spell = SPELLS[a.spell];
       need(!!spell, 'Unknown spell.');
       need(!fx(c, 'raging'), "You can't cast while raging.");
+      let bondSlot: { spell: string; level: number; used: boolean } | undefined;
+      if (a.bonded) {
+        // Arcane bond (Core p.78): once a day (a bout), any spellbook spell the wizard can cast, unprepared, no metamagic,
+        // not from an opposition school. It gets a one-use slot of its own.
+        need((c.bondUses ?? 0) > 0, 'Your bonded object has been used this bout.');
+        need(bondSpells(c).some((k) => k.spell.id === a.spell && k.level === a.level), 'That spell isn\'t in your spellbook, is too high, or is from an opposition school.');
+        const plan0 = planSpell(st, c, a.spell, a.target, a.point);
+        need(plan0.ok, plan0.reason ?? 'Invalid target.');
+        c.bondUses = 0;
+        bondSlot = { spell: a.spell, level: a.level, used: false };
+        c.slots.unshift(bondSlot); // first, so this cast takes it and not a prepared copy
+        pushLog(st, { kind: 'system', actor: c.id, text: `${c.sb.name} draws ${SPELLS[a.spell].name} from their bonded object.`, mech: ['Arcane bond: once a bout, a spellbook spell without a prepared slot.'] });
+      }
       need(!!findSlot(c, a.spell, a.level), c.known ? 'No spell slot of that level left.' : 'No prepared slot left for that spell.');
       const castTarget = a.target ?? (c.sb.caster?.classId === 'alchemist' ? c.id : undefined);
       const plan = planSpell(st, c, a.spell, castTarget, a.point);
@@ -1388,6 +1431,7 @@ export function act(prev: BattleState, a: Action): BattleState {
         if (!c.grapple) { const r = provoke(st, rng, c, c.pos, `drinking a ${spell.name.toLowerCase()} extract`, false); if (r.fell) break; }
       }
       castSpell(st, rng, c, a.spell, a.level, castTarget, a.point);
+      if (bondSlot) c.slots = c.slots.filter((s) => s !== bondSlot);
       disabledCost();
       break;
     }

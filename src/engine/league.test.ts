@@ -62,6 +62,8 @@ describe('opponents at their own league level', () => {
         for (const n of st.ladder) leagueOf(n).xp = XP_FOR_LEVEL[1 + ((n.seed + n.name.length) % 6)];
         const base = Math.max(1, Math.min(6, lvl + effective(st).levelOffset));
         for (const o of makeOffers(st)) {
+          // the fixed-level slots: your level and one above (user, 2026-12-20)
+          if (o.pick) { expect(o.level).toBe(o.pick === 'up' ? Math.min(6, lvl + 1) : lvl); continue; }
           if (d === 'beginner') { expect(o.level).toBeLessThanOrEqual(base); expect(o.level).toBeGreaterThanOrEqual(Math.max(1, base - 1)); }
           else { expect(Math.abs(o.level - lvl)).toBeLessThanOrEqual(1); }
         }

@@ -19,6 +19,8 @@ const m = (target: Modifier['target'], value: number, source: string): Modifier 
  *  (Ultimate Magic: magus level counts as wizard level). The forum's magus arcana is a 3rd-level choice. */
 export function hasFamiliar(sheet: { classId: string; level: number; familiar?: string; archetype?: string; exploits?: string[] }): boolean {
   if (!sheet.familiar || !FAMILIARS[sheet.familiar]) return false;
+  // A wizard with a bonded object has no familiar (one arcane bond).
+  if (sheet.classId === 'wizard' && (sheet as { bondedWeapon?: number }).bondedWeapon !== undefined && sheet.archetype !== 'exploiter') return false;
   // Exploiter wizard: no arcane bond, so only with the Familiar exploit.
   if (sheet.classId === 'wizard' && sheet.archetype === 'exploiter') return !!sheet.exploits?.includes('familiar');
   return sheet.classId === 'wizard' || sheet.classId === 'witch' || (sheet.classId === 'magus' && sheet.level >= 3);

@@ -1,6 +1,6 @@
 // Gladiator Campaign rules (pure, no DOM): progression, rewards, feat budgets, shop, NPC ladder, PvE difficulty.
 // Everything follows the RPG Crossing arena rules (rules thread + Scoreboard + NPC thread) on top of PF1 Core.
-import { buildStatBlock, finalAbilities } from './character';
+import { abilityMod, buildStatBlock, finalAbilities } from './character';
 import { schoolProblem, type SchoolId } from './data/schools';
 import { SAVE_VERSION, migrateCampaign } from './saveFormat';
 import { traitProblem } from './data/traits';
@@ -15,7 +15,8 @@ import { STYLE_LIST, generateGladiator, prepareFromPriority } from './generator'
 import { spellsPerDay } from './data/spells';
 import { CORE_RACES, FORUM_RACE_UNLOCKS, RACES } from './data/races';
 import { Rng } from './rng';
-import { abilityRebuild, afterFirstBout, closeChoice, freeChanges, isOpen, rebuildProblem } from './creation';
+import { abilityRebuild, afterFirstBout, closeChoice, freeChanges, isOpen, rebuildProblem, setFavoredBonus, skillChoices } from './creation';
+import { CLASS_SKILLS, SKILL_IDS, type SkillId } from './data/skills';
 import type { AiIntel } from './combat';
 import type { Ability, CharacterSheet, OwnedArmor, OwnedWeapon } from './types';
 
@@ -121,7 +122,9 @@ export interface LadderNpc {
 }
 /** One NPC-vs-NPC league bout, for the Hub's League news. */
 export interface LeagueResult { round: number; a: string; b: string; winner: 'a' | 'b' | null; arenaId: string; levels: [number, number]; rounds: number; note?: string }
-export interface BoutOffer { npcIds: string[]; arenaId: string; lion: boolean; level: number; rematch?: boolean; practice?: boolean; title?: boolean }
+export interface BoutOffer { npcIds: string[]; arenaId: string; lion: boolean; level: number; rematch?: boolean; practice?: boolean; title?: boolean;
+  /** The queue's fixed-level slots (user, 2026-12-20): 'same' = an NPC at your level, 'up' = one a level above you. */
+  pick?: 'same' | 'up' }
 export interface BoutRecord { round: number; npcs: string[]; arenaId: string; won: boolean | null; xp: number; gold: number; family?: boolean }
 
 export interface CampaignState {
@@ -229,6 +232,28 @@ export function levelUpStatus(lines: string[], st: CampaignState): { text: strin
 export const pendingFeats = (s: CharacterSheet) => Math.max(0, featBudget(s).total - s.feats.length);
 export const pendingAbility = (s: CharacterSheet) => s.level >= 4 && s.levelUps.length < 1;
 
+/** Wizard arcane bond: a bonded object (one of your weapons, made masterwork if it isn't: the arena bans free items, so
+ *  the upgrade is paid) or back to a familiar. The bond is a 1st-level choice: free before the first bout, then
+ *  retraining (class choice, 50 gp per level). */
+export function bondCost(state: CampaignState, index: number | undefined): number {
+  const g = state.gladiator;
+  const w = index === undefined ? undefined : g.weapons[index];
+  const mw = w && !w.mw && !(w.enh ?? 0) ? weaponPrice({ ...w, mw: true }) - weaponPrice(w) : 0;
+  return mw + (freeChanges(state) ? 0 : 50 * g.level);
+}
+export function setBond(state: CampaignState, index: number | undefined, familiar?: string) {
+  const g = state.gladiator;
+  if (g.classId !== 'wizard' || g.archetype === 'exploiter') fail('Only wizards (not Exploiters) have an arcane bond.');
+  if (index !== undefined && !g.weapons[index]) fail('No such weapon.');
+  if (index === g.bondedWeapon && (index !== undefined || familiar === g.familiar)) return;
+  const cost = bondCost(state, index);
+  if (g.gold < cost) fail(`That costs ${cost} gp; you have ${g.gold} gp.`);
+  g.gold -= cost;
+  if (index !== undefined) { const w = g.weapons[index]; if (!w.mw && !(w.enh ?? 0)) w.mw = true; }
+  g.bondedWeapon = index;
+  if (index === undefined && familiar !== undefined) g.familiar = familiar;
+}
+
 /** Sets the wizard's arcane school (data/schools.ts) and re-prepares the spells for its slots. */
 export function setSchool(state: CampaignState, v: { school?: string; opposition?: string[]; schoolOption?: string }) {
   const s = state.gladiator;
@@ -236,6 +261,13 @@ export function setSchool(state: CampaignState, v: { school?: string; opposition
   const school = (v.school ?? 'universalist') as SchoolId;
   const why = schoolProblem(school, v.opposition);
   if (why) throw new Error(why);
+  const same = (s.school ?? 'universalist') === school && JSON.stringify(s.opposition ?? []) === JSON.stringify(school === 'universalist' ? [] : v.opposition) && (s.schoolOption ?? '') === (school === 'universalist' ? '' : v.schoolOption ?? '');
+  if (same) return;
+  if (!freeChanges(state)) {
+    const cost = 50 * s.level;
+    if (s.gold < cost) throw new Error(`Retraining your arcane school costs ${cost} gp; you have ${s.gold} gp.`);
+    s.gold -= cost;
+  }
   s.school = school === 'universalist' ? undefined : school;
   s.opposition = s.school ? [...v.opposition!] : undefined;
   s.schoolOption = s.school ? v.schoolOption : undefined;
@@ -256,6 +288,7 @@ export function reprepare(state: CampaignState) {
   }
   const sb = buildStatBlock(s);
   s.spells = prepareFromPriority(s.classId, s.level, sb.caster?.statMod ?? 0, state.spellPriority ?? s.spells ?? [], s.domains, s.archetype, { id: s.school, opposition: s.opposition });
+  if (s.classId === 'wizard') s.spellbook = (state.spellPriority ?? s.spellbook ?? s.spells).map((l) => [...new Set(l)]);
   s.preBuffs = (s.preBuffs ?? []).filter((id) => keep(id, s.spells!.flat()));
 }
 
@@ -385,7 +418,13 @@ export function boutLevel(st: CampaignState, n: LadderNpc, base: number): number
   return Math.max(lo, Math.min(hi, own));
 }
 
-/** Three bouts to choose from: rising tiers as the record grows, arenas from what's unlocked. */
+/**
+ * Three bouts to choose from: rising tiers as the record grows, arenas from what's unlocked. The first is at the
+ * difficulty's level; the second is always an NPC at your level and the third one a level above you (user,
+ * 2026-12-20). The forum allowed duels within one level, and the council paid them as equal-level bouts ("1 level
+ * difference is treated the same as equal levels for xp & gold"), so rewards don't change. None above 6th (E6).
+ * The fixed-level slots never add a second foe.
+ */
 export function makeOffers(st: CampaignState): BoutOffer[] {
   const rng = new Rng((st.seed + st.bouts * 7919) | 0);
   const diff = effective(st);
@@ -398,13 +437,26 @@ export function makeOffers(st: CampaignState): BoutOffer[] {
   const pool = st.ladder.filter((n) => n.tier <= tier && (!martialOnly || ['fighter', 'rogue'].includes(npcClass(n)))).sort((a, b) => b.tier - a.tier || gap(a) - gap(b) || a.wins + a.losses - (b.wins + b.losses));
   const offers: BoutOffer[] = [];
   const used = new Set<string>();
+  const own = st.gladiator.level;
+  const slots: ('same' | 'up' | undefined)[] = [undefined, 'same', own < 6 ? 'up' : 'same'];
+  // When the tier's pool runs out, the fixed-level slots take the nearest-tier NPC from the rest of the ladder.
+  const wider = st.ladder.filter((n) => !martialOnly || ['fighter', 'rogue'].includes(npcClass(n))).sort((a, b) => a.tier - b.tier);
   for (let i = 0; i < 3 && pool.length; i++) {
-    const cand = pool.filter((n) => !used.has(n.id));
+    let cand = pool.filter((n) => !used.has(n.id));
+    if (!cand.length && slots[i]) cand = wider.filter((n) => !used.has(n.id));
     const pick = cand[Math.floor(rng.next() * Math.min(cand.length, 5))] ?? cand[0];
     if (!pick) break;
     used.add(pick.id);
     const npcIds = [pick.id];
-    if (rng.next() < diff.extraFoe) {
+    const slot = slots[i];
+    const extra = rng.next() < diff.extraFoe;
+    if (slot) {
+      const arenas = st.unlocked.arenas;
+      const arenaId = arenas[Math.floor(rng.next() * arenas.length)];
+      offers.push({ npcIds, arenaId, lion: false, level: slot === 'up' ? Math.min(6, own + 1) : own, pick: slot });
+      continue;
+    }
+    if (extra) {
       const second = cand.find((n) => n.id !== pick.id && !used.has(n.id));
       if (second) { npcIds.push(second.id); used.add(second.id); }
     }
@@ -474,7 +526,7 @@ export function applyBout(st: CampaignState, offer: BoutOffer, won: boolean | nu
   st.offers = makeOffers(st);
   // Another chance: after a loss (with aids on), the same opponent is offered again first.
   if (!won && aidsOn(st)) {
-    st.offers = [{ ...offer, rematch: true, level: (() => { const base = Math.max(1, Math.min(6, g.level + effective(st).levelOffset)); const n = st.ladder.find((x) => x.id === offer.npcIds[0]); return n ? boutLevel(st, n, base) : base; })() }, ...st.offers.filter((o) => o.npcIds.join() !== offer.npcIds.join())].slice(0, 3);
+    st.offers = [{ ...offer, rematch: true, level: offer.pick ? (offer.pick === 'up' ? Math.min(6, g.level + 1) : g.level) : (() => { const base = Math.max(1, Math.min(6, g.level + effective(st).levelOffset)); const n = st.ladder.find((x) => x.id === offer.npcIds[0]); return n ? boutLevel(st, n, base) : base; })() }, ...st.offers.filter((o) => o.npcIds.join() !== offer.npcIds.join())].slice(0, 3);
     lines.push('Want another go? A rematch is waiting at the top of the queue.');
   }
   afterFirstBout(st);
@@ -591,6 +643,7 @@ export function sellWeapon(st: CampaignState, index: number) {
   g.gold += Math.floor(weaponPrice(w) / 2);
   g.weapons.splice(index, 1);
   if (g.offHand !== undefined) g.offHand = g.offHand === index ? undefined : g.offHand > index ? g.offHand - 1 : g.offHand;
+  if (g.bondedWeapon !== undefined) g.bondedWeapon = g.bondedWeapon === index ? undefined : g.bondedWeapon > index ? g.bondedWeapon - 1 : g.bondedWeapon;
 }
 export function sellArmor(st: CampaignState, slot: 'armor' | 'shield') {
   const g = st.gladiator;
@@ -653,6 +706,59 @@ export function retrainFeat(st: CampaignState, index: number) {
   if (g.gold < cost) fail(`Retraining costs ${cost} gp.`);
   g.gold -= cost;
   g.feats.splice(index, 1);
+}
+
+// ---------------- retraining after the first bout (rules thread, "Normal retraining rules") ----------------
+// Skill: 50 gp per level, moving as many ranks as your Int bonus (min 1). The game trains whole skills (ranks = level),
+// so moving one skill's ranks to another takes ceil(level / Int bonus) retrains. Favored class selection: 25 gp per
+// level changed (the game's choice covers every level). Class choice (domains, favored enemy, curse, mutagen, arcane
+// school): 50 gp per level. A familiar is not retrained (replacing one is a ritual, not in the game).
+
+const intBonus = (g: CharacterSheet) => Math.max(1, abilityMod(finalAbilities(g).int));
+/** gp to move one trained skill's ranks to another skill. */
+export const skillRetrainCost = (g: CharacterSheet) => 50 * g.level * Math.ceil(g.level / intBonus(g));
+export const favoredRetrainCost = (g: CharacterSheet) => 25 * g.level;
+export const classChoiceRetrainCost = (g: CharacterSheet) => 50 * g.level;
+function pay(st: CampaignState, cost: number, what: string) {
+  const g = st.gladiator;
+  if (freeChanges(st)) return;
+  if (g.gold < cost) fail(`Retraining ${what} costs ${cost} gp; you have ${g.gold} gp.`);
+  g.gold -= cost;
+}
+/** Moves a trained skill's ranks to an untrained one. */
+export function retrainSkill(st: CampaignState, from: SkillId, to: SkillId) {
+  const g = st.gladiator;
+  // older heroes have no list: they train the class's first skills (as character.ts does)
+  const trained = g.trainedSkills ?? (CLASS_SKILLS[g.classId]?.priority ?? []).slice(0, skillChoices(g).usable);
+  if (!trained.includes(from)) fail('That skill isn\'t trained.');
+  if (trained.includes(to) || !SKILL_IDS.includes(to)) fail('Pick a skill you don\'t train yet.');
+  pay(st, skillRetrainCost(g), 'a skill');
+  g.trainedSkills = trained.map((s) => (s === from ? to : s));
+}
+/** Changes the favored class bonus (+1 hp or +1 skill rank per level). */
+export function retrainFavored(st: CampaignState, v: 'hp' | 'skill') {
+  const g = st.gladiator;
+  if ((g.favoredBonus ?? 'hp') === v) return;
+  pay(st, favoredRetrainCost(g), 'the favored class bonus');
+  setFavoredBonus(g, v);
+  // a new skill slot gets the next skill in the class's priority list
+  const { usable } = skillChoices(g);
+  if (v === 'skill' && g.trainedSkills && g.trainedSkills.length < usable) {
+    const next = SKILL_IDS.find((s) => !g.trainedSkills!.includes(s));
+    if (next) g.trainedSkills = [...g.trainedSkills, next];
+  }
+}
+/** Pays for one class-choice change (free before the first bout), then applies it and re-prepares spells. */
+export function retrainClassChoice(st: CampaignState, apply: (g: CharacterSheet) => void) {
+  const g = st.gladiator;
+  const before = JSON.stringify([g.domains, g.favoredEnemies, g.curse, g.mutagen, g.school, g.opposition, g.schoolOption]);
+  const copy: CharacterSheet = JSON.parse(JSON.stringify(g));
+  apply(copy);
+  const after = JSON.stringify([copy.domains, copy.favoredEnemies, copy.curse, copy.mutagen, copy.school, copy.opposition, copy.schoolOption]);
+  if (before === after) return;
+  pay(st, classChoiceRetrainCost(g), 'a class choice');
+  apply(g);
+  reprepare(st);
 }
 
 // ---------------- traits: lock, beginner help and retraining (A3, user's decision 2026-12-14) ----------------

@@ -19,7 +19,7 @@ import { HEXES, hasHex, hexDC } from './data/witch';
 import type { AttackProfile, Pos, SaveVs } from './types';
 import type { Rng } from './rng';
 import {
-  arenaOf, applyDamage, attackRoll, attackContext, attackOdds, bodyOf, hostile, isConscious, isDead, isHelpless, provoke,
+  arenaOf, applyDamage, bondInHand, attackRoll, attackContext, attackOdds, bodyOf, hostile, isConscious, isDead, isHelpless, provoke,
   pushLog, refreshStats, threateners, insertLog, healHp, targetAC, pop, rollAttack, hostileAct,
   type BattleState, type Combatant,
 } from './combat';
@@ -473,6 +473,13 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
   const at = st.log.length;
 
   const extract = !item && c.sb.caster?.classId === 'alchemist';
+  // Arcane bond (Core p.78): casting without the bonded object worn or in hand needs concentration DC 20 + spell level.
+  if (!item && prebuffRound === undefined && c.bondKey && !bondInHand(c)) {
+    const r = rng.die(20), cb = concentrationBonus(c), bdc = 20 + slotLevel;
+    const ok = r + cb >= bdc;
+    mech.push(`Bonded object not in hand: concentration d20+${cb} → (${r}) = ${r + cb} vs DC ${bdc} ${ok ? '✔' : '✘ spell lost'}`);
+    if (!ok) { pushLog(st, { kind: 'narration', actor: c.id, text: `Without their bonded object, ${name}'s ${spell.name} slips away.`, mech, sfx: 'miss' }); return false; }
+  }
   if ((item && !item.scroll) || extract) {
     // drinking a potion or an extract: the action already handled its AoO (no concentration — council: works while grappled)
   } else if (prebuffRound === undefined && c.grapple) {

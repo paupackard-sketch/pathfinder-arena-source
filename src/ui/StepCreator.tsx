@@ -8,6 +8,7 @@ import { buildStatBlock, pointBuyTotal, pointCost } from '../engine/character';
 import { ALIGNMENTS, OPEN_LABEL, STEPS, alignmentProblem, favoredSkillUseful, recommendedSkills, skillChoices, type OpenChoice, type StepId } from '../engine/creation';
 import { FavoredPick } from './FavoredPick';
 import { SchoolPick } from './SchoolPick';
+import { BondPick } from './BondPick';
 import { SCHOOLS, schoolOf } from '../engine/data/schools';
 import { buildDraft, classChoiceKinds, draftTemplate, finishDraft, type ClassChoice, type Draft } from '../engine/draft';
 import { CLASSES, casterStatFor } from '../engine/data/classes';
@@ -16,7 +17,6 @@ import { ARENA_TRAITS, TRAITS, TRAIT_TYPES, traitProblem, type TraitDef } from '
 import { DOMAINS, SPELLS, spellLevelFor, spellsPerDay } from '../engine/data/spells';
 import { FAVORED_ENEMIES } from '../engine/data/ranger';
 import { CURSES, isSpontaneous } from '../engine/data/oracle';
-import { FAMILIARS } from '../engine/data/familiars';
 import { RACES } from '../engine/data/races';
 import { featName } from '../engine/data/feats';
 import { ARMORS, WEAPONS } from '../engine/data/items';
@@ -274,12 +274,9 @@ function ClassChoices({ d, sheet, set }: { d: Draft; sheet: ReturnType<typeof bu
         </label>
       )}
       {kinds.includes('familiar') && (
-        <label>Arcane bond: familiar
-          <select value={sheet.familiar ?? ''} onChange={(e) => put({ familiar: e.target.value })}>
-            {Object.values(FAMILIARS).map((f) => <option key={f.id} value={f.id}>{f.name} ({f.masterBonus})</option>)}
-          </select>
-          <span className="small muted">Arena rule: familiars have half hit points. A bonded object (bought, not free) isn't in the game yet.</span>
-        </label>
+        <BondPick familiar={sheet.familiar} bonded={sheet.bondedWeapon} weapons={draftTemplate(d).weapons}
+          costOf={(i) => { const w = i === undefined ? undefined : draftTemplate(d).weapons[i]; return w && !w.mw && !w.enh ? 300 : 0; }}
+          onPick={(v) => put(v.bonded !== undefined ? { bonded: v.bonded } : { bonded: undefined, familiar: v.familiar })} />
       )}
       {kinds.includes('familiar') && schoolOf(sheet) && (
         <SchoolPick value={{ school: cur.school, opposition: cur.opposition, schoolOption: cur.schoolOption }} onChange={(v) => put({ school: v.school, opposition: v.opposition, schoolOption: v.schoolOption })} />

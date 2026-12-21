@@ -264,7 +264,7 @@ function Hub({ state, mutate, onFight, lastResult, onAbandon, family, onFamily }
                   const s = npcSheet(n, o.level, state.difficulty); const sb = buildStatBlock(s);
                   return (
                     <div key={n.id}>
-                      <div className="small muted">Fights at level {o.level}{n.league && leagueLevel(n) !== o.level ? ` (league level ${leagueLevel(n)}; the difficulty keeps bouts within one level)` : ''} · {sb.summary} · record vs you {n.losses}–{n.wins}{n.league ? ` · league ${n.league.wins}–${n.league.losses}` : ''}</div>
+                      <div className="small muted">Fights at level {o.level}{o.pick === 'up' ? ' · ⬆ a level above you (the forum allowed duels within one level; normal rewards)' : o.pick === 'same' ? ' · your level' : ''}{!o.pick && n.league && leagueLevel(n) !== o.level ? ` (league level ${leagueLevel(n)}; the difficulty keeps bouts within one level)` : ''} · {sb.summary} · record vs you {n.losses}–{n.wins}{n.league ? ` · league ${n.league.wins}–${n.league.losses}` : ''}</div>
                       {effective(state).showSheets && <details className="small"><summary>Their sheet</summary><StatSummary sb={sb} sheet={s} compact /></details>}
                     </div>
                   );

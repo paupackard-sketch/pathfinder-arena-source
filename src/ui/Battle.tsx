@@ -376,10 +376,10 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   };
   const onSquare = (p: Pos) => {
     if (mode?.kind === 'square' && mode.entry.id.startsWith('cast:')) {
-      const [, spell, level] = mode.entry.id.split(':');
+      const [, spell, level, bonded] = mode.entry.id.split(':');
       // The first click aims (the preview shows who is caught); a second click on the same square casts.
       if (!(aimSquare && key(aimSquare) === key(p))) return setAimSquare(p);
-      return doAct({ type: 'cast', spell, level: +level, point: p });
+      return doAct({ type: 'cast', spell, level: +level, point: p, ...(bonded ? { bonded: true } : {}) });
     }
     if (mode?.kind === 'square' && mode.entry.id === 'mnv:reposition') {
       // move the foe nearest to the chosen square
@@ -421,7 +421,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     const [kind, weapon, lvl] = entry.id.split(':');
     const target = t.targetId;
     const a: Action =
-      kind === 'cast' ? { type: 'cast', spell: weapon, level: +lvl, target } :
+      kind === 'cast' ? { type: 'cast', spell: weapon, level: +lvl, target, ...(entry.id.endsWith(':bonded') ? { bonded: true } : {}) } :
       kind === 'attack' ? { type: 'attack', target, weapon } :
       kind === 'full' ? { type: 'fullAttack', target, weapon } :
       kind === 'charge' ? { type: 'charge', target, weapon } :
@@ -453,7 +453,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     if (deckTab(e) !== 'move') lastCard.current[actor.id] = e.id;
     if (e.needs === 'target') return setMode(mode?.kind === 'target' && mode.entry.id === e.id ? null : { kind: 'target', entry: e });
     if (e.needs === 'square') return setMode(mode?.kind === 'square' && mode.entry.id === e.id ? null : { kind: 'square', entry: e });
-    if (e.id.startsWith('cast:')) { const [, spell, level] = e.id.split(':'); return doAct({ type: 'cast', spell, level: +level }); }
+    if (e.id.startsWith('cast:')) { const [, spell, level, bonded] = e.id.split(':'); return doAct({ type: 'cast', spell, level: +level, ...(bonded ? { bonded: true } : {}) }); }
     if (e.id === 'channel') return doAct({ type: 'channel' });
     if (e.id === 'school:protective_ward') return doAct({ type: 'schoolPower' });
     if (e.id.startsWith('delay:')) return doAct({ type: 'delay', after: e.id.slice(6) });
@@ -623,7 +623,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           const first = (mode.entry.targets ?? []).find((x) => x.ok && (!aim || x.targetId === aim));
           if (first) { ev.preventDefault(); runTargeted(mode.entry, first); }
         } else if (mode?.kind === 'square' && aimSquare && mode.entry.id.startsWith('cast:')) {
-          ev.preventDefault(); const [, spell, level] = mode.entry.id.split(':'); doAct({ type: 'cast', spell, level: +level, point: aimSquare });
+          ev.preventDefault(); const [, spell, level, bonded] = mode.entry.id.split(':'); doAct({ type: 'cast', spell, level: +level, point: aimSquare, ...(bonded ? { bonded: true } : {}) });
         } else if (!mode && !pending) { ev.preventDefault(); doAct({ type: 'endTurn' }); }
       }
     };
