@@ -3,7 +3,7 @@ import { keyHints } from './keyHints';
 
 const base = { humanTurn: true, cmd: 'top' as const, mode: 'none' as const, aimed: false, canUndo: false };
 
-const extra = ['Tab Look at figures', 'Space Back to you', 'F Show sides'];
+const extra = ['Tab Look at figures', 'Space Back to you', 'F Show sides', 'V Flat view'];
 
 describe('keyHints (T-H3)', () => {
   it('nothing when it is not your turn', () => {

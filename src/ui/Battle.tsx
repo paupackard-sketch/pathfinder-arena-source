@@ -103,6 +103,9 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const [fast, setFast] = useState(false);
   // T-S3: the Sides view (F)
   const [showSides, setShowSides] = useState(false);
+  // P4: flat tactical view: plain squares and round tokens, no tall art (V); remembered for the browser tab
+  const [flat, setFlat] = useState(() => { try { return sessionStorage.getItem('pfarena.flatView') === '1'; } catch { return false; } });
+  useEffect(() => { try { sessionStorage.setItem('pfarena.flatView', flat ? '1' : '0'); } catch { /* private mode */ } }, [flat]);
   // T-S4: an area spell aimed at a square that would also catch an ally waits for a second click there.
   const [aimSquare, setAimSquare] = useState<Pos | null>(null);
   useEffect(() => { setAimSquare(null); }, [mode]);
@@ -574,6 +577,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       // T-S3: F = sides, Tab = next unit, Space = back to you (also on the other side's turn).
       if (!st.over && !curtain && !ruleCard && !interp && !settings.battleTour) {
         if (ev.key === 'f' || ev.key === 'F') { ev.preventDefault(); setShowSides((v) => !v); return; }
+        if (ev.key === 'v' || ev.key === 'V') { ev.preventDefault(); setFlat((v) => !v); return; }
         if (ev.key === 'Tab' && !ev.shiftKey) { ev.preventDefault(); const id = nextUnit(st, selectedId); setSelectedId(id === actor.id ? undefined : id); return; }
         if (ev.key === ' ' && !(el && el.tagName === 'BUTTON')) { ev.preventDefault(); setSelectedId(undefined); return; }
       }
@@ -795,6 +799,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
             : st.over ? <b>{st.over.reason}</b> : humanTurn ? <span><b>{actor.sb.name}</b>, your turn.{mode ? ` ${mode.entry.label}: ${mode.kind === 'target' ? 'click a highlighted foe.' : 'click a square.'}` : ''}</span> : <span><b>{actor.sb.name}</b> is acting…</span>}
           <span className="spacer" />
           <button type="button" className={`ghost small sides-btn${showSides ? ' on' : ''}`} aria-pressed={showSides} onClick={() => setShowSides((v) => !v)} title="Show whose side each figure is on (F)">Sides</button>
+          <button type="button" className={`ghost small sides-btn${flat ? ' on' : ''}`} aria-pressed={flat} onClick={() => setFlat((v) => !v)} title="Flat view: plain squares and round tokens, nothing tall hides anything (V)">Flat</button>
           <button type="button" className="ghost small sides-btn" onClick={() => { const id = nextUnit(st, selectedId); setSelectedId(id === actor.id ? undefined : id); }} title="Look at the next figure (Tab)">Next</button>
           {hover && <span className="small muted">{hoverLabel}{hoverReach ? ` · ${hoverReach.cost} ft${hoverReach.provokes ? ` · ⚠ provokes` : ''}` : ''}</span>}
           {!bannerOpen && st.round === 1 && !st.over && <span className="small muted win-goal-line">{winGoal(st)}</span>}
@@ -810,7 +815,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
             onPointerDown={() => setFast(true)} onPointerUp={() => setFast(false)} onPointerLeave={() => setFast(false)} onPointerCancel={() => setFast(false)}
             onContextMenu={(e) => e.preventDefault()}>⏩ Hold to speed up</button>
         )}
-        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={floatMenu} actorMenuCols={flyCols} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={settings.artStyle} figures={settings.figures} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} statusPlates={settings.statusWords} />
+        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={floatMenu} actorMenuCols={flyCols} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={flat ? 'drawn' : settings.artStyle} figures={flat ? 'kenney' : settings.figures} hover={hover} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} statusPlates={settings.statusWords} />
         <div className="map-under">
           {(hints.length > 0 || legend.length > 0) && <div className={`key-hints${settings.mapColours === 'colourblind' ? ' cb' : ''}`}>{settings.mapColours !== 'classic' && legend.map((l) => <span key={l} className="legend"><i className={`sw sw-${l}`} aria-hidden />{LEGEND_TEXT[l]}</span>)}{hints.map((h) => <span key={h}>{h}</span>)}</div>}
           {/* Always present, fixed size: if it appeared only on hover, the map box would shrink under the mouse and

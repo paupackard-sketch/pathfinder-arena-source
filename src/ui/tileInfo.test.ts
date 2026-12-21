@@ -82,3 +82,19 @@ describe('tileInfo (T-S1)', () => {
     expect(tileInfo(st, { x: 4, y: 1 }, me).lines).toEqual(['Stone floor']);
   });
 });
+
+describe('tileInfo cover (VISUAL_PLAN P4)', () => {
+  it('says when a foe has cover from you against ranged attacks', () => {
+    const id = room('tile-cover', ['.......', '...#...', '.......']);
+    const st = createBattle({ arenaId: id, seed: 1, settings: { lion: false, autoAoO: true }, fighters: [
+      { sheet: brute(1), team: 'A', controller: 'human', ai: 'brute', pos: { x: 0, y: 1 } },
+      { sheet: brute(2), team: 'B', controller: 'ai', ai: 'brute', pos: { x: 5, y: 1 } },
+      { sheet: brute(3), team: 'B', controller: 'ai', ai: 'brute', pos: { x: 2, y: 0 } },
+    ] });
+    const me = Object.values(st.combatants).find((c) => c.team === 'A')!;
+    const foe = Object.values(st.combatants).find((c) => c.team === 'B' && c.pos.x === 5)!;
+    const near = Object.values(st.combatants).find((c) => c.team === 'B' && c.pos.x === 2)!;
+    expect(tileInfo(st, foe.pos, me).lines.some((l) => /cover from you/i.test(l))).toBe(true);
+    expect(tileInfo(st, near.pos, me).lines.some((l) => /cover from you/i.test(l))).toBe(false);
+  });
+});

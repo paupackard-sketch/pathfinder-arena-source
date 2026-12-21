@@ -11,7 +11,7 @@ export function keyHints(s: {
 }): string[] {
   if (!s.humanTurn) return [];
   if (s.cmd === 'top') {
-    const out = ['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status', 'Tab Look at figures', 'Space Back to you', 'F Show sides'];
+    const out = ['1 Move', '2 Act', '3 / ⏎ End turn', '4 Status', 'Tab Look at figures', 'Space Back to you', 'F Show sides', 'V Flat view'];
     if (s.canAgain) out.push('R Same action again');
     if (s.canUndo) out.push('U Undo move');
     if (s.canRewind) out.push('T Rewind');

@@ -1,8 +1,8 @@
 // T-S1: what the tile info box says about the square under the pointer. Pure; no DOM.
-import { arenaOf, hostile, isActive, isConscious, threatens, type BattleState, type Combatant } from '../engine/combat';
+import { arenaOf, bodyOf, hostile, isActive, isConscious, isDead, threatens, type BattleState, type Combatant } from '../engine/combat';
 import { squareLabel } from '../engine/data/arenas';
 import { hasFlag } from '../engine/effects';
-import { inside, terrainAt } from '../engine/grid';
+import { inside, rangedCover, terrainAt } from '../engine/grid';
 import type { Pos } from '../engine/types';
 import { ZONE_STYLE, zonesAt } from '../engine/zones';
 
@@ -36,6 +36,12 @@ export function tileInfo(st: BattleState, p: Pos, viewer: Combatant): TileInfo {
   for (const c of here) {
     const tag = c.id === viewer.id ? 'You' : hostile(viewer, c) ? 'Foe' : 'Ally';
     lines.push(`${c.sb.name} · ${tag}`);
+    // P4: cover against your ranged attacks (the same check the attack uses)
+    if (tag === 'Foe') {
+      const cv = rangedCover(arena, bodyOf(viewer), bodyOf(c), Object.values(st.combatants).filter((o) => !isDead(o)).map(bodyOf));
+      if (cv.total) lines.push('Total cover from you: no ranged attacks.');
+      else if (cv.cover) lines.push(cv.soft ? 'Soft cover from you (a creature in the way): +4 AC vs ranged.' : 'Cover from you (a wall in the way): +4 AC vs ranged.');
+    }
   }
   const foes = Object.values(st.combatants).filter((f) =>
     hostile(f, viewer) && isActive(st, f) && isConscious(f) && !unseen(f, viewer) && threatens(f, viewer, p));

@@ -199,7 +199,7 @@ function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st 
   return <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} act={act} hitKey={hitKey} />;
 }
 
-export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1 }: {
+export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1, hover }: {
   st: BattleState; overlay: Overlay; selectedId?: string;
   onSquare: (p: Pos) => void; onToken: (id: string) => void; onHover: (p: Pos | null) => void;
   /** Right-click on the map: go back one step (like Esc). Returns false when there was nothing to go back from (the browser menu then shows). */
@@ -210,6 +210,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   flash?: PopView[];
   /** B4: status words over the figures (off: the older emoji icons). */
   statusPlates?: boolean;
+  /** P4: the square under the pointer: a tall figure standing just below it fades so the square shows. */
+  hover?: Pos | null;
   /** B1: how many cascading windows the actor menu has open (each about 168 px wide). */
   actorMenuCols?: number;
   /** Pixel sprites, name tags and status icons. */
@@ -351,6 +353,21 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   // P2: each figure's latest attack cue (a cast in the same burst wins: touch spells also roll an attack) and latest hit
   const cueNow: Record<string, Cue> = {};
   for (const q of st.cues ?? []) { const prev = cueNow[q.by]; cueNow[q.by] = prev && prev.kind === 'cast' && q.id - prev.id <= 2 ? { ...prev, id: q.id } : q; }
+  // P4: LPC figures are taller than their square and cover the square above (behind) them. A figure fades when that
+  // square is pointed at or holds the actor, the aimed foe, a target or the selected figure; a figure standing behind
+  // another tall figure gets an outline in its team colour so it is never lost.
+  const tall = (c: Combatant) => lpcOn && footprint(c.sb.size) === 1 && !!lpcFigureFor(c.sheet?.classId, c.monster?.id);
+  const occupant = new Map<string, Combatant>();
+  for (const c of Object.values(st.combatants)) { const n = footprint(c.sb.size); for (let dx = 0; dx < n; dx++) for (let dy = 0; dy < n; dy++) occupant.set(`${c.pos.x + dx},${c.pos.y + dy}`, c); }
+  const seeThrough = new Set<string>(), behind = new Set<string>();
+  for (const c of Object.values(st.combatants)) {
+    if (!tall(c) || isDead(c)) continue;
+    const above = `${c.pos.x},${c.pos.y - 1}`, o = occupant.get(above);
+    const hovered = hover && hover.x === c.pos.x && hover.y === c.pos.y - 1;
+    const key = o && o.id !== c.id && (o.id === actor || o.id === overlay.aimed || o.id === selectedId || overlay.targets?.has(o.id));
+    if (hovered || key) seeThrough.add(c.id);
+    if (o && o.id !== c.id && tall(o) && !(o.controller !== 'human' && hasFlag(o.effects, 'invisible'))) behind.add(o.id);
+  }
   const hitKeys: Record<string, number> = {};
   for (const p of flash ?? []) if (p.tone === 'dmg' || p.tone === 'crit' || p.tone === 'hits') hitKeys[p.target] = Math.max(hitKeys[p.target] ?? 0, p.id);
   const looks: Record<string, Pos> = {};
@@ -446,8 +463,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
       {overlay.cursor && !overlay.pending && <rect pointerEvents="none" x={PAD + overlay.cursor.x * CELL + 1} y={PAD + overlay.cursor.y * CELL + 1} width={(overlay.moverSize ?? 1) * CELL - 2} height={(overlay.moverSize ?? 1) * CELL - 2} fill="none" stroke={pal.aimed} strokeWidth={2.5} />}
       {overlay.pending && <rect pointerEvents="none" x={PAD + overlay.pending.x * CELL} y={PAD + overlay.pending.y * CELL} width={(overlay.moverSize ?? 1) * CELL} height={(overlay.moverSize ?? 1) * CELL} fill="none" stroke={overlay.classic ? '#f3e6c8' : pal.aimed} strokeWidth={3} />}
 
-      {/* tokens */}
-      {Object.values(st.combatants).map((c) => {
+      {/* tokens, back rows first so a figure lower on the map is drawn in front (P4) */}
+      {Object.values(st.combatants).sort((p, q) => (p.pos.y + footprint(p.sb.size)) - (q.pos.y + footprint(q.sb.size)) || p.pos.x - q.pos.x).map((c) => {
         const n = footprint(c.sb.size);
         const cx = PAD + (c.pos.x + n / 2) * CELL, cy = PAD + (c.pos.y + n / 2) * CELL;
         const r = c.sb.size === 'tiny' ? CELL / 3 : (n * CELL) / 2 - 4;
@@ -468,7 +485,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const sideBox = viewer && !hidden && !down && !dormant ? { tag: sideTag(c, viewer) } : null;
         const held = statusPlates && c.effects.some((e) => e.flags?.helpless || e.flags?.noActions);
         return (
-          <g key={c.id} className={`token ${held ? 'held ' : ''}${isTarget ? `targetable${overlay.classic ? '' : overlay.aimed === c.id ? ' tgt-aimed' : ' tgt-tactics'}` : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : isActor && overlay.reach && (overlay.moverSize ?? 1) > 1 ? 0.6 : 1}
+          <g key={c.id} className={`token ${held ? 'held ' : ''}${isTarget ? `targetable${overlay.classic ? '' : overlay.aimed === c.id ? ' tgt-aimed' : ' tgt-tactics'}` : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : isActor && overlay.reach && (overlay.moverSize ?? 1) > 1 ? 0.6 : lpcFig && seeThrough.has(c.id) ? 0.4 : 1}
             onClick={(e) => { e.stopPropagation(); onToken(c.id); }} style={{ cursor: 'pointer' }}>
             {sideBox && <rect x={PAD + c.pos.x * CELL} y={PAD + c.pos.y * CELL} width={n * CELL} height={n * CELL} fill={sideBox.tag === 'Foe' ? '#d9573f' : '#5b93d6'} opacity={0.3} pointerEvents="none" className="side-tint" />}
             {lpcFig ? (<>
@@ -479,7 +496,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               {/* P3: an invisible figure you can see (your own side) is faded with a dashed outline */}
               {hasFlag(c.effects, 'invisible') && !hidden && <rect x={cx - CELL * 0.45} y={footY - CELL * 1.55} width={CELL * 0.9} height={CELL * 1.7} rx={10} fill="none" stroke="#e8f0ff" strokeWidth={2.5} strokeDasharray="4 4" />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
-              <FighterFigure c={c} fig={lpcFig} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} />
+              <g style={lpcFig && behind.has(c.id) ? { filter: `drop-shadow(1px 0 0 ${ring}) drop-shadow(-1px 0 0 ${ring}) drop-shadow(0 -1px 0 ${ring})` } : undefined}><FighterFigure c={c} fig={lpcFig} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} /></g>
               {/* the figure is taller than its square: an invisible box over head and body so a click there picks this figure, not the square above */}
               <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58} width={CELL - 8} height={PAD + (c.pos.y + 1) * CELL - (footY - 58)} fill="transparent" pointerEvents="all"
                 onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />
