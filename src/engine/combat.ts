@@ -1020,7 +1020,9 @@ export type Action =
   /** M3: Run (Core p.188), full-round: up to ×4 speed (×3 in heavy armour) in a straight line to `to`. */
   | { type: 'run'; to: Pos }
   | { type: 'attack'; target: string; weapon: string }
-  | { type: 'fullAttack'; target: string; weapon: string; twf?: boolean }
+  /** `maneuvers`: attacks of the sequence (0 = the first, best bonus) made as a trip, disarm or sunder instead
+   *  (PF1 Core: "in place of a melee attack"; forum council: these three only). */
+  | { type: 'fullAttack'; target: string; weapon: string; twf?: boolean; maneuvers?: { at: number; maneuver: AttackManeuver }[] }
   | { type: 'charge'; target: string; weapon: string }
   | { type: 'trip'; target: string }
   | { type: 'totalDefense' }
@@ -1252,9 +1254,11 @@ export function act(prev: BattleState, a: Action): BattleState {
       const first = attackContext(st, c, tgt, p!);
       need(first.ok, first.reason ?? 'Illegal attack.');
       need(!a.twf || !!twfPenalties(c), 'You need a melee weapon in each hand (not two-handed) to fight with two weapons.');
+      need(!a.maneuvers?.length || (p!.kind === 'melee' && !a.twf), 'Only a melee full attack (one weapon) can swap attacks for maneuvers.');
+      for (const m of a.maneuvers ?? []) need(ATTACK_MANEUVERS.includes(m.maneuver) && Number.isInteger(m.at) && m.at >= 0, 'Only trip, disarm and sunder can replace an attack.');
       useFull();
       if (c.toggles.fightingDefensively) addCond(c, 'fightingDefensively', c.id, st.round + 1);
-      fullAttack(st, rng, c, tgt, p!, false, !!a.twf);
+      fullAttack(st, rng, c, tgt, p!, false, !!a.twf, a.maneuvers);
       break;
     }
 
@@ -1295,30 +1299,12 @@ export function act(prev: BattleState, a: Action): BattleState {
 
     case 'trip': {
       const tgt = tgtOf(a.target);
-      const p = aooProfile(c);
-      need(!!p, 'You need a melee weapon or natural attack to trip.');
-      need(inReach(c.pos, c.sb.size, tgt.pos, tgt.sb.size, p!.reach, p!.reachOnly), 'Target out of reach.');
-      need(!has(tgt, 'prone') && isConscious(tgt), 'Target is already down.');
-      need(sizeRank(tgt.sb.size) - sizeRank(c.sb.size) <= 1, 'Target is too large to trip.');
+      tripCheck(c, tgt);
       useStandard();
-      const penalty = 0; // PF1: an AoO provoked by a maneuver doesn't penalize the check
-      if (!c.sb.flags.improvedTrip) {
-        const r = provoke(st, rng, c, c.pos, 'attempting a trip', false);
-        if (r.fell) break;
-      }
-      const { cmb, parts } = cmbFor(c, 'trip');
-      const { cmd } = cmdFor(tgt, 'trip');
-      const roll = rng.die(20);
-      const total = roll + cmb - penalty;
-      const success = roll === 20 || (roll !== 1 && total >= cmd);
-      const mech = [`Trip: d20${fmtB(cmb)}${penalty ? ` −${penalty} (AoO damage)` : ''} → (${roll}) = ${total} vs CMD ${cmd} ${success ? '✔' : '✘'}`, `  CMB: ${parts.map((x) => `${x.label} ${fmtB(x.value)}`).join(', ')}`];
-      if (success) addCond(tgt, 'prone');
-      else if (cmd - total >= 10) { addCond(c, 'prone'); mech.push('  Failed by 10 or more: you fall prone.'); }
-      pushLog(st, { kind: 'narration', actor: c.id, text: narr.trip(c.sb.name, tgt.sb.name, success, st.log.length), mech, sfx: success ? 'trip' : 'miss' });
+      tripAttempt(st, rng, c, tgt);
       disabledCost();
       break;
     }
-
     case 'totalDefense': {
       useStandard();
       addCond(c, 'totalDefense', c.id, st.round + 1);
@@ -2270,7 +2256,7 @@ export function thrownProfile(c: Combatant, it: { name: string; rangeInc?: numbe
   };
 }
 
-function fullAttack(st: BattleState, rng: Rng, c: Combatant, tgt: Combatant, p: AttackProfile, charge: boolean, twf = false) {
+function fullAttack(st: BattleState, rng: Rng, c: Combatant, tgt: Combatant, p: AttackProfile, charge: boolean, twf = false, swaps: { at: number; maneuver: AttackManeuver }[] = []) {
   const mech: string[] = [];
   let anyHit = false, anyCrit = false, total = 0;
   const seq: { prof: AttackProfile; offset: number; rapid?: boolean; twf?: number }[] = [];
@@ -2296,8 +2282,24 @@ function fullAttack(st: BattleState, rng: Rng, c: Combatant, tgt: Combatant, p: 
     }
   }
   const at = st.log.length;
+  let swapped = 0, unarmedNow = false;
   seq.forEach((s, i) => {
-    if (!isConscious(c) || !isConscious(tgt)) return;
+    if (!isConscious(c) || !isConscious(tgt) || unarmedNow) return;
+    const swap = swaps.find((m) => m.at === i);
+    if (swap && s.prof.kind === 'melee' && !s.twf) {
+      try {
+        if (swap.maneuver === 'trip') { tripCheck(c, tgt); tripAttempt(st, rng, c, tgt, s.offset); }
+        else resolveManeuver(st, rng, c, { type: 'maneuver', maneuver: swap.maneuver, target: tgt.id, iter: s.offset });
+        swapped++;
+        mech.push(`#${i + 1}: ${swap.maneuver} in place of the attack (see below)`);
+        // A failed disarm can cost you your own weapon: the rest of the attacks need it in hand.
+        if (!s.prof.natural && c.wielded !== s.prof.key) { unarmedNow = true; mech.push('  No weapon in hand: the remaining attacks are lost.'); }
+        return;
+      } catch (e) {
+        if (!(e instanceof IllegalAction)) throw e;
+        mech.push(`#${i + 1}: no ${swap.maneuver} (${e.message.replace(/\.$/, '')}), a normal attack instead`);
+      }
+    }
     const res = rollAttack(st, rng, c, tgt, s.prof, { offset: s.offset, charge, rapid: s.rapid, ignoreRange: false, twf: s.twf }, `${charge ? 'Pounce ' : ''}#${i + 1} ${s.prof.name}`);
     mech.push(...res.mech);
     anyHit ||= res.hit; anyCrit ||= res.crit; total += res.damage;
@@ -2308,12 +2310,47 @@ function fullAttack(st: BattleState, rng: Rng, c: Combatant, tgt: Combatant, p: 
   });
   insertLog(st, at, {
     kind: 'narration', actor: c.id, text: narr.fullAttack(c.sb.name, tgt.sb.name, seq.length, anyHit, total, st.log.length),
-    mech: [`${charge ? 'Pounce — full attack on the charge' : 'Full attack'} (${seq.length} attack${seq.length > 1 ? 's' : ''})`, ...mech],
+    mech: [`${charge ? 'Pounce — full attack on the charge' : 'Full attack'} (${seq.length} attack${seq.length > 1 ? 's' : ''}${swapped ? `, ${swapped} as a maneuver` : ''})`, ...mech],
     sfx: anyCrit ? 'crit' : anyHit ? 'hit' : 'miss',
   });
 }
 
 const sizeRank = (s: StatBlock['size']) => ({ tiny: -1, small: 0, medium: 1, large: 2 })[s];
+
+/** Maneuvers that may replace a melee attack (PF1 Core; forum council: sunder, trip and disarm only). */
+export type AttackManeuver = 'trip' | 'disarm' | 'sunder';
+export const ATTACK_MANEUVERS: AttackManeuver[] = ['trip', 'disarm', 'sunder'];
+
+/** Throws IllegalAction when `c` cannot try to trip `tgt` now. */
+export function tripCheck(c: Combatant, tgt: Combatant) {
+  const need = (ok: boolean, msg: string) => { if (!ok) throw new IllegalAction(msg); };
+  const p = aooProfile(c);
+  need(!!p, 'You need a melee weapon or natural attack to trip.');
+  need(inReach(c.pos, c.sb.size, tgt.pos, tgt.sb.size, p!.reach, p!.reachOnly), 'Target out of reach.');
+  need(!has(tgt, 'prone') && isConscious(tgt), 'Target is already down.');
+  need(sizeRank(tgt.sb.size) - sizeRank(c.sb.size) <= 1, 'Target is too large to trip.');
+}
+/** Rolls a trip (provoking first unless Improved Trip). `iter` is the iterative-attack penalty when it replaces a
+ *  later attack of a full attack (the maneuver uses that attack's BAB). Returns whether the foe fell. */
+export function tripAttempt(st: BattleState, rng: Rng, c: Combatant, tgt: Combatant, iter = 0): boolean {
+  if (!c.sb.flags.improvedTrip) {
+    const r = provoke(st, rng, c, c.pos, 'attempting a trip', false);
+    if (r.fell) return false;
+  }
+  const { cmb: base, parts } = cmbFor(c, 'trip');
+  if (iter) parts.push({ label: 'iterative attack', value: iter });
+  const cmb = base + iter;
+  const { cmd } = cmdFor(tgt, 'trip');
+  const roll = rng.die(20);
+  const total = roll + cmb;
+  const success = roll === 20 || (roll !== 1 && total >= cmd);
+  const mech = [`Trip: d20${fmtB(cmb)} → (${roll}) = ${total} vs CMD ${cmd} ${success ? '✔' : '✘'}`, `  CMB: ${parts.map((x) => `${x.label} ${fmtB(x.value)}`).join(', ')}`];
+  if (success) addCond(tgt, 'prone');
+  else if (cmd - total >= 10) { addCond(c, 'prone'); mech.push('  Failed by 10 or more: you fall prone.'); }
+  pushLog(st, { kind: 'narration', actor: c.id, text: narr.trip(c.sb.name, tgt.sb.name, success, st.log.length), mech, sfx: success ? 'trip' : 'miss' });
+  return success;
+}
+
 const RACES_STABILITY = new Set(['dwarf']);
 
 type AnyManeuver = 'trip' | 'grapple' | ManeuverId;

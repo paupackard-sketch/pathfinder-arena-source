@@ -100,7 +100,8 @@ function armorDurability(id: string, enh = 0) {
   return { hardness, hp };
 }
 
-export interface ManeuverAction { type: 'maneuver'; maneuver: ManeuverId; target: string; to?: Pos; trick?: DirtyTrick; item?: 'weapon' | 'armor' | 'shield' }
+/** `iter`: the iterative-attack penalty when a disarm or sunder replaces a later attack of a full attack. */
+export interface ManeuverAction { type: 'maneuver'; maneuver: ManeuverId; target: string; to?: Pos; trick?: DirtyTrick; item?: 'weapon' | 'armor' | 'shield'; iter?: number }
 
 /** Validates and resolves a maneuver (the action economy is charged by the caller). */
 export function resolveManeuver(st: BattleState, rng: Rng, c: Combatant, a: ManeuverAction) {
@@ -114,6 +115,7 @@ export function resolveManeuver(st: BattleState, rng: Rng, c: Combatant, a: Mane
   const arena = arenaOf(st);
   let text = '';
   let mech: string[] = [];
+  const iterPart: Part[] = a.iter ? [{ label: 'iterative attack', value: a.iter }] : [];
 
   switch (a.maneuver) {
     case 'bullRush': case 'drag': case 'overrun': {
@@ -190,7 +192,7 @@ export function resolveManeuver(st: BattleState, rng: Rng, c: Combatant, a: Mane
       const extra: Part[] = [];
       if (unarmed) extra.push({ label: 'unarmed', value: -4 });
       if (what === 'shield') extra.push({ label: 'strapped shield (council ruling: +5 DC)', value: -5 });
-      const r = check(st, rng, c, t, 'disarm', extra);
+      const r = check(st, rng, c, t, 'disarm', [...extra, ...iterPart]);
       if (r.fell) return;
       mech = r.mech;
       if (r.ok) {
@@ -228,7 +230,7 @@ export function resolveManeuver(st: BattleState, rng: Rng, c: Combatant, a: Mane
       if (item === 'weapon') need(!!tw && !tw.natural && tw.weaponId !== 'unarmed', 'The foe holds no weapon.');
       if (item === 'armor') need(!!t.sheet!.armor && !t.sheet!.armor.destroyed, 'The foe wears no armor.');
       if (item === 'shield') need(!!t.sheet!.shield && !t.sheet!.shield.destroyed && !t.sheet!.shield.dropped, 'The foe has no shield.');
-      const r = check(st, rng, c, t, 'sunder');
+      const r = check(st, rng, c, t, 'sunder', iterPart);
       if (r.fell) return;
       mech = r.mech;
       if (!r.ok) { text = `${c.sb.name}'s swing at ${t.sb.name}'s ${item} goes wide.`; break; }

@@ -25,6 +25,7 @@ import { Forecast } from './Forecast';
 import { squareLabel } from '../engine/data/arenas';
 import type { Pos } from '../engine/types';
 import type { ManeuverId } from '../engine/maneuvers';
+import type { AttackManeuver } from '../engine/combat';
 import { interpret } from '../engine/intent';
 import { coach } from '../engine/coach';
 import { MapView, type Overlay } from './MapView';
@@ -450,7 +451,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     const a: Action =
       kind === 'cast' ? { type: 'cast', spell: weapon, level: +lvl, target, ...(entry.id.endsWith(':bonded') ? { bonded: true } : {}) } :
       kind === 'attack' ? { type: 'attack', target, weapon } :
-      kind === 'full' ? { type: 'fullAttack', target, weapon } :
+      kind === 'full' ? { type: 'fullAttack', target, weapon, ...(lvl ? { maneuvers: [{ at: 0, maneuver: lvl as AttackManeuver }] } : {}) } :
       kind === 'charge' ? { type: 'charge', target, weapon } :
       kind === 'cdg' ? { type: 'coupDeGrace', target, weapon } :
       kind === 'grapple' ? { type: 'grapple', target } :

@@ -11,7 +11,7 @@ import { droppedNearby, maneuverOdds, type ManeuverId } from './maneuvers';
 import { iterativeOffsets as iterativeOffsetsAi } from './character';
 import { planHex, castableSpells, channelInfo, concentrationBonus, defensiveDC, activeDomainPowers, planSpell, removable, saveChance, selectiveExclusions, spellExpectation } from './magic';
 import { SPELLS, rangeFt } from './data/spells';
-import { fascinateBlock, hostile, luckOn, performanceOf } from './combat';
+import { fascinateBlock, hostile, luckOn, performanceOf, tripCheck, type AttackManeuver } from './combat';
 import type { AttackProfile, Pos } from './types';
 import { bombValue, canBomb, isAlchemist } from './alchemy';
 import { canSpellCombat, isMagus } from './magus';
@@ -383,7 +383,8 @@ function decide(st: BattleState): Action {
     const tw = profileOf(target, target.wielded);
     const armed = !!tw && !tw.natural && tw.weaponId !== 'unarmed';
     const odds = (id: ManeuverId) => maneuverOdds(c, target, id).chance;
-    if (c.sb.feats.includes('improved_disarm') && armed && odds('disarm') >= 0.55) return { type: 'maneuver', maneuver: 'disarm', target: target.id };
+    // (with iterative attacks a disarm goes inside the full attack instead, below)
+    if (c.sb.feats.includes('improved_disarm') && armed && odds('disarm') >= 0.55 && !(canFull && c.sb.bab >= 6)) return { type: 'maneuver', maneuver: 'disarm', target: target.id };
     if (c.sb.feats.includes('improved_dirty_trick') && !fx(target, 'blind') && odds('dirtyTrick') >= 0.55) return { type: 'maneuver', maneuver: 'dirtyTrick', target: target.id, trick: 'blinded' };
     if (c.sb.feats.includes('improved_steal') && (target.items ?? []).some((i) => i.startsWith('potion')) && odds('steal') >= 0.55
         && distanceFt(c.pos, c.sb.size, target.pos, target.sb.size) <= 5) return { type: 'maneuver', maneuver: 'steal', target: target.id };
@@ -401,7 +402,18 @@ function decide(st: BattleState): Action {
         + (c.sb.feats.includes('improved_two_weapon_fighting') ? ev(c.sb.offHand, { twf: pen[1], offset: -5 }) : 0);
       if (both > plain * 1.05) return { type: 'fullAttack', target: target.id, weapon: melee.key, twf: true };
     }
-    if (canFull && multi) return { type: 'fullAttack', target: target.id, weapon: melee.key };
+    if (canFull && multi) {
+      // Trained trippers and disarmers open the full attack with the maneuver (it replaces the first attack).
+      let swap: AttackManeuver | undefined;
+      if (smart && c.sheet && !melee.natural && melee.key === c.wielded) {
+        const tw = profileOf(target, target.wielded);
+        let trippable = true;
+        try { tripCheck(c, target); } catch { trippable = false; }
+        if (c.sb.flags.improvedTrip && trippable && (21 - (cmdFor(target, 'trip').cmd - cmbFor(c, 'trip').cmb)) / 20 >= 0.6) swap = 'trip';
+        else if (c.sb.feats.includes('improved_disarm') && !!tw && !tw.natural && tw.weaponId !== 'unarmed' && maneuverOdds(c, target, 'disarm').chance >= 0.55) swap = 'disarm';
+      }
+      return { type: 'fullAttack', target: target.id, weapon: melee.key, ...(swap ? { maneuvers: [{ at: 0, maneuver: swap }] } : {}) };
+    }
     if (c.ai === 'mastermind' && canFull && c.sb.flags.improvedTrip && !has(target, 'prone')) return { type: 'trip', target: target.id };
     if (t.standard) {
       // Smart fighters 5-ft step into a flank before swinging

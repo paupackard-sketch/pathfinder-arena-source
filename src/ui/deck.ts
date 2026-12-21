@@ -62,7 +62,7 @@ export function entryForAction(menu: MenuEntry[], a: Action): string | undefined
   const x = a as unknown as Record<string, string | number | boolean | undefined>;
   switch (a.type) {
     case 'attack': return find((id) => id === `attack:${x.weapon}`) ?? find((id) => id.startsWith('attack:'));
-    case 'fullAttack': return x.twf ? find((id) => id.startsWith('twf:')) : find((id) => id === `full:${x.weapon}`) ?? find((id) => id.startsWith('full:'));
+    case 'fullAttack': return x.twf ? find((id) => id.startsWith('twf:')) : find((id) => id === (a.maneuvers?.length ? `full:${x.weapon}:${a.maneuvers[0].maneuver}` : `full:${x.weapon}`)) ?? find((id) => id.startsWith('full:'));
     case 'charge': return find((id) => id === `charge:${x.weapon}`) ?? find((id) => id.startsWith('charge:'));
     case 'coupDeGrace': return find((id) => id.startsWith('cdg:'));
     case 'move': return find((id) => id === 'move');

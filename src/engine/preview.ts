@@ -13,6 +13,7 @@ import { planHex, activeDomainPowers, castableSpells, casterLevel, channelInfo, 
 import { SPELLS, durationRounds } from './data/spells';
 import { HEXES, activeHexes } from './data/witch';
 import { apprenticeProfile, bondInHand, bondSpells, chargeDrawProblem, delayName, delayTarget, schoolPowerSpell, drawCost, runSpeed } from './combat';
+import { ATTACK_MANEUVERS, tripCheck, IllegalAction as Illegal } from './combat';
 import { canBeWoken, cdgInReach, cdgWeaponOk, feintOdds, fx, hostile, isDead, thrownProfile } from './combat';
 import { cageSquares } from './data/arenas';
 import { canHide, hideChance } from './stealth';
@@ -192,6 +193,36 @@ export function actionMenu(st: BattleState): MenuEntry[] {
         needs: 'target', weapon: p.key, hint: `All your attacks (${fullCount}). No movement except a 5-ft step.`,
         targets: foes.map((f) => previewAttack(st, c, f, p, { full: true })),
       });
+      // A trip, disarm or sunder in place of the first attack (PF1 Core; forum council: these three only).
+      if (p.kind === 'melee' && !p.natural && p.key === c.wielded) {
+        for (const m of ATTACK_MANEUVERS) {
+          const name = m === 'trip' ? 'trip' : MANEUVERS[m].name.toLowerCase();
+          const improved = m === 'trip' ? !!c.sb.flags.improvedTrip : c.sb.feats.includes(MANEUVERS[m].feat);
+          out.push({
+            id: `full:${p.key}:${m}`, label: `Full: ${name} first`, cost: 'full', group: 'maneuver',
+            available: canFull, reason: canFull ? undefined : 'Needs your whole turn (only a 5-ft step allowed)', needs: 'target', weapon: p.key,
+            hint: `Your first attack (best bonus) is a ${name} instead, then the other ${fullCount - 1} attack${fullCount > 2 ? 's' : ''} with your ${p.name.toLowerCase()}.${m === 'trip' ? ' Attacks on a prone foe get +4.' : ''}${improved ? ' Improved: +2, no AoO.' : ' The maneuver provokes an AoO from the target.'}`,
+            targets: foes.map((f) => {
+              const base = previewAttack(st, c, f, p, { full: true });
+              let why: string | undefined;
+              if (m === 'trip') { try { tripCheck(c, f); } catch (e) { if (!(e instanceof Illegal)) throw e; why = e.message.replace(/\.$/, ''); } }
+              else {
+                const tw = profileOf(f, f.wielded);
+                if (!inReach(c.pos, c.sb.size, f.pos, f.sb.size, p.reach, p.reachOnly)) why = 'Out of reach';
+                else if (!f.sheet || !tw || tw.natural || tw.weaponId === 'unarmed') why = 'No weapon to target';
+              }
+              const o = m === 'trip' ? (() => { const a = cmbFor(c, 'trip'), d = cmdFor(f, 'trip'); return { cmb: a.cmb, cmd: d.cmd, parts: a.parts, chance: Math.min(0.95, Math.max(0.05, (21 - (d.cmd - a.cmb)) / 20)) }; })() : maneuverOdds(c, f, m);
+              return {
+                ...base, ok: base.ok && !why, reason: base.ok ? why : base.reason,
+                hit: o.chance, crit: 0, needed: Math.max(2, Math.min(20, o.cmd - o.cmb)), parts: o.parts, acParts: [], ac: o.cmd, bonus: o.cmb,
+                dmg: `${name}, then ${fullCount - 1} attack${fullCount > 2 ? 's' : ''} (${base.dmg})`, expected: base.expected * (fullCount - 1) / fullCount,
+                notes: [`${name[0].toUpperCase() + name.slice(1)}: CMB ${o.cmb >= 0 ? '+' : ''}${o.cmb} vs CMD ${o.cmd}`, ...base.notes],
+                aooRisk: improved ? base.aooRisk : [...base.aooRisk, aooLine(st, f, c)],
+              };
+            }),
+          });
+        }
+      }
     }
     const pen = p.kind === 'melee' && !p.natural ? twfPenalties(c) : null;
     if (pen && c.sb.offHand) {
