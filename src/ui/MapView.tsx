@@ -49,6 +49,10 @@ export interface Overlay {
   range?: { near: Set<string>; far: Set<string> }; // ranged attack: within the first range increment / out to maximum range
   blocked?: Set<string>; // figures the chosen card can't be used on (greyed dotted ring; the reason shows on hover)
   threatLines?: { id: string; kind: 'aoo' | 'reach' }[]; // drawn from each foe to the cursor square (needs cursor)
+  /** P3: flanking: a line from where the mover would stand (`at`) to the ally across the foe (`ally`). */
+  flank?: { at: Pos; ally: string; foe: string }[];
+  /** P3: ranged targets behind cover: a shield pip on the side facing the shooter (`soft` = a creature in the way). */
+  cover?: { id: string; from: Pos; soft: boolean }[];
   cb?: boolean; // Settings → Map highlight colours: Colour-blind friendly (Okabe-Ito: sky blue, vermilion, bluish green, yellow)
   classic?: boolean; // Settings → Map highlight colours: Classic (pre-redesign colours, kept on purpose)
 }
@@ -137,6 +141,7 @@ const Terrain = memo(function Terrain({ st, art }: { arenaId: string; st: Battle
         <linearGradient id="shade-right" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#0b0814" stopOpacity="0.4" /><stop offset="1" stopColor="#0b0814" stopOpacity="0" /></linearGradient>
         <radialGradient id="vignette" cx="0.5" cy="0.5" r="0.75"><stop offset="0.55" stopColor="#0b0814" stopOpacity="0" /><stop offset="1" stopColor="#0b0814" stopOpacity="0.5" /></radialGradient>
         <radialGradient id="sun" cx="0.3" cy="0.2" r="0.9"><stop offset="0" stopColor="#ffcf7a" stopOpacity="0.18" /><stop offset="1" stopColor="#ffcf7a" stopOpacity="0" /></radialGradient>
+        <pattern id="threatHatch" patternUnits="userSpaceOnUse" width={10} height={10} patternTransform="rotate(45)"><rect width={3} height={10} fill="#e0483a" opacity={0.5} /></pattern>
       </defs>
       {cells}
       {shadows}
@@ -165,8 +170,10 @@ function useFit(vbW: number, vbH: number) {
       if (cw < 10 || ch < 10) return;
       let cell = CELL * Math.min(cw / vbW, ch / vbH);
       if (!tall.matches && cell < MIN_CELL) cell = MIN_CELL;
+      // P3: whole multiples of the 32 px art only, so every art pixel is a whole number of screen pixels; the 1.5x step
+      // stays only for narrow screens (phones), where dropping to 1x would waste too much room
       const k = cell / 32;
-      if (k >= 2) cell = 32 * Math.floor(k); else if (k >= 1) cell = 32 * (Math.floor(k * 2) / 2);
+      if (k >= 2) cell = 32 * Math.floor(k); else if (k >= 1) cell = tall.matches ? 32 : 32 * (Math.floor(k * 2) / 2);
       const next = { cell, cw, ch, tall: tall.matches };
       setFit((o) => (o && o.cell === next.cell && o.cw === next.cw && o.ch === next.ch && o.tall === next.tall ? o : next));
     };
@@ -398,10 +405,6 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         </g>
       ))}
       {/* overlays */}
-      {overlay.threat && [...overlay.threat].map((k) => {
-        const [x, y] = k.split(',').map(Number);
-        return <rect key={`t${k}`} x={PAD + x * CELL} y={PAD + y * CELL} width={CELL} height={CELL} fill="#b8432f" opacity="0.22" pointerEvents="none" />;
-      })}
       {overlay.farBand && [...overlay.farBand].map((k) => {
         const [x, y] = k.split(',').map(Number);
         return <rect key={`fb${k}`} pointerEvents="none" x={PAD + x * CELL + 3} y={PAD + y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={4} fill={pal.move} fillOpacity={0.12} stroke={pal.moveEdge} strokeOpacity={0.35} strokeDasharray="3 3" />;
@@ -429,6 +432,12 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
       {overlay.area?.map((p) => (
         <rect key={`a${p.x},${p.y}`} pointerEvents="none" x={PAD + p.x * CELL + 1} y={PAD + p.y * CELL + 1} width={CELL - 2} height={CELL - 2} fill="#ff8a2a" opacity={0.32} />
       ))}
+      {/* P3: threatened squares are hatched over the move / range / spell tints, so both read (Classic keeps the old red tint) */}
+      {overlay.threat && [...overlay.threat].map((k) => {
+        const [x, y] = k.split(',').map(Number);
+        return overlay.classic ? <rect key={`t${k}`} x={PAD + x * CELL} y={PAD + y * CELL} width={CELL} height={CELL} fill="#b8432f" opacity="0.22" pointerEvents="none" />
+          : <rect key={`t${k}`} x={PAD + x * CELL} y={PAD + y * CELL} width={CELL} height={CELL} fill="url(#threatHatch)" pointerEvents="none" />;
+      })}
       {overlay.path && overlay.path.length > 1 && (
         <polyline pointerEvents="none" points={overlay.path.map((p) => `${PAD + p.x * CELL + CELL / 2},${PAD + p.y * CELL + CELL / 2}`).join(' ')} fill="none" stroke="#f3e6c8" strokeWidth={3} strokeDasharray="6 5" opacity={0.9} />
       )}
@@ -467,6 +476,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               {isBlocked && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke="#8a90a3" strokeWidth={2} strokeDasharray="2 4" />}
               {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke={tgtStroke} strokeWidth={overlay.cb && overlay.aimed === c.id ? 4.5 : 3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
               {c.id === selectedId && <ellipse cx={cx} cy={footY} rx={r + 1} ry={(r + 1) * 0.42} fill="none" stroke="#fff" strokeWidth={1} />}
+              {/* P3: an invisible figure you can see (your own side) is faded with a dashed outline */}
+              {hasFlag(c.effects, 'invisible') && !hidden && <rect x={cx - CELL * 0.45} y={footY - CELL * 1.55} width={CELL * 0.9} height={CELL * 1.7} rx={10} fill="none" stroke="#e8f0ff" strokeWidth={2.5} strokeDasharray="4 4" />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
               <FighterFigure c={c} fig={lpcFig} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} />
               {/* the figure is taller than its square: an invisible box over head and body so a click there picks this figure, not the square above */}
@@ -508,6 +519,35 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
             {!overlay.classic && !hidden && <rect x={cx - r - 1} y={cy + r + 1} width={2 * r + 2} height={7} fill="none" stroke={ring} strokeWidth={1.2} rx={2.5} pointerEvents="none" />/* D8 phase 5: team edge on the HP bar (blue you/allies, red foes) */}
             <rect x={cx - r} y={cy + r + 2} width={2 * r * hpPct} height={5} fill={hpPct > 0.5 ? '#5f9e4f' : hpPct > 0.25 ? '#d4a24c' : '#b8432f'} rx={2} />
             <title>{`${c.sb.name} — ${hpForViewer(st, c)}`}</title>
+          </g>
+        );
+      })}
+      {/* P3: flanking: a gold line from where you would stand, through the foe, to the ally across; "+2" over the foe */}
+      {overlay.flank?.map((fl) => {
+        const al = st.combatants[fl.ally], foe = st.combatants[fl.foe]; if (!al || !foe) return null;
+        const m = st.combatants[actor], mn = m ? footprint(m.sb.size) : 1, an = footprint(al.sb.size), fn = footprint(foe.sb.size);
+        const ax = PAD + (fl.at.x + mn / 2) * CELL, ay = PAD + (fl.at.y + mn / 2) * CELL, bx = PAD + (al.pos.x + an / 2) * CELL, by = PAD + (al.pos.y + an / 2) * CELL;
+        const fx0 = PAD + (foe.pos.x + fn / 2) * CELL, fy0 = PAD + foe.pos.y * CELL;
+        return (
+          <g key={`fl${fl.foe}${fl.ally}`} pointerEvents="none" className="flank-line">
+            <line x1={ax} y1={ay} x2={bx} y2={by} stroke="#1a1208" strokeWidth={5} opacity={0.5} />
+            <line x1={ax} y1={ay} x2={bx} y2={by} stroke="#f8c848" strokeWidth={2.5} strokeDasharray="7 4" />
+            <circle cx={ax} cy={ay} r={4} fill="#f8c848" /><circle cx={bx} cy={by} r={4} fill="#f8c848" />
+            <text x={fx0} y={fy0 - (lpcOn ? 30 : 6)} className="flank-tag">FLANK +2</text>
+          </g>
+        );
+      })}
+      {/* P3: cover: a shield pip on the target's side that faces the shooter (grey = a wall, gold = a creature: soft cover) */}
+      {overlay.cover?.map((cv) => {
+        const t = st.combatants[cv.id]; if (!t) return null;
+        const n = footprint(t.sb.size), cx0 = PAD + (t.pos.x + n / 2) * CELL, cy0 = PAD + (t.pos.y + n / 2) * CELL;
+        const dx = cv.from.x - t.pos.x, dy = cv.from.y - t.pos.y, d = Math.hypot(dx, dy) || 1;
+        const px = cx0 + (dx / d) * n * CELL * 0.5, py = cy0 + (dy / d) * n * CELL * 0.5;
+        return (
+          <g key={`cv${cv.id}`} pointerEvents="none" className="cover-pip" transform={`translate(${px},${py})`}>
+            <title>{cv.soft ? 'Soft cover (+4 AC): a creature is in the way' : 'Cover (+4 AC): a wall is in the way'}</title>
+            <path d="M-7,-8 L7,-8 L7,0 Q7,6 0,10 Q-7,6 -7,0 Z" fill={cv.soft ? '#e0b040' : '#b8bcc8'} stroke="#14121f" strokeWidth={2} />
+            <path d="M0,-8 L0,10" stroke="#14121f" strokeWidth={1.2} opacity={0.6} />
           </g>
         );
       })}

@@ -1,9 +1,10 @@
 // Battle map camera: zoom steps for big arenas (used by MapView).
 
-/** Camera zoom steps (square size in px): the fitted size, then crisp multiples of the 32 px art, while at least 8 squares stay in view. */
+/** Camera zoom steps (square size in px): the fitted size, then whole multiples of the 32 px art (VISUAL_PLAN P3: no
+ *  1.5x or 2.5x steps, they blur the pixels), while at least 8 squares stay in view. */
 export function zoomLevels(fitCell: number, cw: number, ch: number): number[] {
   const out = [fitCell];
-  for (const c of [32, 48, 64, 80, 96]) if (c > fitCell * 1.15 && Math.min(cw, ch) / c >= 8) out.push(c);
+  for (const c of [32, 64, 96, 128]) if (c > fitCell * 1.15 && Math.min(cw, ch) / c >= 8) out.push(c);
   return out;
 }
 

@@ -6,18 +6,20 @@ import { itemArtForMenu } from './itemArt';
 import { actTab, commandTop, DECK_TABS, deckTab, defaultTab, deckView, entryForAction, type DeckTab } from './deck';
 import { canUndoMove, UNDOABLE } from '../engine/undo';
 import {
-  act, arenaOf, current, hpForViewer, enemiesOf, has, isConscious, movementBudget, reachableSquares, runSquares, runPath, runSpeed, threatens, moveCtx,
-  IllegalAction, type Action, type BattleState, type LogEntry,
+  act, arenaOf, bodyOf, current, flankedBy, hpForViewer, enemiesOf, has, isConscious, isDead, movementBudget, reachableSquares, runSquares, runPath, runSpeed, threatens, moveCtx,
+  IllegalAction, type Action, type BattleState, type Combatant, type LogEntry,
 } from '../engine/combat';
 import { BattleTour } from './BattleTour';
 import { decidingBlow } from '../engine/boutLog';
 import { popViews, popHold, type PopView } from './popups';
-import { MessageBar, VictoryScene, boutSummary, useFrameQueue, type Frame } from './BattleWindows';
+import { MessageBar, VictoryScene, boutSummary, useFrameQueue, type Frame, type SceneFigure } from './BattleWindows';
+import { useLpcFigure } from './lpcCompose';
+import { LPC_URL, lpcFigureFor } from './lpcFigures';
 import { spriteFor } from './sprites';
 import { nextAiAction } from '../engine/ai';
 import { actionMenu, type MenuEntry, type TargetPreview } from '../engine/preview';
 import type { BombVariant } from '../engine/data/alchemy';
-import { canStand, distanceFt, footprint, inside, key, pathTo, terrainAt } from '../engine/grid';
+import { canStand, distanceFt, footprint, inside, key, pathTo, rangedCover, terrainAt } from '../engine/grid';
 import { anchorFor } from './moveSquares';
 import { Forecast } from './Forecast';
 import { squareLabel } from '../engine/data/arenas';
@@ -56,6 +58,15 @@ function moveAction(id: string, path: Pos[]): Action {
   if (id === 'doubleMove') return { type: 'doubleMove', path };
   if (id === 'run') return { type: 'run', to: path[path.length - 1] };
   return { type: 'move', path };
+}
+
+/** P3: the foes `actor` would flank standing at `at` (each with the ally across it), not counting hidden foes. */
+function flanks(st: BattleState, actor: Combatant, at: { x: number; y: number }): { at: { x: number; y: number }; ally: string; foe: string }[] {
+  const me = at.x === actor.pos.x && at.y === actor.pos.y ? actor : { ...actor, pos: at };
+  return enemiesOf(st, actor).filter((e) => !(e.controller !== 'human' && hasFlag(e.effects, 'invisible'))).flatMap((e) => {
+    const ally = flankedBy(st, me, e);
+    return ally ? [{ at, ally: ally.id, foe: e.id }] : [];
+  });
 }
 
 export function Battle({ initial, settings, onSettings, onRematch, onRestart, onExit, onOver, onFinish, onSave, teamNames, aids, rewinds, onRewind }: {
@@ -324,6 +335,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         if (path) o.threatLines = threatLines(path, ctx.threat, (p) => enemiesOf(st, actor).filter((e) => threatens(e, actor, p)).map((e) => e.id), id === 'step' || id === 'withdraw')
           .filter((l) => { const f = st.combatants[l.id]; return f && !(f.controller !== 'human' && hasFlag(f.effects, 'invisible')); }); // never reveal a hidden foe
       }
+      // P3: foes you would flank from the pointed square (with an ally across them)
+      if (hover && o.reach.has(key(hover)) && !o.classic) o.flank = flanks(st, actor, hover);
     }
     if (mode?.kind === 'target') {
       const tps = mode.entry.targets ?? [];
@@ -337,6 +350,17 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       if (mode.entry.id.startsWith('charge')) { o.chargeEnds = tps.filter((t) => t.ok && t.dest && t !== focus).map((t) => t.dest!); o.moverSize = footprint(actor.sb.size); }
       // ranged weapons: first range increment and maximum range
       const w = actor.sb.weapons.find((x) => x.key === mode.entry.weapon);
+      // P3: flanking with the aimed (or pointed) foe, from here or from a charge's end square; cover on ranged targets
+      if (!o.classic && focus && (mode.entry.id.startsWith('charge') || (w?.kind === 'melee' && /^(attack|full):/.test(mode.entry.id))))
+        o.flank = flanks(st, actor, focus.dest ?? actor.pos).filter((f) => f.foe === focus.targetId);
+      if (!o.classic && w && w.kind !== 'melee' && /^(attack|full):/.test(mode.entry.id)) {
+        const bodies = Object.values(st.combatants).filter((c) => !isDead(c)).map(bodyOf);
+        o.cover = tps.filter((t) => t.ok).flatMap((t) => {
+          const tc = st.combatants[t.targetId]; if (!tc) return [];
+          const cv = rangedCover(arena, bodyOf(actor), bodyOf(tc), bodies);
+          return cv.cover && !cv.total ? [{ id: tc.id, from: actor.pos, soft: cv.soft }] : [];
+        });
+      }
       if (w && w.kind !== 'melee' && w.rangeInc > 0 && /^(attack|full):/.test(mode.entry.id)) {
         const near = new Set<string>(), far = new Set<string>(), max = w.rangeInc * (w.kind === 'thrown' ? 5 : 10);
         for (let y = 0; y < arena.height; y++) for (let x = 0; x < arena.width; x++) {
@@ -986,7 +1010,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           </div>
         </div>
       )}
-      {st.over && showResult && <Result st={st} scene={settings.victoryScene} onRematch={onRematch} onExit={onExit} onClose={() => setShowResult(false)} onFinish={onFinish ? () => onFinish(st) : undefined}
+      {st.over && showResult && <Result st={st} scene={settings.victoryScene} figures={settings.figures} onRematch={onRematch} onExit={onExit} onClose={() => setShowResult(false)} onFinish={onFinish ? () => onFinish(st) : undefined}
         onRewind={charges > 0 && marks.length ? () => setRewindOpen(true) : undefined} rewindLeft={rewindLeft} />}
       {rewindOpen && <RewindPanel st={st} marks={marks} left={rewindLeft} charges={charges} onPick={doRewind} onClose={() => setRewindOpen(false)} />}
     </main>
@@ -1060,15 +1084,20 @@ function LogLine({ e, st, showDice }: { e: LogEntry; st: BattleState; showDice: 
   );
 }
 
-function Result({ st, scene, onRematch, onExit, onClose, onFinish, onRewind, rewindLeft = 0 }: { st: BattleState; scene: boolean; onRematch: () => void; onExit: () => void; onClose: () => void; onFinish?: () => void; onRewind?: () => void; rewindLeft?: number }) {
+function Result({ st, scene, figures, onRematch, onExit, onClose, onFinish, onRewind, rewindLeft = 0 }: { st: BattleState; scene: boolean; figures: Settings['figures']; onRematch: () => void; onExit: () => void; onClose: () => void; onFinish?: () => void; onRewind?: () => void; rewindLeft?: number }) {
   const gladiators = Object.values(st.combatants).filter((c) => c.team !== 'beast' && c.sheet);
   const humans = Object.values(st.combatants).filter((c) => c.controller === 'human' && !c.companionOf);
   const outcome: 'victory' | 'defeat' | 'draw' = !st.over?.winner ? 'draw' : humans.length && !humans.some((c) => c.team === st.over?.winner) ? 'defeat' : 'victory';
   const hero = humans.find((c) => c.team === st.over?.winner) ?? humans[0] ?? Object.values(st.combatants).find((c) => c.team === st.over?.winner);
+  // the hero's own map figure in the pixel scene (Kenney tokens keep the old knight)
+  const hs = hero?.sheet;
+  const own = useLpcFigure(scene && figures === 'lpc' && hs && !hero?.monster ? { raceId: hs.raceId, classId: hs.classId, armorId: hs.armor?.id, shieldId: hs.shield?.id, weaponId: hero?.sb.weapons.find((w) => w.key === hero.wielded)?.weaponId, seed: hs.id } : null);
+  const cls = figures !== 'kenney' ? lpcFigureFor(hs?.classId, hero?.monster?.id) : null;
+  const sceneFig: SceneFigure | null = own ? { url: own.href, built: true } : cls ? { url: LPC_URL[cls], built: false } : null;
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal result" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Bout result">
-        {scene && <VictoryScene outcome={outcome} hue={hero?.sb.portrait.hue ?? 210} kind={spriteFor(hero?.sheet?.classId, hero?.monster?.id)} team={hero?.team ?? 'A'} />}
+        {scene && <VictoryScene outcome={outcome} hue={hero?.sb.portrait.hue ?? 210} kind={spriteFor(hero?.sheet?.classId, hero?.monster?.id)} team={hero?.team ?? 'A'} figure={sceneFig} />}
         <h2>{outcome === 'draw' ? 'A draw' : outcome === 'defeat' ? 'Defeat' : 'Victory!'}</h2>
         <p>{st.over?.reason} ({st.round} round{st.round === 1 ? '' : 's'})</p>
         {(() => {

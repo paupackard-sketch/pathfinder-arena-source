@@ -129,6 +129,8 @@ code { background: #000a; padding: 0 4px; border-radius: 3px; }
 .map .pulse { animation: pulse 1.4s ease-in-out infinite; }
 .map .token.targetable { filter: drop-shadow(0 0 6px #ff5a3c); }
 @keyframes pulse { 50% { opacity: 0.35; } }
+/* P3 markers */
+.flank-tag { font: 700 10px var(--mono, monospace); fill: #f8c848; stroke: #14121f; stroke-width: 3px; paint-order: stroke; text-anchor: middle; letter-spacing: 0.5px; }
 /* P2: a figure that takes a hit blinks twice */
 .lpc-hit { animation: lpcHit 0.28s steps(1) 2; }
 @keyframes lpcHit { 50% { opacity: 0.35; } }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { hpForViewer, isConscious, isDead, type BattleState, type Combatant, type LogEntry, type Pop } from '../engine/combat';
 import { SPRITES, palette } from './sprites';
+import { attackRowY } from './lpcCompose';
 import { summarizeTarget, type PopTone } from './popups';
 
 // ---------------- frames: one per action, shown in sequence ----------------
@@ -180,8 +181,20 @@ const FONT: Record<string, string[]> = {
 };
 const NES = ['#fcfcfc', '#f8b800', '#f83800', '#00b800', '#3cbcfc', '#d800cc', '#fca044', '#58f898'];
 
-export function VictoryScene({ outcome, hue, kind = 'fighter', team = 'A' }: { outcome: 'victory' | 'defeat' | 'draw'; hue: number; kind?: string; team?: string }) {
+/** The winner's LPC figure for the scene (user, 2026-12-21: "can the victory animation show the character too?"):
+ *  `built` = a figure built from race and gear (has the cast pose), else a class sheet (walk + hurt only). */
+export interface SceneFigure { url: string; built: boolean }
+
+export function VictoryScene({ outcome, hue, kind = 'fighter', team = 'A', figure }: { outcome: 'victory' | 'defeat' | 'draw'; hue: number; kind?: string; team?: string; figure?: SceneFigure | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    setImg(null);
+    if (!figure) return;
+    const im = new Image();
+    im.onload = () => setImg(im);
+    im.src = figure.url;
+  }, [figure?.url]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const cv = ref.current; if (!cv) return;
     const g = cv.getContext('2d'); if (!g) return;
@@ -204,7 +217,17 @@ export function VictoryScene({ outcome, hue, kind = 'fighter', team = 'A' }: { o
       // hero: jumps for joy (victory), slumps (defeat)
       const jump = outcome === 'victory' ? Math.abs(Math.sin(f / 9)) * 10 : 0;
       const ox = W / 2 - 24, oy = 17 - jump + (outcome === 'defeat' ? 8 : 0);
-      rows.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (img) {
+        // the LPC figure, feet on the sand (frame feet at about y 60): front-facing; at the top of each jump of a victory a
+        // built figure throws up its arms (the cast pose); a defeat lies on the sand (last hurt frame)
+        g.imageSmoothingEnabled = false;
+        // a smaller jump than the old knight: the LPC figure is taller and would cover the title
+        const hop = jump * 0.5, fx = Math.round(W / 2 - 32), fy = Math.round(64 - 58 - hop);
+        const cheer = outcome === 'victory' && figure?.built && hop > 3;
+        if (outcome === 'defeat') g.drawImage(img, 5 * 64, 4 * 64, 64, 64, fx, 64 - 60, 64, 64);
+        else if (cheer) g.drawImage(img, 4 * 128, attackRowY('spellcast', true), 128, 128, fx - 32, fy - 32, 128, 128);
+        else g.drawImage(img, 0, 2 * 64, 64, 64, fx, fy, 64, 64);
+      } else rows.forEach((row, y) => [...row].forEach((ch, x) => {
         if (ch === '.') return;
         if (outcome === 'defeat' && ch === 'W') return;
         px(ox + x * 3, oy + y * 3, pal[ch] ?? '#fff', 3);
@@ -229,6 +252,6 @@ export function VictoryScene({ outcome, hue, kind = 'fighter', team = 'A' }: { o
     };
     draw();
     return () => cancelAnimationFrame(raf);
-  }, [outcome, hue, kind, team]);
+  }, [outcome, hue, kind, team, img, figure?.built]); // eslint-disable-line react-hooks/exhaustive-deps
   return <canvas ref={ref} width={160} height={90} className="pixel-scene" aria-label={`${outcome} scene`} />;
 }
