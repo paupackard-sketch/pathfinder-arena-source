@@ -87,6 +87,12 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
             <option value="kenney">Kenney tokens</option>
           </select>
         </label>
+        <label className="row"><span>Menu look</span>
+          <select value={settings.menuSkin} onChange={(e) => set('menuSkin', e.target.value as Settings['menuSkin'])}>
+            <option value="16bit">16-bit: blue windows, silver frames</option>
+            <option value="brass">Slate and brass (older)</option>
+          </select>
+        </label>
         <label className="row"><span>Portraits</span>
           <select value={settings.portraits} onChange={(e) => set('portraits', e.target.value as Settings['portraits'])}>
             <option value="figure">Same as the map figure</option>

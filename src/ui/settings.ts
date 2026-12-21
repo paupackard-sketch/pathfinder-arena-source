@@ -21,6 +21,8 @@ export interface Settings {
   /** P1 follow-up (user, 2026-12-21: portraits should match the figure on the map): 'figure' = head and shoulders of the
    *  fighter's LPC map figure; 'art' = the older AI-made pixel portraits and glyph discs. */
   portraits: 'figure' | 'art';
+  /** VISUAL_PLAN P7: '16bit' = blue windows in silver frames (16-bit RPG menus); 'brass' = the slate and brass skin before. */
+  menuSkin: '16bit' | 'brass';
   // D8 battle UI redesign: old looks are kept as options, never removed (owner's rule, 2026-12-14)
   mapColours: 'tactics' | 'classic' | 'colourblind'; // 'tactics' = blue move / red provokes / yellow-green targets / orange aimed; 'classic' = the pre-redesign green/orange squares and red target rings
   promptPill: boolean;
@@ -41,7 +43,7 @@ export function needsConfirm(s: Pick<Settings, 'confirmTargets'>, aids: boolean 
   return aids ?? true; // Sandbox and family bouts: no campaign difficulty, so the safer two-click flow
 }
 
-export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', portraits: 'figure', mapColours: 'tactics', promptPill: true, confirmTargets: 'auto', floatMenu: true, gamepad: true, rewind: true, statusWords: true, cascadeMenu: true };
+export const DEFAULT_SETTINGS: Settings = { sfx: 0.7, music: 0.5, showDice: true, aiSpeed: 'normal', showThreat: false, autoAoO: true, confirmProvoke: true, musicTrack: 'auto', cdgMaxDamage: false, humanRoundCap: 0, coach: true, heroPointsSandbox: false, fullLog: false, messageWindows: true, mapLabels: true, victoryScene: true, battleTour: true, artStyle: 'arena', figures: 'lpc', portraits: 'figure', menuSkin: '16bit', mapColours: 'tactics', promptPill: true, confirmTargets: 'auto', floatMenu: true, gamepad: true, rewind: true, statusWords: true, cascadeMenu: true };
 
 const KEY = 'pfarena.settings.v1';
 const ART_MIGRATED = 'pfarena.artStyle.arenaDefault';
@@ -52,7 +54,12 @@ export let portraitMode: Settings['portraits'] = DEFAULT_SETTINGS.portraits;
 export function loadSettings(): Settings {
   const s = loadSettingsRaw();
   portraitMode = s.portraits;
+  applySkin(s);
   return s;
+}
+/** Puts the menu look on the page (a class on <body>, read by skin.css). */
+function applySkin(s: Settings) {
+  if (typeof document !== 'undefined') document.body?.classList.toggle('skin16', s.menuSkin === '16bit');
 }
 function loadSettingsRaw(): Settings {
   try {
@@ -68,6 +75,7 @@ function loadSettingsRaw(): Settings {
 
 export function saveSettings(s: Settings) {
   portraitMode = s.portraits;
+  applySkin(s);
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
 }
 

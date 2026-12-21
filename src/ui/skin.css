@@ -344,3 +344,48 @@ button.game-card:hover { border-image: none; }
 .actor-menu.am-cards kbd { text-transform: none; }
 .actor-menu .am-desc { margin-top: 4px; padding: 4px 6px; border-top: 1px solid #5a4a2e; font-size: 11px; line-height: 1.3; color: #e8dcc0; max-height: 80px; overflow-y: auto; }
 .sw-far { background: rgba(63, 143, 224, 0.18); border: 1px dashed rgba(127, 192, 255, 0.6); } .sw-step { background: rgba(95, 224, 192, 0.45); border: 1px dashed #a8fff0; }
+
+/* ============================================================================================
+   VISUAL_PLAN P7: the 16-bit look (Settings -> Menu look). Blue gradient windows in a silver bevel frame, white text
+   with a hard shadow, blue bevel buttons. Our own pieces (tools/make-ui-skin.cjs: panel16, btn16*). The brass/slate
+   skin above stays as the "Brass" choice.
+   ============================================================================================ */
+body.skin16 {
+  --panel-fill: #1c2e98; --panel: #1c2e98; --panel-2: #142270; --line: #6c7494; --slate-deep: #101a62;
+  --text: #f4f6ff; --muted: #b8c0e0; --select-bg: #3456c8;
+}
+body.skin16 :is(.panel, .mode, .modal, .win-banner, .tile-info, .fc-box, .tour-box, .mw-window) {
+  border-image-source: url('./skin/panel16.png');
+  background: linear-gradient(180deg, #3a5ad8 0%, #1c2e98 38%, #101a62 100%);
+  color: var(--text); text-shadow: 1px 1px 0 #06081c;
+}
+body.skin16 .tile-info, body.skin16 .win-banner { background: linear-gradient(180deg, #2a44c0 0%, #101a62 100%); }
+body.skin16 :is(h1, h2, h3) { color: #ffffff; text-shadow: 2px 2px 0 #06081c; }
+body.skin16 :is(button, .file-btn) { border-image-source: url('./skin/btn16.png'); background-color: #2440a8; color: #f4f6ff; text-shadow: 1px 1px 0 #06081c; }
+body.skin16 :is(button, .file-btn):hover:not(:disabled) { border-image-source: url('./skin/btn16-hover.png'); background-color: #3456c8; }
+body.skin16 button:active:not(:disabled) { border-image-source: url('./skin/btn16-down.png'); }
+body.skin16 button:disabled { border-image-source: url('./skin/btn16-off.png'); background-color: #283058; color: #8890b8; }
+body.skin16 button.primary { border-image-source: url('./skin/btn16-primary.png'); background-color: #c89a2a; color: #fffbe8; }
+body.skin16 :is(.menu-item.active, .action-card.active, .mode.primary, .resume-bout) { background: linear-gradient(180deg, #4a6ae8, #2440a8); }
+body.skin16 :is(select, input, textarea) { background: #0c1458; color: #f4f6ff; border-color: #6c7494; }
+body.skin16 .muted { color: var(--muted); }
+/* big card buttons keep the window frame; the brand title stays plain text */
+body.skin16 button.mode, body.skin16 button.mode:hover:not(:disabled), body.skin16 button.mode:active:not(:disabled) {
+  border-image-source: url('./skin/panel16.png'); border-width: 10px; border-image-width: 10px;
+  background: linear-gradient(180deg, #3a5ad8 0%, #1c2e98 38%, #101a62 100%);
+}
+body.skin16 button.mode:hover:not(:disabled) { background: linear-gradient(180deg, #5070f0 0%, #2a40b8 38%, #162280 100%); }
+body.skin16 button.brand, body.skin16 button.brand:hover:not(:disabled) { background: none; border-image: none; border: none; color: var(--gold); }
+/* the floating command menu: a 16-bit window; plain rows with a pointer highlight instead of bevel buttons */
+body.skin16 .actor-menu {
+  border: 8px solid transparent; border-image: url('./skin/panel16.png') 5 / 8px / 0 stretch; border-radius: 0;
+  background: linear-gradient(180deg, #3a5ad8 0%, #1c2e98 40%, #101a62 100%); padding: 2px;
+}
+body.skin16 .actor-menu .am-title { color: #ffffff; border-bottom-color: #6c7494; text-shadow: 1px 1px 0 #06081c; }
+body.skin16 .actor-menu button, body.skin16 .actor-menu button:active:not(:disabled), body.skin16 .actor-menu button:disabled {
+  border: 1px solid transparent; border-image: none; background: transparent; color: #f4f6ff; text-shadow: 1px 1px 0 #06081c;
+}
+body.skin16 .actor-menu button:hover:not(:disabled), body.skin16 .actor-menu button:focus-visible, body.skin16 .actor-menu button.hot {
+  border-image: none; background: rgba(255, 255, 255, 0.16); border-color: #f4f6ff;
+}
+body.skin16 .actor-menu button.again { background: rgba(255, 240, 160, 0.12); border-color: #c89a2a; }
