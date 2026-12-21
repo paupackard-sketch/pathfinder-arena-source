@@ -3,7 +3,14 @@
 // (walk up/left/down/right + hurt), so LpcFrame draws either. Each finished sheet is cached by its recipe.
 import { useEffect, useState } from 'react';
 import manifest from '../../assets/generated/sprites/lpc-parts/manifest.json';
-import { lpcRecipe, partKey, type FigureInput, type LpcRecipe } from './lpcRecipe';
+import { lpcRecipe, partKey, type AttackAnim, type FigureInput, type LpcRecipe } from './lpcRecipe';
+
+/** Sheet layout of a built figure (bake-parts.cjs, P2): the 576x320 walk + hurt block (64 px frames) at the top, then
+ *  the attack block: 128 px frames, two rows (facing left, facing right) per attack animation. */
+export const SHEET = { w: 1024, h: 1344 };
+export const ATTACK = { y: 320, size: 128, kinds: ['slash', 'thrust', 'shoot', 'spellcast'] as AttackAnim[], frames: { slash: 6, thrust: 8, shoot: 8, spellcast: 7 } as Record<AttackAnim, number> };
+/** Top of the attack row for an animation and side. */
+export const attackRowY = (kind: AttackAnim, right: boolean) => ATTACK.y + (ATTACK.kinds.indexOf(kind) * 2 + (right ? 1 : 0)) * ATTACK.size;
 
 const files = import.meta.glob('../../assets/generated/sprites/lpc-parts/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const PART_URL: Record<string, string> = Object.fromEntries(Object.entries(files).map(([p, u]) => [p.replace(/^.*\//, '').replace(/\.png$/, ''), u]));
@@ -26,15 +33,15 @@ export function recipeLayers(r: LpcRecipe, urls: Record<string, string> = PART_U
 export function recipeFrontLayers(r: LpcRecipe, urls: Record<string, string> = PART_URL): string[] {
   return r.items.filter((it) => it.item.startsWith('shield:')).flatMap((it) => (PARTS[partKey(r, it)] ?? []).map((p) => urls[p.f]).filter(Boolean));
 }
-/** The walk rows facing down and right (y and height, px). */
-export const FRONT_ROWS = [{ y: 128, h: 64 }, { y: 192, h: 64 }];
+/** The rows where the shield faces the viewer: walking down and right, and every attack facing right (y and height, px). */
+export const FRONT_ROWS = [{ y: 128, h: 64 }, { y: 192, h: 64 }, ...ATTACK.kinds.map((k) => ({ y: attackRowY(k, true), h: ATTACK.size }))];
 
 /** A recipe can be drawn when its body and head parts exist (other missing parts are just left out). */
 export function recipeDrawable(r: LpcRecipe): boolean {
   return r.items.slice(0, 2).every((it) => (PARTS[partKey(r, it)] ?? []).length > 0);
 }
 
-const W = 576, H = 320;
+const W = SHEET.w, H = SHEET.h;
 const cache = new Map<string, Promise<string | null>>();
 const images = new Map<string, Promise<HTMLImageElement>>();
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -66,7 +73,8 @@ export function composeRecipe(r: LpcRecipe): Promise<string | null> {
 }
 
 /** The fighter's own figure: {href, small} once it is drawn, null while loading or when it has no recipe (use the class sheet). */
-export function useLpcFigure(input: FigureInput | null): { href: string; small: boolean } | null {
+export interface OwnFigure { href: string; small: boolean; attack: AttackAnim }
+export function useLpcFigure(input: FigureInput | null): OwnFigure | null {
   const r = input ? lpcRecipe(input) : null;
   const ok = !!r && recipeDrawable(r);
   const sig = ok ? recipeLayers(r!).join('\n') : '';
@@ -77,5 +85,5 @@ export function useLpcFigure(input: FigureInput | null): { href: string; small: 
     composeRecipe(r!).then((u) => { if (live && u) setHref({ sig, url: u }); });
     return () => { live = false; };
   }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
-  return ok && href && href.sig === sig ? { href: href.url, small: !!r!.small } : ok && href ? { href: href.url, small: !!r!.small } : null;
+  return ok && href ? { href: href.url, small: !!r!.small, attack: r!.attack } : null;
 }

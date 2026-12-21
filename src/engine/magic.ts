@@ -20,7 +20,7 @@ import type { AttackProfile, Pos, SaveVs } from './types';
 import type { Rng } from './rng';
 import {
   arenaOf, applyDamage, bondInHand, attackRoll, attackContext, attackOdds, bodyOf, hostile, isConscious, isDead, isHelpless, provoke,
-  pushLog, refreshStats, threateners, insertLog, healHp, targetAC, pop, rollAttack, hostileAct,
+  pushLog, refreshStats, threateners, insertLog, healHp, targetAC, pop, cue, rollAttack, hostileAct,
   type BattleState, type Combatant,
 } from './combat';
 
@@ -462,6 +462,7 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
   const plan = planSpell(st, c, spellId, target, point);
   if (!plan.ok) throw new Error(plan.reason);
   if (slot && level > 0) slot.used = true;
+  if (prebuffRound === undefined) cue(st, c, 'cast', target);
   // Metamagic: concentration uses the slot's level; the save DC and everything else use the spell's own level.
   const meta = slot?.meta;
   const slotLevel = level;

@@ -213,6 +213,9 @@ export interface BattleState {
   /** Short battle messages ("12 DMG", "Missed!", "Asleep") for the message window and map pop-ups. */
   pops?: Pop[];
   popSeq?: number;
+  /** Animation cues for the map (VISUAL_PLAN P2): who swung, shot or cast, at whom. Display only, never read by the rules. */
+  cues?: Cue[];
+  cueSeq?: number;
   /** Rewinds the player has spent this bout (src/ui/rewind.ts). The rules never read it; it travels with the save. */
   rewindsUsed?: number;
 }
@@ -413,6 +416,15 @@ export function pop(st: BattleState, tgt: Combatant, text: string, kind: PopKind
   st.popSeq = (st.popSeq ?? 0) + 1;
   list.push({ id: st.popSeq, at: st.log.length, round: st.round, target: tgt.id, by: by?.id, text, kind });
   if (list.length > 600) st.pops = list.slice(-500);
+}
+export type CueKind = 'melee' | 'ranged' | 'cast';
+export interface Cue { id: number; by: string; kind: CueKind; target?: string }
+/** Records that `c` attacks or casts now, so the map can play its figure's animation (P2). */
+export function cue(st: BattleState, c: Combatant, kind: CueKind, target?: string) {
+  const list = (st.cues ??= []);
+  st.cueSeq = (st.cueSeq ?? 0) + 1;
+  list.push({ id: st.cueSeq, by: c.id, kind, target });
+  if (list.length > 60) st.cues = list.slice(-40);
 }
 export const isHelpless = (c: Combatant) => (!isConscious(c) && !isDead(c)) || (!isDead(c) && hasFlag(c.effects, 'helpless'));
 export const fx = (c: Combatant, f: Parameters<typeof hasFlag>[1]) => hasFlag(c.effects, f);
@@ -644,6 +656,7 @@ export function attackRoll(st: BattleState, rng: Rng, att: Combatant, tgt: Comba
   const mech: string[] = [];
   if (ctx.ok && hostile(att, tgt)) hostileAct(st, tgt);
   if (!ctx.ok) return { ok: false, hit: false, crit: false, ctx, mech: [`${label}: not possible (${ctx.reason})`] };
+  cue(st, att, p.kind === 'ranged' || p.kind === 'thrown' ? 'ranged' : 'melee', tgt.id);
   // Love domain Adoration: the cleric may thwart this attack before it is rolled (immediate action, Will negates).
   if (adorationReaction(st, rng, att, tgt, mech)) { pop(st, tgt, 'Ineffective', 'miss', att); return { ok: true, hit: false, crit: false, ctx, mech }; }
   const trueStrike = fx(att, 'trueStrike');

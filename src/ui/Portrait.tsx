@@ -2,7 +2,7 @@
 import { portraitArtFor, type PortraitWho } from './portraitArt';
 import { portraitMode } from './settings';
 import { LPC_URL, lpcFigureFor } from './lpcFigures';
-import { useLpcFigure } from './lpcCompose';
+import { SHEET, useLpcFigure } from './lpcCompose';
 
 /** Head and shoulders of the front-facing first walk frame of an LPC sheet (sheet px): x, y, size. */
 export const BUST = { x: 14, y: 128 + 10, size: 36 };
@@ -16,7 +16,7 @@ function FigurePortrait({ who, fig, hue, size, label, down }: { who: PortraitWho
     <svg width={size} height={size} viewBox={`${BUST.x} ${BUST.y} ${BUST.size} ${BUST.size}`} role="img" aria-label={label ?? 'portrait'} className="portrait-art portrait-figure"
       style={{ filter: down ? 'grayscale(1) brightness(0.6)' : undefined }}>
       <rect x={BUST.x} y={BUST.y} width={BUST.size} height={BUST.size} fill={`hsl(${hue} 30% 26%)`} />
-      <image href={href} width={576} height={320} style={{ imageRendering: 'pixelated' }} />
+      <image href={href} width={mine ? SHEET.w : 576} height={mine ? SHEET.h : 320} style={{ imageRendering: 'pixelated' }} />
     </svg>
   );
 }

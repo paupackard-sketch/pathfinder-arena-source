@@ -129,6 +129,9 @@ code { background: #000a; padding: 0 4px; border-radius: 3px; }
 .map .pulse { animation: pulse 1.4s ease-in-out infinite; }
 .map .token.targetable { filter: drop-shadow(0 0 6px #ff5a3c); }
 @keyframes pulse { 50% { opacity: 0.35; } }
+/* P2: a figure that takes a hit blinks twice */
+.lpc-hit { animation: lpcHit 0.28s steps(1) 2; }
+@keyframes lpcHit { 50% { opacity: 0.35; } }
 .confirm-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #3a2412; border: 1px solid var(--warn); border-radius: 8px; padding: 8px; font-size: 13px; }
 
 .combatant-panel .cp-head { display: flex; gap: 10px; align-items: center; }

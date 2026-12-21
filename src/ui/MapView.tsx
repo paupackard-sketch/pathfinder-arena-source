@@ -12,7 +12,9 @@ import type { Pos } from '../engine/types';
 import { ZONE_STYLE } from '../engine/zones';
 import { hasFlag } from '../engine/effects';
 import { sideTag } from './nextUnit';
-import { LpcToken, lpcFigureFor, type LpcFigure } from './lpcFigures';
+import { LpcToken, lpcFigureFor, type FigureAct, type LpcFigure } from './lpcFigures';
+import type { AttackAnim } from './lpcRecipe';
+import type { Cue } from '../engine/combat';
 import { useLpcFigure } from './lpcCompose';
 import type { Combatant } from '../engine/combat';
 import { startZoom, zoomLevels } from './camera';
@@ -178,12 +180,16 @@ function useFit(vbW: number, vbH: number) {
 
 /** P1: a fighter's LPC figure, built from race, class, armour, shield and the weapon in hand when `own` (falls back to the
  *  class sheet while it is drawn or when the race/class is not in the first subset). Small races stand smaller. */
-function FighterFigure({ c, fig, own, down, look, cx, footY }: { c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number }) {
+function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st }: { c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number; cueNow?: Cue; hitKey?: number; st: BattleState }) {
   const sh = c.sheet;
   const weaponId = c.sb.weapons.find((w) => w.key === c.wielded)?.weaponId;
   const mine = useLpcFigure(own && sh && !c.monster ? { raceId: sh.raceId, classId: sh.classId, armorId: sh.armor?.id, shieldId: sh.shield?.id, weaponId, seed: sh.id } : null);
   const s = mine?.small ? 1 : 1.25;
-  return <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} />;
+  // P2: the attack animation for the latest cue: a cast, or the weapon's own swing / thrust / shot
+  const own_ = mine?.attack ?? 'slash';
+  const kind: AttackAnim | undefined = !cueNow ? undefined : cueNow.kind === 'cast' ? 'spellcast' : cueNow.kind === 'melee' ? (own_ === 'shoot' ? 'slash' : own_) : own_ === 'slash' ? 'thrust' : own_;
+  const act: FigureAct | undefined = cueNow && kind ? { key: cueNow.id, kind, at: cueNow.target ? st.combatants[cueNow.target]?.pos : undefined } : undefined;
+  return <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} act={act} hitKey={hitKey} />;
 }
 
 export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1 }: {
@@ -335,6 +341,11 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
     if (vx > mx && vx < el.clientWidth - mx && vy > my && vy < el.clientHeight - my) return;
     glide(el, fx - el.clientWidth / 2, fy - el.clientHeight / 2, 120);
   }, [overlay.kbCursor?.x, overlay.kbCursor?.y, zoomed, cellPx]); // eslint-disable-line react-hooks/exhaustive-deps
+  // P2: each figure's latest attack cue (a cast in the same burst wins: touch spells also roll an attack) and latest hit
+  const cueNow: Record<string, Cue> = {};
+  for (const q of st.cues ?? []) { const prev = cueNow[q.by]; cueNow[q.by] = prev && prev.kind === 'cast' && q.id - prev.id <= 2 ? { ...prev, id: q.id } : q; }
+  const hitKeys: Record<string, number> = {};
+  for (const p of flash ?? []) if (p.tone === 'dmg' || p.tone === 'crit' || p.tone === 'hits') hitKeys[p.target] = Math.max(hitKeys[p.target] ?? 0, p.id);
   const looks: Record<string, Pos> = {};
   for (const p of flash ?? []) { const t = st.combatants[p.target]; if (p.by && p.by !== p.target && t) looks[p.by] = t.pos; }
 
@@ -457,7 +468,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke={tgtStroke} strokeWidth={overlay.cb && overlay.aimed === c.id ? 4.5 : 3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
               {c.id === selectedId && <ellipse cx={cx} cy={footY} rx={r + 1} ry={(r + 1) * 0.42} fill="none" stroke="#fff" strokeWidth={1} />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
-              <FighterFigure c={c} fig={lpcFig} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} />
+              <FighterFigure c={c} fig={lpcFig} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} />
               {/* the figure is taller than its square: an invisible box over head and body so a click there picks this figure, not the square above */}
               <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58} width={CELL - 8} height={PAD + (c.pos.y + 1) * CELL - (footY - 58)} fill="transparent" pointerEvents="all"
                 onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />

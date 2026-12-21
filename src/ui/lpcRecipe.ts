@@ -22,6 +22,19 @@ export interface LpcRecipe {
   items: LpcItem[];
   /** Small races are drawn smaller on the map. */
   small?: boolean;
+  /** The attack animation of the weapon in hand (P2). */
+  attack: AttackAnim;
+}
+/** Attack rows in a figure sheet (P2): a swing, a thrust (spears, staffs, crossbows), a shot (bows, slings), a cast. */
+export type AttackAnim = 'slash' | 'thrust' | 'shoot' | 'spellcast';
+/** Which attack animation a weapon uses (LPC draws crossbows with the thrust pose). */
+export function attackAnimFor(weaponId?: string): AttackAnim {
+  switch (weaponId) {
+    case 'spear': case 'longspear': case 'javelin': case 'trident': case 'quarterstaff':
+    case 'glaive': case 'guisarme': case 'halberd': case 'ranseur': case 'light_crossbow': case 'heavy_crossbow': return 'thrust';
+    case 'shortbow': case 'composite_shortbow': case 'longbow': case 'composite_longbow': case 'sling': return 'shoot';
+  }
+  return 'slash';
 }
 export interface FigureInput {
   raceId: string;
@@ -144,8 +157,9 @@ function weaponItems(weaponId: string | undefined, classId: string): LpcItem[] {
     case 'falchion': return [{ item: 'weapon:Saber' }];
     case 'longsword': case 'greatsword': return [{ item: 'weapon:Longsword' }];
     case 'battleaxe': case 'greataxe': return [{ item: 'weapon:Waraxe' }];
-    case 'handaxe': case 'throwing_axe': return [{ item: 'weapon:Axe' }];
-    case 'warhammer': case 'light_hammer': return [{ item: 'weapon:Hammer' }];
+    // LPC's tool axe and hammer have no fighting swing: hand axes use the war axe, hammers the mace
+    case 'handaxe': case 'throwing_axe': return [{ item: 'weapon:Waraxe' }];
+    case 'warhammer': case 'light_hammer':
     case 'heavy_mace': case 'light_mace': case 'club': case 'greatclub': case 'morningstar': return [{ item: 'weapon:Mace' }];
     case 'flail': case 'heavy_flail': return [{ item: 'weapon:Flail' }];
     case 'quarterstaff': return [classId === 'wizard' ? { item: 'weapon:Gnarled staff', variant: 'medium' } : { item: 'weapon:Simple staff' }];
@@ -198,7 +212,7 @@ export function lpcRecipe(f: FigureInput): LpcRecipe | null {
   else if (look.hat) items.push(...look.hat);
   items.push(...shieldItems(f.shieldId));
   items.push(...weaponItems(f.weaponId, f.classId));
-  return { body, skin, hair, eyes, head, items, small: race.small };
+  return { body, skin, hair, eyes, head, items, small: race.small, attack: attackAnimFor(f.weaponId) };
 }
 
 /** The file key of one part: body type plus everything that changes its pixels. */

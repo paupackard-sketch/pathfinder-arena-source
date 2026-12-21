@@ -57,3 +57,20 @@ describe('helmets and shields (user, 2026-12-21)', () => {
     expect(lpcRecipe({ raceId: 'human', classId: 'fighter' })!.items.some((i) => i.item.startsWith('hair:'))).toBe(true);
   });
 });
+
+describe('attack animations (VISUAL_PLAN P2)', () => {
+  it('picks the attack by weapon', async () => {
+    const { attackAnimFor } = await import('./lpcRecipe');
+    expect(attackAnimFor('longsword')).toBe('slash');
+    expect(attackAnimFor('longspear')).toBe('thrust');
+    expect(attackAnimFor('light_crossbow')).toBe('thrust');
+    expect(attackAnimFor('longbow')).toBe('shoot');
+    expect(attackAnimFor(undefined)).toBe('slash');
+  });
+  it('lays the attack rows below the walk block', async () => {
+    const { attackRowY, ATTACK, SHEET } = await import('./lpcCompose');
+    expect(attackRowY('slash', false)).toBe(320);
+    expect(attackRowY('spellcast', true)).toBe(320 + 7 * 128);
+    expect(attackRowY('spellcast', true) + ATTACK.size).toBe(SHEET.h);
+  });
+});
