@@ -13,6 +13,7 @@ import { ZONE_STYLE } from '../engine/zones';
 import { hasFlag } from '../engine/effects';
 import { sideTag } from './nextUnit';
 import { LpcToken, lpcFigureFor, type FigureAct, type LpcFigure } from './lpcFigures';
+import { CreatureToken, creatureFor } from './creatureFigures';
 import type { AttackAnim } from './lpcRecipe';
 import type { Cue } from '../engine/combat';
 import { useLpcFigure } from './lpcCompose';
@@ -488,6 +489,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const proneBadge = has(c, 'prone') && !down;
         const viewer = sides ? st.combatants[sides.me] : undefined;
         const lpcFig = lpcOn && n <= LPC_MAX_FOOTPRINT ? lpcFigureFor(c.sheet?.classId, c.monster?.id) : null;
+        const crit = lpcOn ? creatureFor(c.monster?.id) : null; // P5: creature art (lion, companions, familiars)
         const footY = PAD + (c.pos.y + n) * CELL - 4; // feet of an LPC figure
         const topY = lpcFig ? cy - r - 24 * n : cy - r; // above the head for label stacks
         const sideBox = viewer && !hidden && !down && !dormant ? { tag: sideTag(c, viewer) } : null;
@@ -496,7 +498,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
           <g key={c.id} className={`token ${held ? 'held ' : ''}${isTarget ? `targetable${overlay.classic ? '' : overlay.aimed === c.id ? ' tgt-aimed' : ' tgt-tactics'}` : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : isActor && overlay.reach && (overlay.moverSize ?? 1) > 1 ? 0.6 : lpcFig && seeThrough.has(c.id) ? 0.4 : 1}
             onClick={(e) => { e.stopPropagation(); onToken(c.id); }} style={{ cursor: 'pointer' }}>
             {sideBox && <rect x={PAD + c.pos.x * CELL} y={PAD + c.pos.y * CELL} width={n * CELL} height={n * CELL} fill={sideBox.tag === 'Foe' ? '#d9573f' : '#5b93d6'} opacity={0.3} pointerEvents="none" className="side-tint" />}
-            {lpcFig ? (<>
+            {lpcFig || crit ? (<>
               {c.id === actor && !st.over && <ellipse cx={cx} cy={footY} rx={r + 3} ry={(r + 3) * 0.42} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
               {isBlocked && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke="#8a90a3" strokeWidth={2} strokeDasharray="2 4" />}
               {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke={tgtStroke} strokeWidth={overlay.cb && overlay.aimed === c.id ? 4.5 : 3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
@@ -504,10 +506,12 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               {/* P3: an invisible figure you can see (your own side) is faded with a dashed outline */}
               {hasFlag(c.effects, 'invisible') && !hidden && <rect x={cx - CELL * 0.45 * n} y={footY - CELL * 1.55 * n} width={CELL * 0.9 * n} height={CELL * 1.7 * n} rx={10} fill="none" stroke="#e8f0ff" strokeWidth={2.5} strokeDasharray="4 4" />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
-              <g style={lpcFig && behind.has(c.id) ? { filter: `drop-shadow(1px 0 0 ${ring}) drop-shadow(-1px 0 0 ${ring}) drop-shadow(0 -1px 0 ${ring})` } : undefined}><FighterFigure c={c} fig={lpcFig} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} /></g>
+              {crit ? <CreatureToken kind={crit} pos={c.pos} team={c.team} n={n} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} bottom={footY + 2} cell={CELL}
+                act={cueNow[c.id] ? { key: cueNow[c.id].id, kind: 'slash', at: cueNow[c.id].target ? st.combatants[cueNow[c.id].target!]?.pos : undefined } : undefined} hitKey={hitKeys[c.id]} />
+              : <g style={lpcFig && behind.has(c.id) ? { filter: `drop-shadow(1px 0 0 ${ring}) drop-shadow(-1px 0 0 ${ring}) drop-shadow(0 -1px 0 ${ring})` } : undefined}><FighterFigure c={c} fig={lpcFig!} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} /></g>}
               {/* the figure is taller than its square: an invisible box over head and body so a click there picks this figure, not the square above */}
-              <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58 * n} width={n * CELL - 8} height={PAD + (c.pos.y + n) * CELL - (footY - 58 * n)} fill="transparent" pointerEvents="all"
-                onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />
+              {lpcFig && <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58 * n} width={n * CELL - 8} height={PAD + (c.pos.y + n) * CELL - (footY - 58 * n)} fill="transparent" pointerEvents="all"
+                onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />}
             </>) : (<>
             {c.id === actor && !st.over && <circle cx={cx} cy={cy} r={r + 5} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
             {isBlocked && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke="#8a90a3" strokeWidth={2} strokeDasharray="2 4" />}
