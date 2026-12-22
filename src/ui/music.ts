@@ -52,7 +52,7 @@ function recording(ctx: AudioContext, name: string, loop: boolean): Promise<Audi
   return recCache.get(key)!;
 }
 
-export type Mood ='menu' | 'setup' | 'battle' | 'victory' | 'defeat';
+export type Mood = 'menu' | 'setup' | 'hub' | 'battle' | 'victory' | 'defeat';
 
 /** Which track plays where. Arenas from later phases are mapped already. */
 export const ARENA_TRACK: Record<string, string> = {
@@ -64,8 +64,8 @@ export const ARENA_TRACK: Record<string, string> = {
   cavern: '1cave', deathly_hollows: 'eviltemple', water_hazards: 'underwaterpalace', treetops: 'elfland',
   castle: '1castle', pit_o_blades: 'volcano', campsite: 'cave', siberia: 'floatingcastle', edgeless: 'airship',
 };
-const MOOD_TRACK: Record<Exclude<Mood, 'battle'>, string> = { menu: 'menu', setup: 'shop', victory: 'victory', defeat: 'gameover' };
-// Reserved for the campaign: town (Colosseum hub), prologue/prelude (intro), epilogue (finale), ship.
+const MOOD_TRACK: Record<Exclude<Mood, 'battle'>, string> = { menu: 'menu', setup: 'shop', hub: 'town', victory: 'victory', defeat: 'gameover' };
+// hub = the walkable colosseum grounds (HUB_PLAN H4). Reserved for the campaign: prologue/prelude (intro), epilogue (finale), ship.
 
 export const trackLabel = (name: string) => name.replace(/^1/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^\w/, (c) => c.toUpperCase());
 

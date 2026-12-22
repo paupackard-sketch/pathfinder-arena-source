@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AUTO_RUNGS, DIFFICULTIES, TITLE_BOUT, traitChangeOffer, traitLockWarning, nextClassUnlock, nextRaceUnlock, unlockedClasses, HERO_POINTS_PER_BOUT, retrainCost, aidsOn, autoCap, autoLevelUp, effective, isUnlocked, practiceOffer, unlockText, eligibleFeats, featBudget, newCampaign, newGladiator, npcSheet, pendingAbility, pendingFeats,
   levelUpStatus, raiseAbility, rebuildAbilities, recheckFeats, reprepare, retrainFeat, takeFeat,
@@ -39,14 +39,18 @@ import type { PlaceOpen } from './hub/groundsMap';
 
 type View = 'hub' | 'hero' | 'deck' | 'shop' | 'train' | 'grounds';
 
-export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastResult, family = [], onFamily }: {
+export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastResult, family = [], onFamily, onGrounds }: {
   state: CampaignState | null; book: SaveBook; onChange: (s: CampaignState | null) => void; onBook: (b: SaveBook) => void;
   onFight: (o: BoutOffer) => void; onExit: () => void;
   /** Other heroes on this computer (every player's), for family bouts. */
   family?: FamilyHero[]; onFamily?: (c: FamilyChallenge) => void;
   lastResult?: { lines: string[]; levelUp: string[] } | null;
+  /** The walkable grounds are shown (or not): the grounds have their own music (HUB_PLAN H4). */
+  onGrounds?: (on: boolean) => void;
 }) {
   const [view, setView] = useState<View>('hub');
+  const onGround = view === 'grounds' && !!state;
+  useEffect(() => { onGrounds?.(onGround); }, [onGround]); // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [lockFor, setLockFor] = useState<BoutOffer | null>(null);
@@ -102,7 +106,7 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
         if (book.active) delete slots[book.active];
         onBook({ ...book, active: null, slots });
       }} />}
-      {view === 'grounds' && <Grounds sheet={state.gladiator} onOpen={openPlace} />}
+      {view === 'grounds' && <Grounds sheet={state.gladiator} bouts={state.bouts} onOpen={openPlace} />}
       {view === 'hero' && <section className="panel"><TraitsLine state={state} onChange={toTraits} /></section>}
       {view === 'hero' && <HeroPage g={state.gladiator} />}
       {view === 'deck' && <DeckView sheet={state.gladiator} />}

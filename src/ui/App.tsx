@@ -275,6 +275,7 @@ export function App() {
           onBook={(b) => { setBook(b); setLastResult(null); }}
           onFight={(o) => { setFamily(null); startBout(o); }} onExit={() => go('menu')} lastResult={lastResult}
           family={familyHeroes} onFamily={startFamily}
+          onGrounds={(on) => setMood(on ? 'hub' : 'setup')}
         />
       )}
       {screen === 'battle' && battle && (

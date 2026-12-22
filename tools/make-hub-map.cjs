@@ -56,7 +56,9 @@ for (const p of map.props) {
   const dx = p.x * T, dy = p.y * T;
   blit(bg, img, sx, sy, w, h, dx, dy);
   // the part above the footprint is drawn again over the walker (`front: false` keeps a prop behind, e.g. a building you walk in front of)
-  if (p.solid && p.front !== false) { const above = Math.round(p.solid[1] * T - dy); if (above > 0) blit(front, img, sx, sy, w, h, dx, dy, above); }
+  // `over: true` draws the whole prop over the walker and the life (H4: the pen bars in front of the pacing lion)
+  if (p.over) blit(front, img, sx, sy, w, h, dx, dy);
+  else if (p.solid && p.front !== false) { const above = Math.round(p.solid[1] * T - dy); if (above > 0) blit(front, img, sx, sy, w, h, dx, dy, above); }
 }
 const out = path.join(ROOT, 'assets/generated/hub');
 fs.mkdirSync(out, { recursive: true });

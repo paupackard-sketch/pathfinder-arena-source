@@ -1091,7 +1091,8 @@
   {
    "s": "ironFence",
    "x": 1,
-   "y": 3
+   "y": 3,
+   "over": true
   },
   {
    "s": "redDoor",
