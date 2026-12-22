@@ -462,7 +462,7 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
   const plan = planSpell(st, c, spellId, target, point);
   if (!plan.ok) throw new Error(plan.reason);
   if (slot && level > 0) slot.used = true;
-  if (prebuffRound === undefined) cue(st, c, 'cast', target);
+  if (prebuffRound === undefined) cue(st, c, 'cast', target, { spell: spellId, point, squares: 'squares' in plan ? plan.squares : undefined });
   // Metamagic: concentration uses the slot's level; the save DC and everything else use the spell's own level.
   const meta = slot?.meta;
   const slotLevel = level;

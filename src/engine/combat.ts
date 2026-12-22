@@ -417,14 +417,29 @@ export function pop(st: BattleState, tgt: Combatant, text: string, kind: PopKind
   list.push({ id: st.popSeq, at: st.log.length, round: st.round, target: tgt.id, by: by?.id, text, kind });
   if (list.length > 600) st.pops = list.slice(-500);
 }
-export type CueKind = 'melee' | 'ranged' | 'cast';
-export interface Cue { id: number; by: string; kind: CueKind; target?: string }
-/** Records that `c` attacks or casts now, so the map can play its figure's animation (P2). */
-export function cue(st: BattleState, c: Combatant, kind: CueKind, target?: string) {
+/** 'item': drinking a potion or lighting a smokestick (no attack or cast animation). */
+export type CueKind = 'melee' | 'ranged' | 'cast' | 'item';
+/** What a cue used, for the map's effects (BATTLE_VISUALS_PLAN B1): display only, the rules never read it. */
+export interface CueExtra {
+  /** The attack's weapon id (profile weaponId: 'longsword', 'bomb', 'thrown' …); bombs: 'bomb:<variant>'. */
+  use?: string;
+  /** The spell cast, with the squares it covers (area spells) and its aim point. */
+  spell?: string; squares?: Pos[]; point?: Pos;
+  /** The consumable used (potion, flask, smokestick). */
+  item?: string;
+}
+export interface Cue extends CueExtra { id: number; by: string; kind: CueKind; target?: string }
+/** Records that `c` attacks or casts now, so the map can play its figure's animation (P2) and the effect (B1). */
+export function cue(st: BattleState, c: Combatant, kind: CueKind, target?: string, extra?: CueExtra) {
   const list = (st.cues ??= []);
   st.cueSeq = (st.cueSeq ?? 0) + 1;
-  list.push({ id: st.cueSeq, by: c.id, kind, target });
+  list.push({ id: st.cueSeq, by: c.id, kind, target, ...extra });
   if (list.length > 60) st.cues = list.slice(-40);
+}
+/** Adds to the cue `c` made last (if it is the newest cue), e.g. the item behind a cast or a throw. */
+export function tagCue(st: BattleState, c: Combatant, extra: CueExtra & { kind?: CueKind }) {
+  const last = st.cues?.[st.cues.length - 1];
+  if (last && last.by === c.id) Object.assign(last, extra);
 }
 export const isHelpless = (c: Combatant) => (!isConscious(c) && !isDead(c)) || (!isDead(c) && hasFlag(c.effects, 'helpless'));
 export const fx = (c: Combatant, f: Parameters<typeof hasFlag>[1]) => hasFlag(c.effects, f);
@@ -656,7 +671,7 @@ export function attackRoll(st: BattleState, rng: Rng, att: Combatant, tgt: Comba
   const mech: string[] = [];
   if (ctx.ok && hostile(att, tgt)) hostileAct(st, tgt);
   if (!ctx.ok) return { ok: false, hit: false, crit: false, ctx, mech: [`${label}: not possible (${ctx.reason})`] };
-  cue(st, att, p.kind === 'ranged' || p.kind === 'thrown' ? 'ranged' : 'melee', tgt.id);
+  cue(st, att, p.kind === 'ranged' || p.kind === 'thrown' ? 'ranged' : 'melee', tgt.id, { use: p.weaponId });
   // Love domain Adoration: the cleric may thwart this attack before it is rolled (immediate action, Will negates).
   if (adorationReaction(st, rng, att, tgt, mech)) { pop(st, tgt, 'Ineffective', 'miss', att); return { ok: true, hit: false, crit: false, ctx, mech }; }
   const trueStrike = fx(att, 'trueStrike');
@@ -2006,11 +2021,14 @@ export function act(prev: BattleState, a: Action): BattleState {
       if (it!.kind === 'potion') {
         const r = provoke(st, rng, c, c.pos, `drinking a ${it!.name.toLowerCase()}`, false);
         if (r.fell) break;
+        const seq = st.cueSeq;
         castSpell(st, rng, c, it!.spell, 0, c.id, undefined, undefined, { name: it!.name, cl: it!.cl });
+        if (st.cueSeq !== seq) tagCue(st, c, { kind: 'item', item: a.item });
       } else if (it!.kind === 'smoke') {
         const sq = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }].map((d) => ({ x: (a.point ?? c.pos).x + d.x, y: (a.point ?? c.pos).y + d.y }))
           .filter((p) => terrainAt(arena, p) !== 'wall');
         need(distanceFt(c.pos, c.sb.size, a.point ?? c.pos, 'medium') <= 10, 'Light it within 10 ft of you.');
+        cue(st, c, 'item', undefined, { item: a.item, point: a.point ?? c.pos, squares: sq });
         pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} cracks a smokestick — thick grey smoke billows up.`, mech: ['Smokestick: 10-ft cube of smoke (concealment) for 10 rounds.'], sfx: 'step' });
         createZone(st, rng, c, { id: 'smokestick', name: 'Smoke' }, 'fog', sq, 10, 0, 1, 0);
       } else {
@@ -2022,6 +2040,7 @@ export function act(prev: BattleState, a: Action): BattleState {
         t.attackedRanged = true;
         const at = st.log.length;
         const res = attackRoll(st, rng, c, tgt, p, { touch: true }, `${it!.name} (ranged touch)`);
+        tagCue(st, c, { item: a.item });
         const mech = [...res.mech];
         let text = `${c.sb.name} hurls a ${it!.name.toLowerCase()} at ${tgt.sb.name}`;
         if (!res.hit) { insertLog(st, at, { kind: 'narration', actor: c.id, text: `${text} — it splatters harmlessly.`, mech, sfx: 'miss' }); break; }

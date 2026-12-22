@@ -745,3 +745,42 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .grounds-screen rect:nth-child(2) { animation: grounds-flicker 2.4s ease-in-out infinite; }
 @keyframes grounds-flicker { 0%, 100% { opacity: 1; } 50% { opacity: 0.82; } }
 .grounds-time { position: absolute; top: 8px; left: 8px; z-index: 2; padding: 2px 8px; border-radius: 4px; background: rgba(6, 8, 28, 0.72); color: #fff; font: 12px var(--pixel-font, Inter, sans-serif); pointer-events: none; }
+
+/* BATTLE_VISUALS_PLAN B1: battle effects (BattleFx.tsx). Each piece runs once; durations and delays are set inline. */
+.battle-fx * { animation-fill-mode: both; animation-timing-function: linear; transform-box: view-box; }
+.fx-fly { animation-name: fx-fly; }
+@keyframes fx-fly { from { transform: translate(0, 0); opacity: 0; } 6% { opacity: 1; } 95% { opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+.fx-arc { animation-name: fx-arc; animation-timing-function: ease-in-out; }
+@keyframes fx-arc { 0% { transform: translateY(0); } 50% { transform: translateY(-14px); } 100% { transform: translateY(0); } }
+.fx-spin { animation: fx-spin-k 220ms linear infinite !important; transform-box: fill-box; transform-origin: center; }
+@keyframes fx-spin-k { to { transform: rotate(360deg); } }
+.fx-beam line { animation: inherit; animation-name: fx-beam; stroke-dasharray: 1; }
+.fx-beam { animation-name: fx-fade-out; }
+@keyframes fx-beam { from { stroke-dashoffset: 1; } 40% { stroke-dashoffset: 0; } to { stroke-dashoffset: 0; } }
+@keyframes fx-fade-out { 0% { opacity: 0; } 5% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+.fx-pop { animation-name: fx-pop; transform-box: fill-box; transform-origin: center; animation-timing-function: ease-out; }
+@keyframes fx-pop { from { transform: scale(0.2); opacity: 0; } 15% { opacity: 1; } to { transform: scale(1.2); opacity: 0; } }
+.fx-ring { animation-name: fx-ring; transform-box: fill-box; transform-origin: center; animation-timing-function: ease-out; }
+@keyframes fx-ring { from { transform: scale(0.1); opacity: 0; } 10% { opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
+.fx-out { animation-name: fx-out; animation-timing-function: ease-out; }
+@keyframes fx-out { from { transform: translate(0, 0); opacity: 0; } 10% { opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+.fx-in { animation-name: fx-in; animation-timing-function: ease-in; }
+@keyframes fx-in { from { transform: translate(var(--dx), var(--dy)); opacity: 0; } 30% { opacity: 1; } to { transform: translate(0, 0); opacity: 0; } }
+.fx-rise, .fx-rise-slow { animation-name: fx-rise; animation-timing-function: ease-out; }
+@keyframes fx-rise { from { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } to { transform: translateY(var(--dy)); opacity: 0; } }
+.fx-fall { animation-name: fx-fall; animation-timing-function: ease-in; }
+@keyframes fx-fall { from { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } to { transform: translateY(var(--dy)); opacity: 0; } }
+.fx-twinkle { animation-name: fx-twinkle; transform-box: fill-box; transform-origin: center; }
+@keyframes fx-twinkle { 0% { transform: scale(0); opacity: 0; } 40% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(0); opacity: 0; } }
+.fx-orbit { animation-name: fx-orbit; transform-origin: 0 0; transform-box: view-box; }
+@keyframes fx-orbit { from { transform: rotate(var(--a0)) scale(1.2); opacity: 0; } 20% { opacity: 1; } to { transform: rotate(calc(var(--a0) + 360deg)) scale(0.3); opacity: 0; } }
+.fx-flicker { animation-name: fx-flicker; animation-timing-function: steps(1); }
+@keyframes fx-flicker { 0% { opacity: 0; } 5% { opacity: 1; } 20% { opacity: 0; } 35% { opacity: 1; } 60% { opacity: 0.2; } 75% { opacity: 1; } 100% { opacity: 0; } }
+.fx-cloud { animation-name: fx-cloud; transform-box: fill-box; transform-origin: center; animation-timing-function: ease-out; }
+@keyframes fx-cloud { from { transform: scale(0.3); opacity: 0; } 30% { opacity: 0.75; } to { transform: scale(1.1); opacity: 0; } }
+.fx-fade { animation-name: fx-fade-out; }
+.fx-pillar { animation-name: fx-pillar; transform-box: fill-box; transform-origin: bottom; }
+@keyframes fx-pillar { from { transform: scaleY(0); opacity: 0; } 5% { opacity: 1; } 30% { transform: scaleY(1); opacity: 1; } to { transform: scaleY(1); opacity: 0; } }
+.fx-slash { animation-name: fx-slash; stroke-dasharray: 1; animation-timing-function: ease-out; }
+@keyframes fx-slash { from { stroke-dashoffset: 1; opacity: 0; } 5% { opacity: 1; } 60% { stroke-dashoffset: 0; opacity: 1; } to { stroke-dashoffset: 0; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fx-fly, .fx-arc, .fx-spin, .fx-orbit, .fx-out, .fx-in { animation: none !important; opacity: 0; } }

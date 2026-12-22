@@ -87,6 +87,13 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
             <option value="kenney">Kenney tokens</option>
           </select>
         </label>
+        <label className="row"><span>Battle effects (arrows, spells, potions)</span>
+          <select value={settings.battleFx} onChange={(e) => set('battleFx', e.target.value as Settings['battleFx'])}>
+            <option value="full">Full: things fly, spells burst</option>
+            <option value="reduced">Reduced: short flashes, nothing flies</option>
+            <option value="off">Off (older look)</option>
+          </select>
+        </label>
         <label className="row"><span>Menu look</span>
           <select value={settings.menuSkin} onChange={(e) => set('menuSkin', e.target.value as Settings['menuSkin'])}>
             <option value="16bit">16-bit: blue windows, silver frames</option>

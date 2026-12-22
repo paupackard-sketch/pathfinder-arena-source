@@ -16,6 +16,7 @@ import { LpcToken, lpcFigureFor, type FigureAct, type LpcFigure } from './lpcFig
 import { CreatureToken, creatureFor } from './creatureFigures';
 import type { AttackAnim } from './lpcRecipe';
 import type { Cue } from '../engine/combat';
+import { BattleFx, type FxMode } from './BattleFx';
 import { useLpcFigure } from './lpcCompose';
 import type { Combatant } from '../engine/combat';
 import { startZoom, zoomLevels } from './camera';
@@ -201,12 +202,12 @@ function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st 
   const s = FIGURE_SCALE[c.sb.size] ?? (mine?.small ? 1 : 1.25);
   // P2: the attack animation for the latest cue: a cast, or the weapon's own swing / thrust / shot
   const own_ = mine?.attack ?? 'slash';
-  const kind: AttackAnim | undefined = !cueNow ? undefined : cueNow.kind === 'cast' ? 'spellcast' : cueNow.kind === 'melee' ? (own_ === 'shoot' ? 'slash' : own_) : own_ === 'slash' ? 'thrust' : own_;
+  const kind: AttackAnim | undefined = !cueNow || cueNow.kind === 'item' ? undefined : cueNow.kind === 'cast' ? 'spellcast' : cueNow.kind === 'melee' ? (own_ === 'shoot' ? 'slash' : own_) : own_ === 'slash' ? 'thrust' : own_;
   const act: FigureAct | undefined = cueNow && kind ? { key: cueNow.id, kind, at: cueNow.target ? st.combatants[cueNow.target]?.pos : undefined } : undefined;
   return <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} act={act} hitKey={hitKey} />;
 }
 
-export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1, hover }: {
+export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1, hover, fx = 'full' }: {
   st: BattleState; overlay: Overlay; selectedId?: string;
   onSquare: (p: Pos) => void; onToken: (id: string) => void; onHover: (p: Pos | null) => void;
   /** Right-click on the map: go back one step (like Esc). Returns false when there was nothing to go back from (the browser menu then shows). */
@@ -215,6 +216,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   actorMenu?: ReactNode;
   /** Results of the latest step, floated over the tokens. */
   flash?: PopView[];
+  /** B1: battle effects (projectiles, spells, items): full, reduced or off. */
+  fx?: FxMode;
   /** B4: status words over the figures (off: the older emoji icons). */
   statusPlates?: boolean;
   /** P4: the square under the pointer: a tall figure standing just below it fades so the square shows. */
@@ -377,6 +380,9 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
       if (o && o.id !== c.id && tall(o) && !(o.controller !== 'human' && hasFlag(o.effects, 'invisible'))) behind.add(o.id);
     }
   }
+  // B1: effects are drawn at a creature's centre (its whole footprint); hidden foes give nothing away
+  const fxPosOf = (id: string): Pos | undefined => { const c = st.combatants[id]; if (!c || (c.controller !== 'human' && hasFlag(c.effects, 'invisible'))) return undefined; const n = footprint(c.sb.size); return { x: c.pos.x + (n - 1) / 2, y: c.pos.y + (n - 1) / 2 }; };
+  const fxGeom = { at: (p: Pos) => ({ x: PAD + (p.x + 0.5) * CELL, y: PAD + (p.y + 0.5) * CELL }), cell: CELL };
   const hitKeys: Record<string, number> = {};
   for (const p of flash ?? []) if (p.tone === 'dmg' || p.tone === 'crit' || p.tone === 'hits') hitKeys[p.target] = Math.max(hitKeys[p.target] ?? 0, p.id);
   const looks: Record<string, Pos> = {};
@@ -646,6 +652,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
           </g>
         );
       })}
+      {/* B1: what flies and what bursts (battleEffects.ts) */}
+      <BattleFx cues={st.cues} mode={fx} posOf={fxPosOf} geom={fxGeom} />
       {/* who just attacked whom: an arrow, then the results float up from the target */}
       {flash && (() => {
         const seen = new Set<string>();

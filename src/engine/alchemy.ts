@@ -8,7 +8,7 @@ import { squareLabel } from './data/arenas';
 import type { AttackProfile, Pos } from './types';
 import type { Rng } from './rng';
 import {
-  applyDamage, arenaOf, attackContext, attackOdds, attackRoll, bodyOf, hostile, insertLog, isDead, provoke,
+  applyDamage, arenaOf, attackContext, attackOdds, attackRoll, bodyOf, tagCue, hostile, insertLog, isDead, provoke,
   type BattleState, type Combatant,
 } from './combat';
 
@@ -81,6 +81,7 @@ export function throwBomb(st: BattleState, rng: Rng, c: Combatant, tgt: Combatan
   const at = st.log.length;
   const label = VARIANT_LABEL[variant];
   const res = attackRoll(st, rng, c, tgt, p, { touch: true }, `${label} (ranged touch)`);
+  tagCue(st, c, { use: 'bomb:' + variant });
   const mech = [...res.mech];
   const energy = variant === 'acid' ? 'acid' : 'fire';
   const dc = bombSaveDC(c);
