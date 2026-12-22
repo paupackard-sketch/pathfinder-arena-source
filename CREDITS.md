@@ -8,6 +8,17 @@
 | Pixel item icons (`assets/generated/items/*.png`, 60 icons: starter weapons, armour, shields, potions, alchemy, scroll; worn magic items, more potions, axes, polearms, flails and others) | AI-generated on Google Gemini (the owner's signed-in free account): 2026-12-03 one 6x5 sheet (`items1`), 2026-12-14 a second sheet (`items2`, made with `items1` uploaded as the style reference), cut, fitted to 24 px, outlined and palette-quantized by `tools/make-item-icons.cjs`. Source and prompt: `art-drafts/icons/gemini/` (local, not committed) | Output of the owner's own account, used under Google's terms for generated images |
 | Title screen art (`assets/generated/title/`: `title-bg.png` sunset arena, `logo.png` / `logo-small.png` wordmark) | AI-generated, 2026-11-27, on the owner's signed-in free accounts: background on Google Gemini, logo on Ideogram (original wordmark, no Paizo logo or trade dress); halved, keyed to transparent and palette-quantized by `tools/make-title-art.cjs`. The crossed-swords mark (`mark-32.png`, `mark-16.png`, favicon) is drawn in code by the same tool. Sources and prompts: `art-drafts/title/` (local, not committed) | Output of the owner's own accounts, used under Google's and Ideogram's terms for generated images |
 
+## Colosseum grounds tiles (`assets/generated/hub/grounds*.png`, HUB_PLAN H1, added 2026-12-22)
+
+The walkable grounds between campaign bouts are cut and arranged from "LPC Tile Atlas" and "LPC Tile Atlas 2",
+compiled by adrix89 from Liberated Pixel Cup art by Lanea Zimmerman (Sharm), Casper Nilsson, Daniel Eddeland, Johann
+Charlot, Skyler Robert Colladay, Barbara Rivera, Chris Phillips, Emilio J Sanchez, Jonas Klinger, Joshua Taylor, Leo
+Villeveygoux, Mark Weyer, Matthew Nash and the other LPC artists. CC-BY-SA 3.0 / GPL 3.0.
+https://opengameart.org/content/lpc-tile-atlas and https://opengameart.org/content/lpc-tile-atlas2. Changed: pieces
+cut out and composed into one map by `tools/make-hub-map.cjs` (layout in `src/ui/hub/grounds.json`). The full
+per-artist lists ship next to the pictures: `assets/generated/hub/LPC-Tile-Atlas-Attribution.txt` and
+`LPC-Tile-Atlas2-Attribution.txt`. Originals in the Shared Library (`art/lpc-tile-atlas/`).
+
 ## Menu font (`src/ui/fonts/PixelifySans.ttf`, VISUAL_PLAN P7, added 2026-12-22)
 
 "Pixelify Sans" by Stefie Justprince (The Pixelify Sans Project Authors), from Google Fonts

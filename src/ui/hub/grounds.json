@@ -1,0 +1,803 @@
+{
+ "cols": 28,
+ "rows": 20,
+ "tile": 32,
+ "start": [
+  13,
+  17
+ ],
+ "legend": {
+  ".": "grass",
+  ",": "grassTuft",
+  "s": "sand",
+  "S": "sand2",
+  "p": "flag",
+  "P": "flag2",
+  "x": "dark"
+ },
+ "solidGround": [
+  "x"
+ ],
+ "tiles": {
+  "grass": [
+   "terrain_atlas",
+   0,
+   800
+  ],
+  "grassTuft": [
+   "terrain_atlas",
+   32,
+   800
+  ],
+  "sand": [
+   "terrain_atlas",
+   320,
+   704
+  ],
+  "sand2": [
+   "terrain_atlas",
+   288,
+   672
+  ],
+  "flag": [
+   "terrain_atlas",
+   544,
+   864
+  ],
+  "flag2": [
+   "terrain_atlas",
+   576,
+   896
+  ],
+  "dark": null
+ },
+ "ground": [
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "pppppppppppppppppppppppppppp",
+  "pPppPppPppPppPppPppPppPppPpp",
+  "........pppppppppppppppppppp",
+  "....,...pppppppppppppppppppp",
+  "........pPppPppPppPppPppPppP",
+  ".....,..pppppppppppppppppppp",
+  ",.......pppppppppppppppppppp",
+  "......,.PppPppPppPppPppPppPp",
+  ".sSssss.pppppppppppp...,....",
+  ".ssssss,pppppppppppp........",
+  ".ssssSs.ppPppPppPppP....,...",
+  ".ssSsss.pppppppppppp........",
+  ".Ssssss.pppppppppppp.....,..",
+  ".sssssS.pPppPppPppPp,.......",
+  "....,...pppppppppppp......,."
+ ],
+ "sprites": {
+  "cornice": [
+   "build_atlas",
+   0,
+   768,
+   128,
+   32
+  ],
+  "arch": [
+   "build_atlas",
+   0,
+   896,
+   128,
+   128
+  ],
+  "ironFence": [
+   "build_atlas",
+   544,
+   576,
+   64,
+   64
+  ],
+  "redDoor": [
+   "build_atlas",
+   128,
+   768,
+   64,
+   96
+  ],
+  "lion": [
+   "build_atlas",
+   864,
+   256,
+   64,
+   96
+  ],
+  "doorArch": [
+   "build_atlas",
+   160,
+   896,
+   64,
+   128
+  ],
+  "colonnade": [
+   "build_atlas",
+   224,
+   368,
+   64,
+   64
+  ],
+  "font": [
+   "build_atlas",
+   544,
+   384,
+   32,
+   64
+  ],
+  "fence": [
+   "build_atlas",
+   800,
+   352,
+   96,
+   32
+  ],
+  "hay": [
+   "build_atlas",
+   352,
+   656,
+   64,
+   48
+  ],
+  "signSword": [
+   "build_atlas",
+   544,
+   640,
+   32,
+   32
+  ],
+  "signBag": [
+   "build_atlas",
+   576,
+   640,
+   32,
+   32
+  ],
+  "signInn": [
+   "build_atlas",
+   672,
+   640,
+   32,
+   32
+  ],
+  "barrels": [
+   "build_atlas",
+   928,
+   256,
+   64,
+   64
+  ],
+  "tent": [
+   "build_atlas",
+   416,
+   512,
+   128,
+   160
+  ],
+  "stall": [
+   "obj_misk_atlas",
+   160,
+   448,
+   96,
+   160
+  ],
+  "sacks": [
+   "obj_misk_atlas",
+   96,
+   416,
+   64,
+   64
+  ],
+  "crates": [
+   "obj_misk_atlas",
+   256,
+   672,
+   224,
+   48
+  ],
+  "bigTree": [
+   "terrain_atlas",
+   928,
+   896,
+   96,
+   128
+  ],
+  "smallTree": [
+   "terrain_atlas",
+   864,
+   928,
+   64,
+   96
+  ],
+  "bush": [
+   "terrain_atlas",
+   768,
+   384,
+   96,
+   96
+  ]
+ },
+ "props": [
+  {
+   "s": "cornice",
+   "x": 0,
+   "y": 0
+  },
+  {
+   "s": "arch",
+   "x": 0,
+   "y": 1
+  },
+  {
+   "s": "cornice",
+   "x": 4,
+   "y": 0
+  },
+  {
+   "s": "arch",
+   "x": 4,
+   "y": 1
+  },
+  {
+   "s": "cornice",
+   "x": 8,
+   "y": 0
+  },
+  {
+   "s": "arch",
+   "x": 8,
+   "y": 1
+  },
+  {
+   "s": "cornice",
+   "x": 12,
+   "y": 0
+  },
+  {
+   "s": "arch",
+   "x": 12,
+   "y": 1
+  },
+  {
+   "s": "cornice",
+   "x": 16,
+   "y": 0
+  },
+  {
+   "s": "arch",
+   "x": 16,
+   "y": 1
+  },
+  {
+   "s": "cornice",
+   "x": 20,
+   "y": 0
+  },
+  {
+   "s": "arch",
+   "x": 20,
+   "y": 1
+  },
+  {
+   "s": "cornice",
+   "x": 24,
+   "y": 0
+  },
+  {
+   "s": "arch",
+   "x": 24,
+   "y": 1
+  },
+  {
+   "s": "ironFence",
+   "x": 1,
+   "y": 3
+  },
+  {
+   "s": "redDoor",
+   "x": 5,
+   "y": 2
+  },
+  {
+   "s": "doorArch",
+   "x": 21,
+   "y": 1
+  },
+  {
+   "s": "lion",
+   "x": 10,
+   "y": 4,
+   "solid": [
+    10,
+    6,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "lion",
+   "x": 16,
+   "y": 4,
+   "solid": [
+    16,
+    6,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "colonnade",
+   "x": 1,
+   "y": 8,
+   "solid": [
+    1,
+    9,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "colonnade",
+   "x": 3,
+   "y": 8,
+   "solid": [
+    3,
+    9,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "font",
+   "x": 2.5,
+   "y": 9.5,
+   "solid": [
+    2,
+    10,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "bush",
+   "x": 5,
+   "y": 8.5,
+   "solid": [
+    5,
+    10,
+    3,
+    1
+   ]
+  },
+  {
+   "s": "fence",
+   "x": 1,
+   "y": 12,
+   "solid": [
+    1,
+    12,
+    3,
+    1
+   ]
+  },
+  {
+   "s": "fence",
+   "x": 4,
+   "y": 12,
+   "solid": [
+    4,
+    12,
+    3,
+    1
+   ]
+  },
+  {
+   "s": "hay",
+   "x": 2,
+   "y": 14.5,
+   "solid": [
+    2,
+    15,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "hay",
+   "x": 4,
+   "y": 16.5,
+   "solid": [
+    4,
+    17,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "signSword",
+   "x": 7,
+   "y": 13
+  },
+  {
+   "s": "font",
+   "x": 13.5,
+   "y": 10.5,
+   "solid": [
+    13,
+    11,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "stall",
+   "x": 21,
+   "y": 7,
+   "solid": [
+    21,
+    10,
+    3,
+    2
+   ]
+  },
+  {
+   "s": "stall",
+   "x": 24.5,
+   "y": 7,
+   "solid": [
+    24,
+    10,
+    4,
+    2
+   ]
+  },
+  {
+   "s": "sacks",
+   "x": 20,
+   "y": 9.5,
+   "solid": [
+    20,
+    10,
+    1,
+    1
+   ]
+  },
+  {
+   "s": "crates",
+   "x": 20.5,
+   "y": 13,
+   "solid": [
+    20,
+    13,
+    8,
+    1
+   ]
+  },
+  {
+   "s": "tent",
+   "x": 21,
+   "y": 14.5,
+   "solid": [
+    21,
+    16,
+    4,
+    3
+   ]
+  },
+  {
+   "s": "signInn",
+   "x": 25,
+   "y": 17.5
+  },
+  {
+   "s": "bigTree",
+   "x": 25,
+   "y": 14,
+   "solid": [
+    26,
+    17,
+    1,
+    1
+   ]
+  },
+  {
+   "s": "barrels",
+   "x": 8,
+   "y": 15.5,
+   "solid": [
+    8,
+    16,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "signBag",
+   "x": 9,
+   "y": 15
+  },
+  {
+   "s": "smallTree",
+   "x": 0,
+   "y": 16,
+   "solid": [
+    0,
+    18,
+    2,
+    1
+   ]
+  },
+  {
+   "s": "smallTree",
+   "x": 18.5,
+   "y": 16.5,
+   "solid": [
+    19,
+    19,
+    1,
+    1
+   ]
+  }
+ ],
+ "places": [
+  {
+   "id": "pens",
+   "name": "Beast pens",
+   "zone": [
+    1,
+    5,
+    2,
+    1
+   ],
+   "face": "up",
+   "say": "Behind the bars, the arena lion paces in the dark. It watches you go by.",
+   "area": [
+    0,
+    1,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "cell",
+   "name": "Your cell",
+   "zone": [
+    5,
+    5,
+    2,
+    1
+   ],
+   "face": "up",
+   "opens": [
+    {
+     "label": "Hero & inventory",
+     "to": "hero"
+    },
+    {
+     "label": "Deck",
+     "to": "deck"
+    }
+   ],
+   "area": [
+    4,
+    1,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "gate",
+   "name": "Gladiator gate",
+   "zone": [
+    12,
+    5,
+    4,
+    1
+   ],
+   "face": "up",
+   "say": "Fonjo the imp flutters by the bronze door: \"Name and business? Ah, you. The queue is this way.\"",
+   "opens": [
+    {
+     "label": "The queue",
+     "to": "hub",
+     "heading": "The queue"
+    },
+    {
+     "label": "Family bout",
+     "to": "hub",
+     "heading": "Family bout"
+    }
+   ],
+   "area": [
+    10,
+    1,
+    8,
+    6
+   ]
+  },
+  {
+   "id": "hall",
+   "name": "Hall of Honor",
+   "zone": [
+    21,
+    5,
+    2,
+    1
+   ],
+   "face": "up",
+   "opens": [
+    {
+     "label": "Hall of Honor",
+     "to": "hub",
+     "heading": "Hall of Honor"
+    },
+    {
+     "label": "Scoreboard",
+     "to": "hub",
+     "heading": "Scoreboard"
+    }
+   ],
+   "area": [
+    20,
+    1,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "temple",
+   "name": "Shrine of Athena",
+   "zone": [
+    1,
+    10,
+    4,
+    1
+   ],
+   "face": "up",
+   "say": "Athena's shrine. Through her temple pass the gladiators bound for the arena pockets; the fallen rise here again by her bargain.",
+   "area": [
+    1,
+    8,
+    4,
+    3
+   ]
+  },
+  {
+   "id": "yard",
+   "name": "Training yard",
+   "zone": [
+    1,
+    13,
+    6,
+    6
+   ],
+   "opens": [
+    {
+     "label": "Training",
+     "to": "train"
+    }
+   ],
+   "area": [
+    1,
+    12,
+    6,
+    7
+   ]
+  },
+  {
+   "id": "bazaar",
+   "name": "Balthazaar's Bazaar",
+   "zone": [
+    21,
+    12,
+    7,
+    1
+   ],
+   "face": "up",
+   "say": "A goblin vendor waves you over: \"Steel, potions, oils! Fair prices, mostly.\"",
+   "opens": [
+    {
+     "label": "Market",
+     "to": "shop"
+    }
+   ],
+   "area": [
+    20,
+    7,
+    8,
+    6
+   ]
+  },
+  {
+   "id": "tavern",
+   "name": "Tavern",
+   "zone": [
+    22,
+    19,
+    2,
+    1
+   ],
+   "face": "up",
+   "say": "Scrying screens over the bar replay the day's bouts.",
+   "opens": [
+    {
+     "label": "Last bout",
+     "to": "hub",
+     "heading": "Last bout"
+    },
+    {
+     "label": "League news",
+     "to": "hub",
+     "heading": "League news"
+    },
+    {
+     "label": "Bout history",
+     "to": "hub",
+     "heading": "Bout history"
+    }
+   ],
+   "area": [
+    21,
+    14,
+    4,
+    6
+   ]
+  },
+  {
+   "id": "booth",
+   "name": "Ticket booth",
+   "zone": [
+    8,
+    17,
+    3,
+    1
+   ],
+   "face": "up",
+   "say": "Socket and Gearing, the gnome brothers, look up from their ledgers.",
+   "opens": [
+    {
+     "label": "Switch hero",
+     "to": "switch"
+    },
+    {
+     "label": "Download save",
+     "to": "download"
+    }
+   ],
+   "area": [
+    8,
+    15,
+    3,
+    3
+   ]
+  },
+  {
+   "id": "exit",
+   "name": "Leave the grounds",
+   "zone": [
+    12,
+    19,
+    4,
+    1
+   ],
+   "face": "down",
+   "opens": [
+    {
+     "label": "Back to the main menu",
+     "to": "exit"
+    }
+   ],
+   "area": [
+    12,
+    19,
+    4,
+    1
+   ]
+  }
+ ]
+}

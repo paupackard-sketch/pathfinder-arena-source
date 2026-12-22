@@ -34,8 +34,10 @@ import { OPEN_LABEL, abilityRebuild, featsLostBy, isOpen, rebuildProblem, recomm
 import { TRAITS } from '../engine/data/traits';
 import { LEAGUE_BOUTS_PER_ROUND, leagueLevel, newsLine } from '../engine/league';
 import { BoutLogs } from './BoutLogs';
+import { Grounds } from './hub/Grounds';
+import type { PlaceOpen } from './hub/groundsMap';
 
-type View = 'hub' | 'hero' | 'deck' | 'shop' | 'train';
+type View = 'hub' | 'hero' | 'deck' | 'shop' | 'train' | 'grounds';
 
 export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastResult, family = [], onFamily }: {
   state: CampaignState | null; book: SaveBook; onChange: (s: CampaignState | null) => void; onBook: (b: SaveBook) => void;
@@ -65,6 +67,15 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
   };
   /** Fight, but warn first when this bout will lock the traits (A3). */
   const fight = (o: BoutOffer) => (traitLockWarning(state, o) ? setLockFor(o) : onFight(o));
+  /** A place on the walkable grounds (HUB_PLAN H1) opens a screen, or scrolls the Arena tab to one of its sections. */
+  const openPlace = (o: PlaceOpen) => {
+    if (o.to === 'switch') { onBook({ ...book, active: null }); return; }
+    if (o.to === 'download') { downloadSave(state); return; }
+    if (o.to === 'exit') { onExit(); return; }
+    setView(o.to);
+    window.scrollTo?.(0, 0);
+    if (o.heading) setTimeout(() => [...document.querySelectorAll('.campaign h3')].find((h) => h.textContent?.includes(o.heading!))?.scrollIntoView({ block: 'start' }), 60);
+  };
   const toTraits = () => { setLockFor(null); setView('train'); setTimeout(() => document.querySelector('.trait-picker')?.scrollIntoView({ block: 'center' }), 50); };
   return (
     <main className="campaign">
@@ -75,9 +86,9 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
         <button className="ghost small" onClick={() => onBook({ ...book, active: null })}>👥 Switch hero</button>
         <button className="ghost small" onClick={() => downloadSave(state)} title="Save this hero to a file (a backup you can load later)">💾 Download save</button>
         <nav className="tabs-inline">
-          {(['hub', 'hero', 'deck', 'shop', 'train'] as View[]).map((v) => (
+          {(['grounds', 'hub', 'hero', 'deck', 'shop', 'train'] as View[]).map((v) => (
             <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
-              {v === 'hub' ? 'Arena' : v === 'hero' ? 'Hero & inventory' : v === 'deck' ? 'Deck' : v === 'shop' ? 'Market' : `Training${waitingChoices(state.gladiator, pendingFeats(state.gladiator)).length ? ` (${waitingChoices(state.gladiator, pendingFeats(state.gladiator)).length})` : pendingFeats(state.gladiator) || pendingAbility(state.gladiator) ? ' •' : ''}`}
+              {v === 'grounds' ? '🗺 Grounds' : v === 'hub' ? 'Arena' : v === 'hero' ? 'Hero & inventory' : v === 'deck' ? 'Deck' : v === 'shop' ? 'Market' : `Training${waitingChoices(state.gladiator, pendingFeats(state.gladiator)).length ? ` (${waitingChoices(state.gladiator, pendingFeats(state.gladiator)).length})` : pendingFeats(state.gladiator) || pendingAbility(state.gladiator) ? ' •' : ''}`}
             </button>
           ))}
         </nav>
@@ -91,6 +102,7 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
         if (book.active) delete slots[book.active];
         onBook({ ...book, active: null, slots });
       }} />}
+      {view === 'grounds' && <Grounds sheet={state.gladiator} onOpen={openPlace} />}
       {view === 'hero' && <section className="panel"><TraitsLine state={state} onChange={toTraits} /></section>}
       {view === 'hero' && <HeroPage g={state.gladiator} />}
       {view === 'deck' && <DeckView sheet={state.gladiator} />}
