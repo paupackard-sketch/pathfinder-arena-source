@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DeckView, GameCard, PixelIcon } from './Codex';
 import { actionArt } from './art';
 import { cardForMenu, menuIcon, type CardData } from './cards';
-import { itemArtForMenu, menuSpell, spellSchoolOf } from './itemArt';
+import { itemArtFor, itemArtForMenu, menuSpell, spellSchoolOf } from './itemArt';
 import { actTab, commandTop, DECK_TABS, deckTab, defaultTab, deckView, entryForAction, type DeckTab } from './deck';
 import { canUndoMove, UNDOABLE } from '../engine/undo';
 import {
-  act, arenaOf, bodyOf, current, flankedBy, hpForViewer, enemiesOf, has, isConscious, isDead, movementBudget, reachableSquares, runSquares, runPath, runSpeed, threatens, moveCtx,
+  act, arenaOf, bodyOf, current, flankedBy, hpBarForViewer, hpForViewer, profileOf, enemiesOf, has, isConscious, isDead, movementBudget, reachableSquares, runSquares, runPath, runSpeed, threatens, moveCtx,
   IllegalAction, type Action, type BattleState, type Combatant, type LogEntry,
 } from '../engine/combat';
 import { BattleTour } from './BattleTour';
@@ -21,6 +21,9 @@ import { actionMenu, type MenuEntry, type TargetPreview } from '../engine/previe
 import type { BombVariant } from '../engine/data/alchemy';
 import { canStand, distanceFt, footprint, inside, key, pathTo, rangedCover, terrainAt } from '../engine/grid';
 import { anchorFor } from './moveSquares';
+
+/** B4: the action an entry costs, as a short chip in the command menu ("Std", "Full", "Move", "Swift", "Free", "5 ft"). */
+const COST_SHORT: Record<string, string> = { standard: 'Std', full: 'Full', move: 'Move', swift: 'Swift', free: 'Free', '5-ft': '5 ft' };
 import { Forecast } from './Forecast';
 import { squareLabel } from '../engine/data/arenas';
 import type { Pos } from '../engine/types';
@@ -740,8 +743,12 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           <div className="am-title">{fly === 'move' ? 'Movement' : DECK_TABS.find((x) => x.id === fly)?.label}</div>
           <div className="am-list">
             {flyEntries.map((e) => (
-              <button key={e.id} disabled={!e.available} onClick={() => pickFly(e)} onMouseEnter={() => setFlyHint(e)} onFocus={() => setFlyHint(e)}>
-                {e.label} <kbd>{e.cost}</kbd>{!e.available && e.reason && <small>{e.reason}</small>}
+              <button key={e.id} className="am-card" disabled={!e.available} onClick={() => pickFly(e)} onMouseEnter={() => setFlyHint(e)} onFocus={() => setFlyHint(e)}>
+                {/* B4: the action's own icon (spell, weapon, item or action picture), the name, and the action it costs */}
+                <span className="am-icon" aria-hidden>{entryIcon(e, 20)}</span>
+                <span className="am-label">{e.label}</span>
+                <span className={`am-cost cost-${e.cost}`}>{COST_SHORT[e.cost] ?? e.cost}</span>
+                {!e.available && e.reason && <small>{e.reason}</small>}
               </button>
             ))}
             {!flyEntries.length && <div className="small muted">Nothing here right now.</div>}
@@ -752,6 +759,18 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     </div>
   ) : null;
   const flyCols = !flyShown ? 1 : fly === 'groups' ? 2 : 3;
+  /** The picture for one menu entry: its spell, weapon or item icon, else its action picture, else a Kenney tile. */
+  function entryIcon(e: MenuEntry, size: number) {
+    const sp = menuSpell(e.id);
+    // attacks, charges and draws name a weapon slot ("attack:w0"): show that weapon's picture
+    const slot = /^(attack|full|charge|draw|twf|pick|drop):([a-z0-9_]+)/.exec(e.id);
+    const wid = slot ? profileOf(actor, slot[2])?.weaponId : undefined;
+    const it = (wid ? itemArtFor(wid) : undefined) ?? itemArtForMenu(e.id);
+    if (it) return <img className={`item-icon${sp ? ` spell-icon school-${spellSchoolOf(sp)}` : ''}`} src={it} width={size} height={size} alt="" style={{ imageRendering: 'pixelated' }} />;
+    const a = actionArt(e.id);
+    if (a) return <img className="am-art" src={a} width={size} height={size} alt="" />;
+    return <PixelIcon tile={menuIcon(e.id, e.group)} size={size} />;
+  }
 
   // Interleave local feedback (errors, /help) at the point in the log where it happened.
   const entries: ({ type: 'log'; e: LogEntry } | { type: 'local'; m: LocalMsg })[] = [];
@@ -775,7 +794,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
                 onClick={() => openSheet(id)} title={`${c.sb.name}: initiative ${c.initiative}. Click for the sheet.`}>
                 <span className={`tn ${c.team === actor.team ? 'ally' : 'foe'}`}>{nums[c.id] ?? '–'}</span>
                 <Portrait hue={c.sb.portrait.hue} glyph={c.sb.portrait.glyph} who={c.sheet} size={28} down={!isConscious(c)} />
-                <span className="ini-text"><span className="ini-name">{c.sb.name}</span><span className="small muted">{dormant ? '(caged)' : hpForViewer(st, c)}</span></span>
+                <span className="ini-text"><span className="ini-name">{c.sb.name}</span><span className="small muted">{dormant ? '(caged)' : hpForViewer(st, c)}</span>
+                  {!dormant && <span className="ini-hp" aria-hidden><i style={{ width: `${hpBarForViewer(st, c) * 100}%` }} className={hpBarForViewer(st, c) > 0.5 ? 'ok' : hpBarForViewer(st, c) > 0.25 ? 'mid' : 'low'} /></span>/* B4: a small HP bar under the name */}</span>
                 <span className="init">{c.initiative}</span>
               </li>
             );

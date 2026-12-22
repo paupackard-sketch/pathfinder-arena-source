@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { allRecipes, lpcRecipe, partKey, RECIPE_CLASSES, RECIPE_RACES } from './lpcRecipe';
-import { recipeDrawable, recipeLayers } from './lpcCompose';
+import { recipeDrawable, recipeLayers, recipeWeaponFrontLayers } from './lpcCompose';
 import manifest from '../../assets/generated/sprites/lpc-parts/manifest.json';
 
 const PARTS = manifest as Record<string, { f: string; z: number }[]>;
@@ -72,5 +72,14 @@ describe('attack animations (VISUAL_PLAN P2)', () => {
     expect(attackRowY('slash', false)).toBe(320);
     expect(attackRowY('spellcast', true)).toBe(320 + 7 * 128);
     expect(attackRowY('spellcast', true) + ATTACK.size).toBe(SHEET.h);
+  });
+});
+
+describe('weapons kept in hand through a cast (BATTLE_VISUALS_PLAN B5)', () => {
+  const URLS = Object.fromEntries((Object.values(manifest) as { f: string }[][]).flat().map((p) => [p.f, p.f]));
+  it('a wizard with a quarterstaff has front staff layers to hold during casts; no weapon, none', () => {
+    const withStaff = [...Array(12).keys()].map((n) => lpcRecipe({ raceId: 'human', classId: 'wizard', weaponId: 'quarterstaff', seed: `s${n}` })!).find((r) => r.items.some((i) => i.item === 'weapon:Gnarled staff') && recipeWeaponFrontLayers(r, URLS).length);
+    expect(withStaff, 'some wizard figure holds the gnarled staff').toBeTruthy();
+    expect(recipeWeaponFrontLayers(lpcRecipe({ raceId: 'human', classId: 'wizard', seed: 'x' })!, URLS)).toEqual([]);
   });
 });

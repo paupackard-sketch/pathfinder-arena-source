@@ -17,6 +17,7 @@ import { CreatureToken, creatureFor } from './creatureFigures';
 import type { AttackAnim } from './lpcRecipe';
 import type { Cue } from '../engine/combat';
 import { BattleFx, type FxMode } from './BattleFx';
+import { weaponGlow } from './battleEffects';
 import { useLpcFigure } from './lpcCompose';
 import type { Combatant } from '../engine/combat';
 import { startZoom, zoomLevels } from './camera';
@@ -217,7 +218,7 @@ function MissWhiff({ x, y }: { x: number; y: number }) {
   );
 }
 
-function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st }: { c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number; cueNow?: Cue; hitKey?: number; st: BattleState }) {
+function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st, fx = 'full' }: { c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number; cueNow?: Cue; hitKey?: number; st: BattleState; fx?: FxMode }) {
   const sh = c.sheet;
   const weaponId = c.sb.weapons.find((w) => w.key === c.wielded)?.weaponId;
   const mine = useLpcFigure(own && sh && !c.monster ? { raceId: sh.raceId, classId: sh.classId, armorId: sh.armor?.id, shieldId: sh.shield?.id, weaponId, seed: sh.id } : null);
@@ -228,7 +229,19 @@ function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st 
   const own_ = mine?.attack ?? 'slash';
   const kind: AttackAnim | undefined = !cueNow || cueNow.kind === 'item' ? undefined : cueNow.kind === 'cast' ? 'spellcast' : cueNow.kind === 'melee' ? (own_ === 'shoot' ? 'slash' : own_) : own_ === 'slash' ? 'thrust' : own_;
   const act: FigureAct | undefined = cueNow && kind ? { key: cueNow.id, kind, at: cueNow.target ? st.combatants[cueNow.target]?.pos : undefined } : undefined;
-  return <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} act={act} hitKey={hitKey} />;
+  const token = <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} act={act} hitKey={hitKey} />;
+  // B5: a magic weapon glows: a soft rim of its colour round the figure and motes drifting up at the weapon side
+  const glow = fx === 'off' || down ? undefined : weaponGlow(c);
+  if (!glow) return token;
+  const side = c.team === 'B' ? -1 : 1, motes = Math.min(5, 1 + glow.level);
+  return (
+    <g className={`weapon-glow wg-${glow.source}`} style={{ ['--wg' as string]: glow.colour }}>
+      <g style={{ filter: `drop-shadow(0 0 1px ${glow.colour}) drop-shadow(0 0 ${2 + glow.level}px ${glow.colour})` }}>{token}</g>
+      {fx === 'full' && Array.from({ length: motes }, (_, i) => (
+        <rect key={i} className="wg-mote" x={cx + side * (10 + (i % 3) * 5) * s - 1} y={footY - (22 + (i * 7) % 18) * s} width={3} height={3} fill={glow.colour} style={{ animationDelay: `${(i * 0.37).toFixed(2)}s` }} />
+      ))}
+    </g>
+  );
 }
 
 export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1, hover, fx = 'full' }: {
@@ -538,7 +551,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
               {crit ? <CreatureToken kind={crit} pos={c.pos} team={c.team} n={n} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} bottom={footY + 2} cell={CELL}
                 act={cueNow[c.id] ? { key: cueNow[c.id].id, kind: 'slash', at: cueNow[c.id].target ? st.combatants[cueNow[c.id].target!]?.pos : undefined } : undefined} hitKey={hitKeys[c.id]} />
-              : <g style={lpcFig && behind.has(c.id) ? { filter: `drop-shadow(1px 0 0 ${ring}) drop-shadow(-1px 0 0 ${ring}) drop-shadow(0 -1px 0 ${ring})` } : undefined}><FighterFigure c={c} fig={lpcFig!} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} /></g>}
+              : <g style={lpcFig && behind.has(c.id) ? { filter: `drop-shadow(1px 0 0 ${ring}) drop-shadow(-1px 0 0 ${ring}) drop-shadow(0 -1px 0 ${ring})` } : undefined}><FighterFigure c={c} fig={lpcFig!} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} fx={fx} /></g>}
               {/* the figure is taller than its square: an invisible box over head and body so a click there picks this figure, not the square above */}
               {lpcFig && <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58 * n} width={n * CELL - 8} height={PAD + (c.pos.y + n) * CELL - (footY - 58 * n)} fill="transparent" pointerEvents="all"
                 onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />}
@@ -726,13 +739,14 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
       {actorMenu && st.combatants[actor] && (() => {
         // counter-scale so the menu keeps its CSS size at every zoom; flip to the left / upwards near the edges
         const c = st.combatants[actor], n = footprint(c.sb.size), k = 1 / (scale || 1);
-        const w = (168 * actorMenuCols + 4 * (actorMenuCols - 1)) * k, h = (actorMenuCols > 1 ? 300 : 190) * k;
+        const menuW = 168 * actorMenuCols + 4 * (actorMenuCols - 1) + (actorMenuCols === 3 ? 56 : 0); // B4: the cards window is wider
+        const w = menuW * k, h = (actorMenuCols > 1 ? 300 : 190) * k;
         const right = PAD + (c.pos.x + n) * CELL + 6 * k, left = PAD + c.pos.x * CELL - 6 * k - w;
         const x = right + w <= W ? right : Math.max(0, left);
         const y = Math.max(-EXTRA, Math.min(PAD + c.pos.y * CELL - 10 * k, H - h));
         return (
           <foreignObject x={x} y={y} width={w} height={h} className="actor-menu-fo">
-            <div className="actor-menu-wrap" style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: 168 * actorMenuCols + 4 * (actorMenuCols - 1) }}
+            <div className="actor-menu-wrap" style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: menuW }}
               onClick={(e) => e.stopPropagation()} onMouseMove={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}>
               {actorMenu}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { act, createBattle, type BattleState, type Cue } from '../engine/combat';
 import { SPELLS } from '../engine/data/spells';
 import type { CharacterSheet, Pos } from '../engine/types';
-import { flightLook, fxFor, fxLength, spellLook } from './battleEffects';
+import { flightLook, fxFor, fxLength, spellLook, weaponGlow } from './battleEffects';
 
 const A: Pos = { x: 2, y: 2 }, B: Pos = { x: 6, y: 2 };
 const posOf = (id: string) => (id === 'a' ? A : id === 'b' ? B : undefined);
@@ -82,5 +82,19 @@ describe('engine cues carry what was used (display only)', () => {
     const st = duel(sheet({}));
     const s2 = act(st, { type: 'attack', target: 'g2', weapon: st.combatants.g1.wielded });
     expect(s2.cues!.at(-1)).toMatchObject({ kind: 'ranged', use: 'longbow', target: 'g2' });
+  });
+});
+
+describe('magic weapons glow (BATTLE_VISUALS_PLAN B5)', () => {
+  const fighter = (name: string, effects: { mods: { target: string; value: number }[] }[] = [], kind = 'melee') =>
+    ({ wielded: 'w0', effects, sb: { weapons: [{ key: 'w0', name, weaponId: 'longsword', kind }] } }) as unknown as import('../engine/combat').Combatant;
+  it('a plain weapon does not glow; a +N weapon glows pale blue by its bonus', () => {
+    expect(weaponGlow(fighter('Longsword'))).toBeUndefined();
+    expect(weaponGlow(fighter('+2 Longsword'))).toMatchObject({ level: 2, source: 'weapon' });
+  });
+  it('Magic Weapon or the arcane pool glows violet, at the higher bonus', () => {
+    expect(weaponGlow(fighter('Longsword', [{ mods: [{ target: 'weaponEnh', value: 1 }] }]))).toMatchObject({ level: 1, source: 'magic' });
+    expect(weaponGlow(fighter('+2 Longsword', [{ mods: [{ target: 'weaponEnhPool', value: 2 }] }]))).toMatchObject({ level: 2, source: 'magic' });
+    expect(weaponGlow(fighter('Longbow', [{ mods: [{ target: 'weaponEnhPool', value: 2 }] }], 'ranged'))).toBeUndefined(); // the pool is melee only
   });
 });

@@ -36,6 +36,24 @@ export function recipeFrontLayers(r: LpcRecipe, urls: Record<string, string> = P
 /** The rows where the shield faces the viewer: walking down and right, and every attack facing right (y and height, px). */
 export const FRONT_ROWS = [{ y: 128, h: 64 }, { y: 192, h: 64 }, ...ATTACK.kinds.map((k) => ({ y: attackRowY(k, true), h: ATTACK.size }))];
 
+/** B5: weapon parts with no cast drawing (the wizard's gnarled staff): their front layers (z 100 and up), so the figure
+ *  can keep holding the weapon as it stands while walking, instead of it vanishing during a cast. */
+export function recipeWeaponFrontLayers(r: LpcRecipe, urls: Record<string, string> = PART_URL): string[] {
+  return r.items.filter((it) => it.item.startsWith('weapon:')).flatMap((it) => (PARTS[partKey(r, it)] ?? []).filter((p) => p.z >= 100).map((p) => urls[p.f]).filter(Boolean));
+}
+/** Copies the standing frame (walk frame 0, facing left and right) into each empty cast frame of one weapon layer. */
+function holdThroughCast(g: CanvasRenderingContext2D, im: HTMLImageElement) {
+  const probe = document.createElement('canvas'); probe.width = ATTACK.size * ATTACK.frames.spellcast; probe.height = ATTACK.size * 2;
+  const pg = probe.getContext('2d'); if (!pg) return;
+  pg.drawImage(im, 0, attackRowY('spellcast', false), probe.width, probe.height, 0, 0, probe.width, probe.height);
+  const d = pg.getImageData(0, 0, probe.width, probe.height).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i]) return; // it has its own cast drawing
+  for (const right of [false, true]) {
+    const sy = right ? 192 : 64, ty = attackRowY('spellcast', right);
+    for (let f = 0; f < ATTACK.frames.spellcast; f++) g.drawImage(im, 0, sy, 64, 64, f * ATTACK.size + 32, ty + 32, 64, 64);
+  }
+}
+
 /** A recipe can be drawn when its body and head parts exist (other missing parts are just left out). */
 export function recipeDrawable(r: LpcRecipe): boolean {
   return r.items.slice(0, 2).every((it) => (PARTS[partKey(r, it)] ?? []).length > 0);
@@ -53,7 +71,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   return p;
 }
 export function composeRecipe(r: LpcRecipe): Promise<string | null> {
-  const layers = recipeLayers(r), front = recipeFrontLayers(r), key = layers.join('\n');
+  const layers = recipeLayers(r), front = recipeFrontLayers(r), held = recipeWeaponFrontLayers(r), key = layers.join('\n');
   let p = cache.get(key);
   if (!p) {
     p = (async () => {
@@ -64,6 +82,7 @@ export function composeRecipe(r: LpcRecipe): Promise<string | null> {
       g.imageSmoothingEnabled = false;
       for (const im of ims) g.drawImage(im, 0, 0);
       for (const im of await Promise.all(front.map(loadImage))) for (const row of FRONT_ROWS) g.drawImage(im, 0, row.y, W, row.h, 0, row.y, W, row.h);
+      for (const im of await Promise.all(held.map(loadImage))) holdThroughCast(g, im);
       const blob = await new Promise<Blob | null>((res) => cv.toBlob(res));
       return blob ? URL.createObjectURL(blob) : cv.toDataURL();
     })().catch(() => null);

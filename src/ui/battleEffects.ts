@@ -4,7 +4,7 @@
 // glow, a buff shimmer, an enchantment swirl, clouds, glue, potion bubbles, a slash streak). Picked from the spell's own
 // data (damage energy, effect kind, area, attack, school), the weapon and the item, so every spell gets one.
 // Pure: no DOM; BattleFx.tsx draws the parts.
-import type { Cue } from '../engine/combat';
+import type { Combatant, Cue } from '../engine/combat';
 import type { Pos } from '../engine/types';
 import { SPELLS, type SpellDef } from '../engine/data/spells';
 
@@ -205,4 +205,22 @@ export function waves(squares: Pos[]): number[] {
   if (squares.length < 2) return squares.map(() => 0);
   const mx = squares.reduce((t, s) => t + s.x, 0) / squares.length, my = squares.reduce((t, s) => t + s.y, 0) / squares.length;
   return squares.map((s) => Math.round(Math.hypot(s.x - mx, s.y - my) * 45));
+}
+
+// ---------------- B5: magic weapons glow ----------------
+
+/** How a fighter's weapon in hand glows: its own enhancement (+1 to +5, pale blue) or a spell or arcane pool on it
+ *  (Magic Weapon, the magus's pool: violet, which wins when both apply). Undefined for a plain weapon or none. */
+export interface WeaponGlow { level: number; colour: string; source: 'weapon' | 'magic' }
+export function weaponGlow(c: Combatant): WeaponGlow | undefined {
+  const p = c.sb.weapons.find((w) => w.key === c.wielded);
+  if (!p || p.natural || p.weaponId === 'unarmed') return undefined;
+  const own = +(/^\+(\d)/.exec(p.name)?.[1] ?? 0);
+  let spell = 0;
+  for (const e of c.effects) for (const m of e.mods ?? []) {
+    if (m.target === 'weaponEnh' || (m.target === 'weaponEnhPool' && p.kind === 'melee')) spell = Math.max(spell, m.value);
+  }
+  if (spell > 0) return { level: Math.min(5, Math.max(own, spell)), colour: '#c08aff', source: 'magic' };
+  if (own > 0) return { level: own, colour: '#9fdcff', source: 'weapon' };
+  return undefined;
 }

@@ -398,3 +398,35 @@ body.skin16 .actor-menu button:hover:not(:disabled), body.skin16 .actor-menu but
   border-image: none; background: rgba(255, 255, 255, 0.16); border-color: #f4f6ff;
 }
 body.skin16 .actor-menu button.again { background: rgba(255, 240, 160, 0.12); border-color: #c89a2a; }
+
+/* ---------- BATTLE_VISUALS_PLAN B4: battle windows ---------- */
+/* command menu, third window: icon | name | cost chip (every skin; the old flex row let the cost overlap the name) */
+.actor-menu-row > .actor-menu.am-cards { width: 224px; }
+.actor-menu button.am-card { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 2px 6px; flex-wrap: nowrap; }
+.am-card .am-icon { width: 20px; height: 20px; display: grid; place-items: center; overflow: hidden; }
+.am-card .am-icon img { display: block; }
+.am-card .am-icon .am-art { object-fit: cover; border-radius: 2px; }
+.am-card .am-icon .spell-icon { box-shadow: 0 0 0 1px var(--school, #6a6f8a); }
+.am-card .am-label { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.2; }
+.am-card .am-cost { font: 10px/1 var(--pixel-font, monospace); padding: 2px 4px; border-radius: 2px; background: #00000055; color: #d8dcf0; white-space: nowrap; }
+.am-cost.cost-full { color: #ffb08a; } .am-cost.cost-swift, .am-cost.cost-free { color: #9fe0a8; } .am-cost.cost-move, .am-cost.cost-5-ft { color: #9fd0ff; }
+.am-card small { grid-column: 2 / -1; }
+/* small HP bars: turn strip and message windows */
+.ini-hp, .mw-hpbar { display: block; height: 4px; background: #00000099; border: 1px solid #00000099; overflow: hidden; }
+.ini-hp { width: 64px; margin-top: 1px; }
+.mw-hpbar { flex-basis: 100%; height: 5px; margin: 1px 0 3px; }
+.ini-hp i, .mw-hpbar i { display: block; height: 100%; transition: width 0.4s ease-out; background: #58d860; box-shadow: inset 0 1px 0 #ffffff55; }
+.ini-hp i.mid, .mw-hpbar i.mid { background: #e8c040; } .ini-hp i.low, .mw-hpbar i.low { background: #e85040; }
+.mw-name { flex-wrap: wrap; }
+/* 16-bit skin: the battle's short texts in the pixel font; the log and long descriptions stay in Inter */
+body.skin16 :is(.mw-window, .ini-name, .initiative .init, .tn, .uc-name, .uc-tag, .uc-stats, .uc-cond, .fc-box, .fc-big, .prompt-pill, .arena-plate, .key-hints, .tile-info, .actor-menu button, .actor-menu small, .uc-head .small) {
+  font-family: var(--pixel-font); letter-spacing: 0.02em;
+}
+body.skin16 .mw-window { font-weight: 500; font-size: 14px; }
+body.skin16 .fc-big { font-weight: 700; font-size: 30px; text-shadow: 2px 2px 0 #06081c; }
+body.skin16 .unit-card { border: 8px solid transparent; border-image: url('./skin/panel16.png') 5 / 8px / 0 stretch; border-radius: 0; background: linear-gradient(180deg, #2a44c0 0%, #101a62 100%); text-shadow: 1px 1px 0 #06081c; }
+body.skin16 .uc-bar { height: 8px; border-radius: 0; border: 1px solid #06081c; background: #06081c; }
+body.skin16 .uc-bar i { background: repeating-linear-gradient(90deg, #58d860 0 5px, #3aa848 5px 6px); }
+body.skin16 .uc-bar i.foe { background: repeating-linear-gradient(90deg, #e86848 0 5px, #b84030 5px 6px); }
+body.skin16 .initiative li.now { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 0 0 1px #f4f6ff; }
+body.skin16 .uc-tag, body.skin16 .uc-cond { border-radius: 2px; }

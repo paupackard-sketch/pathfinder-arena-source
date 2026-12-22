@@ -1,7 +1,7 @@
 // Retro message windows (white-bordered blue panels) and the pixel victory scene.
 // Everything here is drawn in code: no image assets.
 import { useEffect, useRef, useState } from 'react';
-import { hpForViewer, isConscious, isDead, type BattleState, type Combatant, type LogEntry, type Pop } from '../engine/combat';
+import { hpBarForViewer, hpForViewer, isConscious, isDead, type BattleState, type Combatant, type LogEntry, type Pop } from '../engine/combat';
 import { SPRITES, palette } from './sprites';
 import { attackRowY } from './lpcCompose';
 import { summarizeTarget, type PopTone } from './popups';
@@ -86,6 +86,11 @@ export function useFrameQueue(st: BattleState, msPerFrame: number): Frame | null
 
 const KIND_CLASS: Record<string, string> = { hits: 'mw-dmg', save: 'mw-heal', fail: 'mw-down', ineffective: 'mw-info', dmg: 'mw-dmg', crit: 'mw-crit', miss: 'mw-miss', heal: 'mw-heal', down: 'mw-down', status: 'mw-status', info: 'mw-info', aoo: 'mw-aoo', action: 'mw-info', head: '' };
 
+/** B4: a segmented HP bar under a name in the message windows (green, then yellow, then red). */
+function HpBar({ f }: { f: number }) {
+  return <span className="mw-hpbar" aria-hidden><i className={f > 0.5 ? 'ok' : f > 0.25 ? 'mid' : 'low'} style={{ width: `${Math.max(0, Math.min(1, f)) * 100}%` }} /></span>;
+}
+
 export function MessageBar({ st, frame }: { st: BattleState; frame: Frame | null }) {
   const humans = Object.values(st.combatants).filter((c) => c.controller === 'human' && !c.companionOf);
   const myTeam = humans[0]?.team ?? 'A';
@@ -95,7 +100,7 @@ export function MessageBar({ st, frame }: { st: BattleState; frame: Frame | null
   return (
     <div className="mw-bar" aria-live="polite">
       <div className="mw-window mw-foes">
-        {foes.map((c) => <div key={c.id} className={`mw-name ${isConscious(c) ? '' : 'mw-out'}`}>{c.sb.name}{isDead(c) ? ' ☠' : !isConscious(c) ? ' ✕' : ''}<span className="mw-hp">{hpForViewer(st, c)}</span></div>)}
+        {foes.map((c) => <div key={c.id} className={`mw-name ${isConscious(c) ? '' : 'mw-out'}`}>{c.sb.name}{isDead(c) ? ' ☠' : !isConscious(c) ? ' ✕' : ''}<span className="mw-hp">{hpForViewer(st, c)}</span><HpBar f={hpBarForViewer(st, c)} /></div>)}
       </div>
       <div className="mw-window mw-msg">
         {frame && (
@@ -115,7 +120,7 @@ export function MessageBar({ st, frame }: { st: BattleState; frame: Frame | null
       <div className="mw-window mw-party">
         {party.map((c) => (
           <div key={c.id} className={`mw-name ${isConscious(c) ? '' : 'mw-out'}`}>
-            {c.sb.name}<span className="mw-hp">HP {Math.max(c.hp, -99)}/{c.sb.hpMax}</span>
+            {c.sb.name}<span className="mw-hp">HP {Math.max(c.hp, -99)}/{c.sb.hpMax}</span><HpBar f={hpBarForViewer(st, c)} />
           </div>
         ))}
       </div>
