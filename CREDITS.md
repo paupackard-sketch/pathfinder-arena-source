@@ -19,6 +19,13 @@ cut out and composed into one map by `tools/make-hub-map.cjs` (layout in `src/ui
 per-artist lists ship next to the pictures: `assets/generated/hub/LPC-Tile-Atlas-Attribution.txt` and
 `LPC-Tile-Atlas2-Attribution.txt`. Originals in the Shared Library (`art/lpc-tile-atlas/`).
 
+Added 2026-12-22 (HUB_PLAN H3): the Temple of Athena, the south gate, the pottery, tables and stools are cut from
+"LPC compatible Ancient Greek Architecture" by TheraHedwig, CC-BY-SA 3.0 / GPL 3.0 / OGA-BY 3.0,
+https://opengameart.org/content/lpc-compatible-ancient-greek-architecture. Changed: pieces cut out (the roof cut
+along its slope) and composed into the same map picture. Attribution next to the pictures:
+`assets/generated/hub/LPC-Ancient-Greek-Architecture-Attribution.txt`. Original in the Shared Library
+(`art/lpc-ancient-architecture/`).
+
 ## Menu font (`src/ui/fonts/PixelifySans.ttf`, VISUAL_PLAN P7, added 2026-12-22)
 
 "Pixelify Sans" by Stefie Justprince (The Pixelify Sans Project Authors), from Google Fonts

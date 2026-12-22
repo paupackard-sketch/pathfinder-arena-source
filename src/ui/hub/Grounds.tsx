@@ -14,6 +14,12 @@ import bgUrl from '../../../assets/generated/hub/grounds.png?url';
 import frontUrl from '../../../assets/generated/hub/grounds-front.png?url';
 
 const T = GROUNDS.tile, W = GROUNDS.cols * T, H = GROUNDS.rows * T;
+/** The camera (H3): a 28x20-square window that follows the walker, Chrono Trigger style, kept inside the map. */
+const VW = Math.min(W, 28 * T), VH = Math.min(H, 20 * T);
+const camAt = (c: Cell): [number, number] => [
+  Math.max(0, Math.min(W - VW, c[0] * T + T / 2 - VW / 2)),
+  Math.max(0, Math.min(H - VH, c[1] * T + T / 2 - VH / 2)),
+];
 const STEP_MS = 150;
 const TYPE_MS = 18;
 /** Where a figure's frame goes in its square: centred, feet on the square; small folk (gnomes, goblins, the imp) at 0.8. */
@@ -137,7 +143,8 @@ export function Grounds({ sheet, onOpen }: { sheet: CharacterSheet; onOpen: (o: 
 
   const cellOf = (e: React.MouseEvent<SVGSVGElement>): Cell => {
     const r = e.currentTarget.getBoundingClientRect();
-    return [Math.floor(((e.clientX - r.left) / r.width) * W / T), Math.floor(((e.clientY - r.top) / r.height) * H / T)];
+    const [cx, cy] = camAt(posRef.current);
+    return [Math.floor((cx + ((e.clientX - r.left) / r.width) * VW) / T), Math.floor((cy + ((e.clientY - r.top) / r.height) * VH) / T)];
   };
   const click = (e: React.MouseEvent<SVGSVGElement>) => {
     if (dialog) return;
@@ -161,13 +168,15 @@ export function Grounds({ sheet, onOpen }: { sheet: CharacterSheet; onOpen: (o: 
     const dx = pos[0] - p.at[0], dy = pos[1] - p.at[1];
     return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy < 0 ? 'up' : 'down';
   };
+  const [camX, camY] = camAt(pos);
   const behind = PEOPLE.filter((p) => p.at[1] <= pos[1]), before = PEOPLE.filter((p) => p.at[1] > pos[1]);
   return (
     <section className="panel grounds">
       <div className="grounds-view">
-        <svg viewBox={`0 0 ${W} ${H}`} className="grounds-map" onClick={click}
+        <svg viewBox={`0 0 ${VW} ${VH}`} className="grounds-map" onClick={click}
           onMouseMove={(e) => { const [x, y] = cellOf(e); setHover(placeClicked(x, y) ?? null); }} onMouseLeave={() => setHover(null)}
           role="img" aria-label="The colosseum grounds">
+          <g style={{ transform: `translate(${-camX}px, ${-camY}px)`, transition: `transform ${STEP_MS}ms linear` }}>
           <image href={bgUrl} width={W} height={H} style={{ imageRendering: 'pixelated' }} />
           {behind.map((p) => <PersonFigure key={p.id} p={p} facing={faceMe(p)} />)}
           <g style={{ transform: `translate(${pos[0] * T + wx}px, ${pos[1] * T + wy}px)`, transition: `transform ${STEP_MS}ms linear` }}>
@@ -176,11 +185,12 @@ export function Grounds({ sheet, onOpen }: { sheet: CharacterSheet; onOpen: (o: 
           {before.map((p) => <PersonFigure key={p.id} p={p} facing={faceMe(p)} />)}
           <image href={frontUrl} width={W} height={H} style={{ imageRendering: 'pixelated' }} pointerEvents="none" />
           {hover?.area && (
-            <text className="grounds-label" x={(hover.area[0] + hover.area[2] / 2) * T} y={Math.max(14, hover.area[1] * T + 14)} textAnchor="middle">{hover.name}</text>
+            <text className="grounds-label" x={(hover.area[0] + hover.area[2] / 2) * T} y={Math.max(camY + 14, hover.area[1] * T + 14)} textAnchor="middle">{hover.name}</text>
           )}
+          </g>
         </svg>
         {dialog && (
-          <div className="panel grounds-dialog" role="dialog" aria-label={dialog.name}>
+          <div className={'panel grounds-dialog' + (pos[1] * T - camY > VH / 2 ? ' top' : '')} role="dialog" aria-label={dialog.name}>
             <h3>{dialog.name}</h3>
             {talk ? (
               <div className="grounds-talk" onClick={() => setShown(talk.line.length)}>

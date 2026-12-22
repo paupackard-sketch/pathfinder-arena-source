@@ -1,7 +1,7 @@
 // The people of the colosseum grounds (HUB_PLAN H2). Names and roles come from the forum's colosseum lore (Introduction
 // thread 198067 and the narrative thread 197497): Fonjo the imp at the gladiator gate, Socket and Gearing (the "Oil
 // brothers", two gnomes) at the ticket booth, the feywild goblins who keep the market, a drill master in the training
-// yard and a priestess at Athena's shrine. Their look is our own: LPC figures built from generator parts like the
+// yard and a priestess at Athena's temple (east of the colosseum since H3). Their look is our own: LPC figures built from generator parts like the
 // fighters' (lpcRecipe.ts), baked with the other parts (tools/lpc-parts-list.ts lists these recipes too).
 // Pure data: no DOM, so tests and the bake tool can use it.
 import type { LpcItem, LpcRecipe } from '../lpcRecipe';
@@ -45,7 +45,7 @@ export const PEOPLE: Person[] = [
     ],
   },
   {
-    id: 'socket', name: 'Socket', place: 'booth', at: [10, 16], face: 'down',
+    id: 'socket', name: 'Socket', place: 'booth', at: [21, 24], face: 'down',
     recipe: recipe('male', 'light', 'carrot', 'Human Male', [
       ...human('male', 'light'),
       { item: 'nose:Big nose', color: 'light' }, { item: 'ears:Big ears', color: 'light' },
@@ -60,7 +60,7 @@ export const PEOPLE: Person[] = [
     ],
   },
   {
-    id: 'gearing', name: 'Gearing', place: 'booth', at: [11, 16], face: 'down',
+    id: 'gearing', name: 'Gearing', place: 'booth', at: [22, 24], face: 'down',
     recipe: recipe('male', 'amber', 'gray', 'Human Male', [
       ...human('male', 'amber'),
       { item: 'nose:Big nose', color: 'amber' }, { item: 'ears:Big ears', color: 'amber' },
@@ -104,7 +104,7 @@ export const PEOPLE: Person[] = [
     ],
   },
   {
-    id: 'priestess', name: 'Priestess of Athena', place: 'temple', at: [1, 10], face: 'right',
+    id: 'priestess', name: 'Priestess of Athena', place: 'temple', at: [32, 11], face: 'right',
     recipe: recipe('female', 'olive', 'black', 'Human Female', [
       ...human('female', 'olive'),
       { item: 'clothes:Robe', variant: 'white' },

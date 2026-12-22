@@ -707,6 +707,7 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .grounds-map { display: block; width: 100%; max-width: 1344px; margin: 0 auto; image-rendering: pixelated; cursor: pointer; background: #1a1626; }
 .grounds-label { fill: #fff; font: 700 13px var(--pixel-font, Inter, sans-serif); paint-order: stroke; stroke: #06081c; stroke-width: 3px; pointer-events: none; }
 .grounds-dialog { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(560px, 92%); z-index: 3; }
+.grounds-dialog.top { bottom: auto; top: 12px; } /* H3: the walker is in the lower half: talk at the top */
 .grounds-dialog p { margin: 0 0 8px; }
 .grounds-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .grounds-hint { margin: 6px 2px 0; }

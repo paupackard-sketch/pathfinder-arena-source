@@ -73,6 +73,19 @@ describe('walkable grounds (HUB_PLAN H1)', () => {
     });
   });
 
+  it('H3: the temple of Athena stands east of the colosseum, the south gate has a way through, casters have their corner', () => {
+    expect([GROUNDS.cols, GROUNDS.rows]).toEqual([40, 28]);
+    expect(placeClicked(33, 3)?.id).toBe('temple');
+    expect(isFree(solid, 33, 5)).toBe(false); // inside the temple
+    expect(placeAt(34, 11)?.id).toBe('temple');
+    expect(isFree(solid, 11, 26)).toBe(false); // the gate's columns
+    expect(isFree(solid, 17, 26)).toBe(false);
+    for (let x = 12; x <= 15; x++) expect(isFree(solid, x, 26), 'gate ' + x).toBe(true);
+    expect(placeAt(13, 27)?.id).toBe('exit');
+    expect(GROUNDS.places.find((p) => p.id === 'corner')?.opens?.map((o) => o.to)).toEqual(['train']);
+    expect(placeAt(20, 25)?.id).toBe('booth');
+  });
+
   describe('people (H2)', () => {
     it('each stands on a square that is free without them, belongs to a known place and blocks the way', () => {
       const bare = solidGrid(GROUNDS, []);

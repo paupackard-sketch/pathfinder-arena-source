@@ -1,0 +1,5 @@
+Colosseum grounds (Pathfinder Arena, HUB_PLAN H3): the Temple of Athena, the south gate, the pottery, tables and
+stools are cut from "LPC compatible Ancient Greek Architecture" by TheraHedwig.
+Licence: CC-BY-SA 3.0 / GPL 3.0 / OGA-BY 3.0 (used here under CC-BY-SA 3.0 / GPL 3.0).
+Source: https://opengameart.org/content/lpc-compatible-ancient-greek-architecture
+Changed: pieces cut out and composed into one map picture by tools/make-hub-map.cjs (layout in src/ui/hub/grounds.json).
