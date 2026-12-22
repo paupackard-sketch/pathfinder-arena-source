@@ -1037,3 +1037,136 @@ head/ears/big/adult/walk.png
 		- https://opengameart.org/content/lpc-base-character-expressions
 		- http://opengameart.org/content/lpc-clothing-updates
 
+head/ears/long/adult/walk.png
+	- Note: adapted to v3 base by bluecarrot16; expanded to other animations and child by JaidynReiman
+	- Licenses:
+		- OGA-BY 3.0
+		- GPL 3.0
+		- CC-BY-SA 3.0
+	- Authors:
+		- JaidynReiman
+		- bluecarrot16
+		- Nila122
+	- Links:
+		- https://opengameart.org/content/lpc-long-ears
+		- http://opengameart.org/content/lpc-clothing-updates
+
+body/tail/lizard/adult/fg/walk.png
+	- Note: edited for v3 bases and recolored by bluecarrot16, additional animations added by JaidynReiman
+	- Licenses:
+		- OGA-BY 3.0
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- Nila122
+		- bluecarrot16
+		- JaidynReiman
+	- Links:
+		- https://opengameart.org/content/drakes-and-lizardfolk
+
+body/wings/pixie/transparent/fg/walk/pixie.png
+	- Note: In dedication to my grandmother, Sharon Rowe
+	- Licenses:
+		- OGA-BY 4.0
+		- CC-BY-SA 4.0
+	- Authors:
+		- The Foreman
+	- Links:
+		- https://opengameart.org/content/lpc-fairy-wings
+
+torso/clothes/vest/male/walk/green_striped.png
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- bluecarrot16
+		- Thane Brimhall (pennomi)
+		- laetissima
+		- Stephen Challener (Redshrike)
+		- Johannes Sjölund (wulax)
+	- Links:
+		- https://opengameart.org/content/lpc-2-characters
+		- https://opengameart.org/content/lpc-gentleman
+		- https://opengameart.org/content/lpc-pirates
+
+hat/formal/bowler/adult/walk/base_brown.png
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- bluecarrot16
+	- Links:
+		- https://opengameart.org/content/lpc-gentleman
+		- https://opengameart.org/content/lpc-expanded-hats-facial-helmets
+
+torso/clothes/longsleeve/longsleeve2_buttoned/male/walk.png
+	- Note: original by ElizaWy; spellcast/thrust/shoot/hurt/male adapted from original by JaidynReiman
+	- Licenses:
+		- OGA-BY 3.0
+	- Authors:
+		- ElizaWy
+		- JaidynReiman
+		- Stephen Challener (Redshrike)
+		- Johannes Sjölund (wulax)
+	- Links:
+		- http://opengameart.org/content/lpc-revised-character-basics
+		- https://github.com/ElizaWy/LPC/tree/main/Characters/Clothing
+		- https://opengameart.org/content/lpc-expanded-sit-run-jump-more
+		- https://opengameart.org/content/lpc-expanded-simple-shirts
+
+beards/beard/basic/walk.png
+	- Note: Original by Nemisys, repositioning by JaidynReiman.
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- JaidynReiman
+		- Carlo Enrico Victoria (Nemisys)
+	- Links:
+		- https://opengameart.org/content/lpc-white-beard
+
+head/heads/goblin/adult/walk.png
+	- Note: original goblin by Redshrike, commisioned by William.Thomsponj; modular head extracted and enlarged by bluecarrot16
+	- Licenses:
+		- OGA-BY 3.0
+		- CC-BY 4.0
+		- GPL 2.0
+		- GPL 3.0
+	- Authors:
+		- bluecarrot16
+		- Stephen Challener (Redshrike)
+		- William.Thomsponj
+	- Links:
+		- https://opengameart.org/content/lpc-goblin
+		- https://opengameart.org/content/lpc-folk
+
+torso/aprons/apron/male/walk/leather.png
+	- Licenses:
+		- OGA-BY 3.0
+		- CC-BY-SA 3.0
+		- GPL 2.0
+		- GPL 3.0
+	- Authors:
+		- Nila122
+	- Links:
+		- https://opengameart.org/content/lpc-aprons
+
+torso/clothes/robe/female/walk/white.png
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- Luke Mehl
+	- Links:
+		- https://opengameart.org/content/female-mage-clothing-set
+
+hat/formal/tiara/adult/walk/tiara_gold.png
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- Luke Mehl
+	- Links:
+		- https://opengameart.org/content/female-mage-clothing-set
+		- https://opengameart.org/content/lpc-expanded-hats-facial-helmets
+

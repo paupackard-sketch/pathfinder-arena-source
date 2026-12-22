@@ -1,6 +1,7 @@
 // The walkable colosseum grounds (HUB_PLAN H1), logic only: the map data from grounds.json (also read by tools/make-hub-map.cjs,
 // which bakes the picture), which squares are solid, the places you can walk up to, and paths between squares.
 import data from './grounds.json';
+import { PEOPLE, type Person } from './people';
 
 export type Cell = [number, number];
 /** What a place opens: a campaign view (with a heading to scroll to), or a special action. */
@@ -26,11 +27,25 @@ export const GROUNDS = data as unknown as GroundsMap;
 
 const inRect = (r: readonly number[], x: number, y: number) => x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3];
 
-/** solid[y][x]: true where nobody can stand (dark facade, buildings, props' footprints, off the map). */
-export function solidGrid(m: GroundsMap = GROUNDS): boolean[][] {
+/** solid[y][x]: true where nobody can stand (dark facade, buildings, props' footprints, the people (H2), off the map). */
+export function solidGrid(m: GroundsMap = GROUNDS, people: Person[] = PEOPLE): boolean[][] {
   const g = m.ground.map((row) => [...row].map((ch) => m.solidGround.includes(ch)));
   for (const p of m.props) if (p.solid) for (let y = p.solid[1]; y < p.solid[1] + p.solid[3]; y++) for (let x = p.solid[0]; x < p.solid[0] + p.solid[2]; x++) if (g[y]?.[x] !== undefined) g[y][x] = true;
+  for (const p of people) if (g[p.at[1]]?.[p.at[0]] !== undefined) g[p.at[1]][p.at[0]] = true;
   return g;
+}
+
+/** The person standing on a square. */
+export function personAt(x: number, y: number, people: Person[] = PEOPLE): Person | undefined {
+  return people.find((p) => p.at[0] === x && p.at[1] === y);
+}
+
+/** What someone says the n-th time you talk at a place: its people take turns, each going through their lines. */
+export function greeting(placeId: string, n: number, people: Person[] = PEOPLE): { person: Person; line: string } | null {
+  const here = people.filter((p) => p.place === placeId);
+  if (!here.length) return null;
+  const person = here[n % here.length];
+  return { person, line: person.lines[Math.floor(n / here.length) % person.lines.length] };
 }
 
 export function isFree(solid: boolean[][], x: number, y: number): boolean {
@@ -41,9 +56,10 @@ export function isFree(solid: boolean[][], x: number, y: number): boolean {
 export function placeAt(x: number, y: number, m: GroundsMap = GROUNDS): Place | undefined {
   return m.places.find((p) => inRect(p.zone, x, y));
 }
-/** The place a click on this square means: its zone first, then its area. */
+/** The place a click on this square means: its zone first, then a person standing there, then its area. */
 export function placeClicked(x: number, y: number, m: GroundsMap = GROUNDS): Place | undefined {
-  return placeAt(x, y, m) ?? m.places.find((p) => p.area && inRect(p.area, x, y));
+  const who = personAt(x, y);
+  return placeAt(x, y, m) ?? (who && m.places.find((p) => p.id === who.place)) ?? m.places.find((p) => p.area && inRect(p.area, x, y));
 }
 
 const STEPS: Cell[] = [[0, -1], [1, 0], [0, 1], [-1, 0]];

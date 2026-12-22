@@ -710,3 +710,9 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .grounds-dialog p { margin: 0 0 8px; }
 .grounds-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .grounds-hint { margin: 6px 2px 0; }
+/* H2: the people's greetings, with the speaker's face; the untyped rest keeps its space (no jumping text) */
+.grounds-talk { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.grounds-portrait { flex: none; image-rendering: pixelated; background: rgba(0, 0, 0, 0.25); border: 2px solid currentColor; border-radius: 4px; }
+.grounds-talk p { margin: 0 0 8px; min-height: 3.2em; }
+.grounds-speaker { font-family: var(--pixel-font, inherit); }
+.grounds-rest { visibility: hidden; }

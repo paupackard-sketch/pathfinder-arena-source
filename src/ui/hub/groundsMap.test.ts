@@ -1,7 +1,10 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { GROUNDS, POS_KEY, isFree, loadPos, pathTo, pathToPlace, placeAt, placeClicked, solidGrid, type Cell } from './groundsMap';
+import { GROUNDS, POS_KEY, greeting, isFree, loadPos, pathTo, pathToPlace, personAt, placeAt, placeClicked, solidGrid, type Cell } from './groundsMap';
+import { PEOPLE } from './people';
+import { partKey } from '../lpcRecipe';
+import manifest from '../../../assets/generated/sprites/lpc-parts/manifest.json';
 import raw from './grounds.json';
 
 const solid = solidGrid();
@@ -67,6 +70,46 @@ describe('walkable grounds (HUB_PLAN H1)', () => {
       expect(loadPos(solid)).toEqual([13, 8]);
       localStorage.setItem(POS_KEY, JSON.stringify([13, 2]));
       expect(loadPos(solid)).toEqual(GROUNDS.start);
+    });
+  });
+
+  describe('people (H2)', () => {
+    it('each stands on a square that is free without them, belongs to a known place and blocks the way', () => {
+      const bare = solidGrid(GROUNDS, []);
+      for (const p of PEOPLE) {
+        expect(isFree(bare, ...p.at), p.id).toBe(true);
+        expect(GROUNDS.places.some((q) => q.id === p.place), p.id).toBe(true);
+        expect(isFree(solid, ...p.at), p.id).toBe(false);
+        expect(personAt(...p.at)?.id).toBe(p.id);
+      }
+      expect(new Set(PEOPLE.map((p) => p.at.join(','))).size).toBe(PEOPLE.length);
+    });
+
+    it('you can walk up to every person, and a click on them picks their place', () => {
+      for (const p of PEOPLE) {
+        const next = (x: number, y: number) => Math.abs(x - p.at[0]) + Math.abs(y - p.at[1]) === 1;
+        const route = pathTo(solid, GROUNDS.start, next);
+        const end = route.length ? route[route.length - 1] : GROUNDS.start;
+        expect(next(...end), p.id).toBe(true);
+        expect(placeClicked(...p.at)?.id, p.id).toBe(p.place);
+      }
+    });
+
+    it('greets in turn: people at a place take turns, each going through their lines', () => {
+      const booth = PEOPLE.filter((p) => p.place === 'booth');
+      expect(booth.length).toBe(2);
+      expect(greeting('booth', 0)?.person.id).toBe(booth[0].id);
+      expect(greeting('booth', 1)?.person.id).toBe(booth[1].id);
+      expect(greeting('booth', 2)?.line).toBe(booth[0].lines[1]);
+      const fonjo = PEOPLE.find((p) => p.id === 'fonjo')!;
+      expect(greeting('gate', fonjo.lines.length)?.line).toBe(fonjo.lines[0]);
+      expect(greeting('cell', 0)).toBeNull();
+      for (const p of PEOPLE) expect(p.lines.length, p.id).toBeGreaterThan(0);
+    });
+
+    it('every part of their figures is baked', () => {
+      const parts = manifest as Record<string, unknown[]>;
+      for (const p of PEOPLE) for (const it of p.recipe.items) expect(parts[partKey(p.recipe, it)]?.length, p.id + ' ' + it.item).toBeGreaterThan(0);
     });
   });
 

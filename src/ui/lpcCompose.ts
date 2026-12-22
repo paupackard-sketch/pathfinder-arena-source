@@ -75,7 +75,10 @@ export function composeRecipe(r: LpcRecipe): Promise<string | null> {
 /** The fighter's own figure: {href, small} once it is drawn, null while loading or when it has no recipe (use the class sheet). */
 export interface OwnFigure { href: string; small: boolean; attack: AttackAnim }
 export function useLpcFigure(input: FigureInput | null): OwnFigure | null {
-  const r = input ? lpcRecipe(input) : null;
+  return useRecipeFigure(input ? lpcRecipe(input) : null);
+}
+/** Any recipe's figure (the fighters', or the people of the grounds, hub/people.ts): null while loading or not drawable. */
+export function useRecipeFigure(r: LpcRecipe | null): OwnFigure | null {
   const ok = !!r && recipeDrawable(r);
   const sig = ok ? recipeLayers(r!).join('\n') : '';
   const [href, setHref] = useState<{ sig: string; url: string } | null>(null);

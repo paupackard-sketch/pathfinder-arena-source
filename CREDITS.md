@@ -2209,6 +2209,7 @@ weapon/sword/rapier/walk/rapier.png
 Added 2026-12-21 (VISUAL_PLAN P1). Each fighter's map figure is put together in the browser from these part images: single layers of the
 Universal LPC Spritesheet Character Generator (https://github.com/LiberatedPixelCup/Universal-LPC-Spritesheet-Character-Generator), each drawn
 alone in one colour, recoloured toward the game's palette and cropped to the walk and hurt rows (**changed versions** of the originals).
+The people of the colosseum grounds (HUB_PLAN H2, 2026-12-22: Fonjo, Socket and Gearing, the goblin vendor, the drill master, the priestess) are built from the same parts; Fonjo's red skin is our own colour ramp.
 Same licences as the figures above (CC-BY-SA 3.0 / GPL 3.0 / OGA-BY 3.0, some CC-BY or CC0, per entry below); the game is shared under GPL 3.0.
 Credits of every layer used (also in `assets/generated/sprites/lpc-parts/credits.txt`):
 
@@ -2534,36 +2535,6 @@ weapon/blunt/waraxe/behind/walk/waraxe.png
 		- Sander Frenken (castelonia)
 	- Links:
 		- https://opengameart.org/content/lpc-medieval-weapons
-
-tools/axe/male/walk.png
-	- Note: original by bluecarrot16, color reduced by JaidynReiman
-	- Licenses:
-		- OGA-BY-3.0
-		- CC-BY 4.0
-		- CC-BY-SA 3.0+
-		- GPL 2.0+
-	- Authors:
-		- bluecarrot16
-		- JaidynReiman
-		- Pierre Vigier (pvigier)
-		- Tuomo Untinen (reemax)
-	- Links:
-		- https://opengameart.org/content/lpc-hand-tools
-
-tools/hammer/male/walk.png
-	- Note: original by bluecarrot16, color reduced by JaidynReiman
-	- Licenses:
-		- OGA-BY-3.0
-		- CC-BY 4.0
-		- CC-BY-SA 3.0+
-		- GPL 2.0+
-	- Authors:
-		- bluecarrot16
-		- JaidynReiman
-		- Pierre Vigier (pvigier)
-		- Tuomo Untinen (reemax)
-	- Links:
-		- https://opengameart.org/content/lpc-hand-tools
 
 weapon/blunt/mace/walk/mace.png
 	- Licenses:
@@ -2956,36 +2927,6 @@ arms/armour/plate/thin/walk.png
 		- https://opengameart.org/content/lpc-combat-armor-for-women
 		- http://opengameart.org/content/lpc-clothing-updates
 
-tools/axe/thin/walk.png
-	- Note: original by bluecarrot16, color reduced by JaidynReiman
-	- Licenses:
-		- OGA-BY-3.0
-		- CC-BY 4.0
-		- CC-BY-SA 3.0+
-		- GPL 2.0+
-	- Authors:
-		- bluecarrot16
-		- JaidynReiman
-		- Pierre Vigier (pvigier)
-		- Tuomo Untinen (reemax)
-	- Links:
-		- https://opengameart.org/content/lpc-hand-tools
-
-tools/hammer/thin/walk.png
-	- Note: original by bluecarrot16, color reduced by JaidynReiman
-	- Licenses:
-		- OGA-BY-3.0
-		- CC-BY 4.0
-		- CC-BY-SA 3.0+
-		- GPL 2.0+
-	- Authors:
-		- bluecarrot16
-		- JaidynReiman
-		- Pierre Vigier (pvigier)
-		- Tuomo Untinen (reemax)
-	- Links:
-		- https://opengameart.org/content/lpc-hand-tools
-
 weapon/magic/gnarled/universal/foreground/walk/medium.png
 	- Licenses:
 		- OGA-BY 3.0+
@@ -3311,5 +3252,138 @@ head/ears/big/adult/walk.png
 	- Links:
 		- https://opengameart.org/content/lpc-base-character-expressions
 		- http://opengameart.org/content/lpc-clothing-updates
+
+head/ears/long/adult/walk.png
+	- Note: adapted to v3 base by bluecarrot16; expanded to other animations and child by JaidynReiman
+	- Licenses:
+		- OGA-BY 3.0
+		- GPL 3.0
+		- CC-BY-SA 3.0
+	- Authors:
+		- JaidynReiman
+		- bluecarrot16
+		- Nila122
+	- Links:
+		- https://opengameart.org/content/lpc-long-ears
+		- http://opengameart.org/content/lpc-clothing-updates
+
+body/tail/lizard/adult/fg/walk.png
+	- Note: edited for v3 bases and recolored by bluecarrot16, additional animations added by JaidynReiman
+	- Licenses:
+		- OGA-BY 3.0
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- Nila122
+		- bluecarrot16
+		- JaidynReiman
+	- Links:
+		- https://opengameart.org/content/drakes-and-lizardfolk
+
+body/wings/pixie/transparent/fg/walk/pixie.png
+	- Note: In dedication to my grandmother, Sharon Rowe
+	- Licenses:
+		- OGA-BY 4.0
+		- CC-BY-SA 4.0
+	- Authors:
+		- The Foreman
+	- Links:
+		- https://opengameart.org/content/lpc-fairy-wings
+
+torso/clothes/vest/male/walk/green_striped.png
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- bluecarrot16
+		- Thane Brimhall (pennomi)
+		- laetissima
+		- Stephen Challener (Redshrike)
+		- Johannes Sjölund (wulax)
+	- Links:
+		- https://opengameart.org/content/lpc-2-characters
+		- https://opengameart.org/content/lpc-gentleman
+		- https://opengameart.org/content/lpc-pirates
+
+hat/formal/bowler/adult/walk/base_brown.png
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- bluecarrot16
+	- Links:
+		- https://opengameart.org/content/lpc-gentleman
+		- https://opengameart.org/content/lpc-expanded-hats-facial-helmets
+
+torso/clothes/longsleeve/longsleeve2_buttoned/male/walk.png
+	- Note: original by ElizaWy; spellcast/thrust/shoot/hurt/male adapted from original by JaidynReiman
+	- Licenses:
+		- OGA-BY 3.0
+	- Authors:
+		- ElizaWy
+		- JaidynReiman
+		- Stephen Challener (Redshrike)
+		- Johannes Sjölund (wulax)
+	- Links:
+		- http://opengameart.org/content/lpc-revised-character-basics
+		- https://github.com/ElizaWy/LPC/tree/main/Characters/Clothing
+		- https://opengameart.org/content/lpc-expanded-sit-run-jump-more
+		- https://opengameart.org/content/lpc-expanded-simple-shirts
+
+beards/beard/basic/walk.png
+	- Note: Original by Nemisys, repositioning by JaidynReiman.
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- JaidynReiman
+		- Carlo Enrico Victoria (Nemisys)
+	- Links:
+		- https://opengameart.org/content/lpc-white-beard
+
+head/heads/goblin/adult/walk.png
+	- Note: original goblin by Redshrike, commisioned by William.Thomsponj; modular head extracted and enlarged by bluecarrot16
+	- Licenses:
+		- OGA-BY 3.0
+		- CC-BY 4.0
+		- GPL 2.0
+		- GPL 3.0
+	- Authors:
+		- bluecarrot16
+		- Stephen Challener (Redshrike)
+		- William.Thomsponj
+	- Links:
+		- https://opengameart.org/content/lpc-goblin
+		- https://opengameart.org/content/lpc-folk
+
+torso/aprons/apron/male/walk/leather.png
+	- Licenses:
+		- OGA-BY 3.0
+		- CC-BY-SA 3.0
+		- GPL 2.0
+		- GPL 3.0
+	- Authors:
+		- Nila122
+	- Links:
+		- https://opengameart.org/content/lpc-aprons
+
+torso/clothes/robe/female/walk/white.png
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- Luke Mehl
+	- Links:
+		- https://opengameart.org/content/female-mage-clothing-set
+
+hat/formal/tiara/adult/walk/tiara_gold.png
+	- Licenses:
+		- CC-BY-SA 3.0
+		- GPL 3.0
+	- Authors:
+		- Luke Mehl
+	- Links:
+		- https://opengameart.org/content/female-mage-clothing-set
+		- https://opengameart.org/content/lpc-expanded-hats-facial-helmets
 ```
 <!-- end lpc-parts credits -->
