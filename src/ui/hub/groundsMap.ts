@@ -43,6 +43,11 @@ export function personAt(x: number, y: number, people: Person[] = PEOPLE): Perso
   return people.find((p) => p.at[0] === x && p.at[1] === y);
 }
 
+/** A person's place: the grounds place they belong to, or (H8, place 'self:' + id) a place of their own around them. */
+export function personPlace(p: Person, m: GroundsMap = GROUNDS): Place {
+  return m.places.find((q) => q.id === p.place) ?? { id: p.place, name: p.name, zone: [p.at[0] - 1, p.at[1] - 1, 3, 3], area: [p.at[0], p.at[1] - 1, 1, 2] };
+}
+
 /** What someone says the n-th time you talk at a place: its people take turns, each going through their lines. */
 export function greeting(placeId: string, n: number, people: Person[] = PEOPLE): { person: Person; line: string } | null {
   const here = people.filter((p) => p.place === placeId);
@@ -62,7 +67,7 @@ export function placeAt(x: number, y: number, m: GroundsMap = GROUNDS): Place | 
 /** The place a click on this square means: its zone first, then a person standing there, then its area. */
 export function placeClicked(x: number, y: number, m: GroundsMap = GROUNDS): Place | undefined {
   const who = personAt(x, y);
-  return placeAt(x, y, m) ?? (who && m.places.find((p) => p.id === who.place)) ?? m.places.find((p) => p.area && inRect(p.area, x, y));
+  return placeAt(x, y, m) ?? (who && personPlace(who, m)) ?? m.places.find((p) => p.area && inRect(p.area, x, y));
 }
 
 const STEPS: Cell[] = [[0, -1], [1, 0], [0, 1], [-1, 0]];

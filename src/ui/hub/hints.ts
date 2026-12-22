@@ -85,6 +85,19 @@ export const TIPS: Record<string, string[]> = {
   fan3: [
     '"Archers love the wide arenas. In a cramped room, the swordsmen catch them fast. Pick your ground, gladiator!"',
   ],
+  // H8: the people from the forum lore who give sidequests
+  nettle: [
+    '"Tiny is seven squares by six. Nowhere to run, nowhere to shoot from. Bring a blade."',
+    '"Night or day, it is all the same inside the pockets. The clock out here only changes who is watching."',
+  ],
+  cleaner: [
+    '"Every pocket is scrubbed after every bout: no oil, no glue, no smoke left over for the next one. You start clean, every time."',
+    '"Tanglefoot bags! Reflex save or glued to the floor. Horrible to scrape off. Very effective."',
+  ],
+  aeogan: [
+    '"A potion of mage armor lasts an hour. My patrons\' favourite gladiators drink one before the bout, as a pre-buff."',
+    '"House rule of the Gallery: one may speak of what a gladiator has done, never of what they should do."',
+  ],
 };
 
 /** Hints about your hero right now, most urgent first (empty when there is nothing to say). */

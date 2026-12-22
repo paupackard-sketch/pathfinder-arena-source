@@ -91,7 +91,7 @@ describe('walkable grounds (HUB_PLAN H1)', () => {
       const bare = solidGrid(GROUNDS, []);
       for (const p of PEOPLE) {
         expect(isFree(bare, ...p.at), p.id).toBe(true);
-        expect(GROUNDS.places.some((q) => q.id === p.place), p.id).toBe(true);
+        expect(GROUNDS.places.some((q) => q.id === p.place) || p.place === 'self:' + p.id, p.id).toBe(true); // H8: a place of their own
         expect(isFree(solid, ...p.at), p.id).toBe(false);
         expect(personAt(...p.at)?.id).toBe(p.id);
       }

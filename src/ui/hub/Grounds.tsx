@@ -6,6 +6,10 @@
 // H5 (touches.ts): marble statues of the champions from the saves on this computer flank the Hall of Honor door, the
 // tavern's scrying screen shows your last bout, and the label over a door says what it opens.
 // H7 (hints.ts): everyone mixes hints in with their greetings, some about your hero right now (marked as hints).
+// H8 (quests.ts): sidequests. People with a task for you have a "!" over their head (a "?" when you can hand one in); they
+// offer it when you talk to them (once each visit), and the tasks you took are in the quest log (the 📜 button, or Q).
+// Three people from the forum lore came with H8: the forlorn goblin at the main entrance, a goblin cleaner by the
+// gladiator gate and Aeogan Tessavia, host of the Gallery, by the tavern.
 // The picture is baked by tools/make-hub-map.cjs from LPC Tile Atlas 1 and 2 (CC-BY-SA 3.0 / GPL 3.0).
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { CharacterSheet } from '../../engine/types';
@@ -16,11 +20,13 @@ import { LpcFrame, lpcFigureFor, type Facing } from '../lpcFigures';
 import { useLpcFigure, useRecipeFigure } from '../lpcCompose';
 import { useGamepad } from '../gamepad';
 import { loadSettings } from '../settings';
-import { GROUNDS, greeting, loadPos, pathTo, pathToPlace, personAt, placeAt, placeClicked, savePos, solidGrid, isFree, type Cell, type Place, type PlaceOpen } from './groundsMap';
+import { GROUNDS, greeting, loadPos, pathTo, pathToPlace, personAt, personPlace, placeAt, placeClicked, savePos, solidGrid, isFree, type Cell, type Place, type PlaceOpen } from './groundsMap';
 import { PEOPLE, type Person } from './people';
 import { LIGHTS, TIME_LOOK, initWalkers, stepWalkers, timeOfDay, walkerAt, walkerCell, walkersFor, type TimeOfDay, type WalkerDef, type WalkerState } from './life';
 import { PLINTHS, hallText, plaqueText, screenResult, signText, tavernText, type Champion } from './touches';
 import { HINT, linesFor, type HintState } from './hints';
+import { rewardText, type LogEntry, type QuestDef } from './quests';
+import { CONSUMABLES } from '../../engine/data/consumables';
 import bgUrl from '../../../assets/generated/hub/grounds.png?url';
 import frontUrl from '../../../assets/generated/hub/grounds-front.png?url';
 import lionUrl from '../../../assets/generated/sprites/creatures/lion.png?url';
@@ -45,13 +51,33 @@ const TIME_ICON: Record<TimeOfDay, string> = { morning: '🌅', afternoon: '☀�
 
 /** Someone who can talk in the talk window: one of the people, or a walker. */
 interface Speaker { id: string; name: string; recipe: LpcRecipe }
+/** H8: what the people have for you (from the campaign state, quests.ts), and the quest log. */
+export interface QuestInfo {
+  byGiver: Record<string, { q: QuestDef; state: 'offered' | 'active' | 'complete' } | null>;
+  log: LogEntry[];
+  level: number;
+}
+/** A task in the talk window: on offer, ready to hand over (a "bring" task), taken just now, or handed in just now. */
+type TalkQuest = { q: QuestDef; kind: 'offer' | 'give' | 'taken' | 'done'; reward?: string };
 
 /** One of the people, standing at their square (drawn from their recipe; nothing until it is composed). */
-function PersonFigure({ p, facing }: { p: Person; facing?: Facing }) {
+function PersonFigure({ p, facing, anim = 0, mark }: { p: Person; facing?: Facing; anim?: number; mark?: '!' | '?' }) {
   const fig = useRecipeFigure(p.recipe);
   if (!fig) return null;
   const s = figScale(fig.small), [ox, oy] = figOff(s);
-  return <LpcFrame fig="fighter" href={fig.href} facing={facing ?? p.face} frame={0} x={p.at[0] * T + ox} y={p.at[1] * T + oy} scale={s} />;
+  // H8: the forlorn goblin sweeps the same square, turning side to side, with a little dust
+  const sweepFace: Facing | undefined = p.sweeps && !facing ? (Math.floor(anim / 6) % 2 ? 'left' : 'right') : undefined;
+  return (
+    <g>
+      <LpcFrame fig="fighter" href={fig.href} facing={facing ?? sweepFace ?? p.face} frame={0} x={p.at[0] * T + ox} y={p.at[1] * T + oy} scale={s} />
+      {sweepFace && (
+        <g className="grounds-dust" transform={`translate(${p.at[0] * T + 16 + (sweepFace === 'left' ? -10 : 10)}, ${p.at[1] * T + 30})`}>
+          <circle r={2.5} cx={0} cy={0} /><circle r={2} cx={4} cy={-2} /><circle r={1.5} cx={-3} cy={-3} />
+        </g>
+      )}
+      {mark && <text className={'grounds-mark' + (mark === '?' ? ' ready' : '')} x={p.at[0] * T + 16} y={p.at[1] * T + 34 - 64 * s - 2} textAnchor="middle">{mark}</text>}
+    </g>
+  );
 }
 /** A walker (H4): glides from square to square, walking frames while it moves, sweeping (turning side to side, with a
  *  little dust) at its stops; it fades in when it comes through a gate. */
@@ -145,12 +171,14 @@ const faceToward = (from: Cell, to: Cell): Facing => {
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy < 0 ? 'up' : 'down';
 };
 
-export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = [], hall, hints = null }: {
+export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = [], hall, hints = null, quests = null, onTakeQuest, onClaimQuest }: {
   sheet: CharacterSheet; bouts?: number; onOpen: (o: PlaceOpen) => void;
   /** H5: the champions for the statues, your bout history for the tavern screen, the league's retired greats. */
   champions?: Champion[]; history?: BoutRecord[]; hall?: CampaignState['hall'];
   /** H7: your hero right now, for the hints people give. */
   hints?: HintState | null;
+  /** H8: the sidequests, and taking / handing in a task (changes the campaign). */
+  quests?: QuestInfo | null; onTakeQuest?: (id: string) => void; onClaimQuest?: (id: string) => void;
 }) {
   const solid = useMemo(() => solidGrid(), []);
   const [pos, setPos] = useState<Cell>(() => loadPos(solid));
@@ -158,7 +186,10 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
   const [walking, setWalking] = useState(false);
   const [tick, setTick] = useState(0);
   const [dialog, setDialog] = useState<Place | null>(null);
-  const [talk, setTalk] = useState<{ person: Speaker; line: string } | null>(null);
+  const [talk, setTalk] = useState<{ person: Speaker; line: string; quest?: TalkQuest } | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
+  /** H8: who has offered a task this visit (each offers once a visit; later talks are greetings until you take it). */
+  const offered = useRef<Set<string>>(new Set());
   const [shown, setShown] = useState(0);
   const talks = useRef<Record<string, number>>({});
   const [hover, setHover] = useState<Place | null>(null);
@@ -210,7 +241,9 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
   }, [walking, pos]);
 
   /** H7: the people's lines with their hints (the ones about your hero first, each time you come back to the grounds). */
-  const folk = useMemo(() => PEOPLE.map((p) => ({ ...p, lines: linesFor(p.id, p.lines, hints) })), [hints]);
+  // H8: the forlorn goblin tells you his name (Nettle) once you have done his first task
+  const named = !!quests?.log.some((e) => e.q.id === 'nettle_night' && e.state === 'claimed');
+  const folk = useMemo(() => PEOPLE.map((p) => ({ ...p, name: p.id === 'nettle' && named ? 'Nettle, the forlorn goblin' : p.name, lines: linesFor(p.id, p.lines, hints) })), [hints, named]);
   /** H5: what the Hall of Honor and the tavern say depends on your saves. */
   const sayFor = (p: Place): Place =>
     p.id === 'hall' ? { ...p, say: hallText(champions, hall) }
@@ -224,13 +257,38 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
   const plinthAt = (x: number, y: number) => PLINTHS.findIndex(([px, py]) => px === x && py === y);
   /** Uses a place: a talk window (its people greet you in turn), or straight to its one screen when nobody is there. */
   const use = (place: Place) => {
-    const p = sayFor(place);
+    const own = place.id.startsWith('self:') ? folk.find((f) => f.place === place.id) : undefined;
+    const p = sayFor(own ? { ...place, name: own.name } : place);
     if (p.face) setFacing(p.face);
+    // H8: a task to hand in comes first, then a task on offer (once a visit)
+    for (const who of folk.filter((f) => f.place === p.id)) {
+      const t = quests?.byGiver[who.id];
+      if (!t) continue;
+      if (t.state === 'complete' && t.q.bring) {
+        setTalk({ person: who, line: `"Is that a ${(CONSUMABLES[t.q.bring]?.name ?? t.q.bring).toLowerCase()} you have there? For me?"`, quest: { q: t.q, kind: 'give' } }); setShown(0); setDialog(p); return;
+      }
+      if (t.state === 'complete') { claim(who, t.q); setDialog(p); return; }
+      if (t.state === 'offered' && !offered.current.has(who.id)) {
+        offered.current.add(who.id);
+        setTalk({ person: who, line: t.q.ask, quest: { q: t.q, kind: 'offer' } }); setShown(0); setDialog(p); return;
+      }
+    }
     const n = talks.current[p.id] ?? 0;
     const g = greeting(p.id, n, folk);
     if (g) talks.current[p.id] = n + 1;
     if (!g && !p.say && p.opens?.length === 1) { onOpen(p.opens[0]); return; }
     setTalk(g); setShown(0); setDialog(p);
+  };
+  /** H8: hands a finished task in; the giver thanks you and the reward is shown. */
+  const claim = (who: Speaker, q: QuestDef) => {
+    const reward = rewardText(q.reward, quests?.level ?? 1);
+    onClaimQuest?.(q.id);
+    setTalk({ person: who, line: q.thanks, quest: { q, kind: 'done', reward } }); setShown(0);
+  };
+  const take = () => {
+    if (!talk?.quest) return;
+    onTakeQuest?.(talk.quest.q.id);
+    setTalk({ ...talk, line: '"Good. Off you go, then."', quest: { ...talk.quest, kind: 'taken' } }); setShown(0);
   };
   /** Talks to a walker (H4): it stops, turns to you and says its next line. */
   const chat = (w: WalkerDef) => {
@@ -240,6 +298,8 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
     setTalk({ person: w, line: lines[n % lines.length] }); setShown(0);
     setDialog({ id: key, name: w.name, zone: [0, 0, 0, 0] });
   };
+  /** The latest use() (the click-path timer below is set up once, and must not keep the first render's people and tasks). */
+  const useNow = useRef(use); useNow.current = use;
   // the greeting types itself out, 16-bit style (Enter or a click shows it all)
   const full = talk?.line.length ?? 0;
   useEffect(() => {
@@ -270,7 +330,7 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
         held.current = 0;
         path.current.shift(); stepTo(next); return;
       }
-      if (goal.current) { const p = goal.current; goal.current = null; use(p); }
+      if (goal.current) { const p = goal.current; goal.current = null; useNow.current(p); }
     }, STEP_MS);
     return () => clearInterval(i);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -278,12 +338,14 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
+      if (logOpen && (e.key === 'Escape' || e.key.toLowerCase() === 'q')) { e.preventDefault(); setLogOpen(false); return; }
       if (dialog) {
         if (e.key === 'Escape') { e.preventDefault(); close(); }
         else if ((e.key === 'Enter' || e.key === ' ') && talk && shown < talk.line.length) { e.preventDefault(); setShown(talk.line.length); }
         return;
       }
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (k === 'q' && quests) { e.preventDefault(); setLogOpen(true); return; }
       const dir = KEY_DIR[k];
       if (dir) {
         e.preventDefault();
@@ -301,13 +363,13 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
         const pk = plinthAt(x + dx, y + dy);
         if (pk >= 0) { e.preventDefault(); use(plinthPlace(pk)); return; }
         const who = personAt(x + dx, y + dy);
-        const p = (who && GROUNDS.places.find((q) => q.id === who.place)) ?? placeAt(x, y);
+        const p = (who && personPlace(who)) ?? placeAt(x, y);
         if (p) { e.preventDefault(); use(p); }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dialog, talk, shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dialog, talk, shown, logOpen, quests]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cellOf = (e: React.MouseEvent<SVGSVGElement>): Cell => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -315,7 +377,7 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
     return [Math.floor((cx + ((e.clientX - r.left) / r.width) * VW) / T), Math.floor((cy + ((e.clientY - r.top) / r.height) * VH) / T)];
   };
   const click = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (dialog) return;
+    if (dialog || logOpen) return;
     const [x, y] = cellOf(e);
     // a walker next to you: talk to it
     const w = walkerOn(x, y), [px, py] = posRef.current;
@@ -340,7 +402,11 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
   // everyone is drawn from the top row down, so whoever stands lower is in front
   const figures: { y: number; el: JSX.Element }[] = [
     ...PLINTHS.map((at, k) => ({ y: at[1] - 0.05, el: <Plinth key={'plinth' + k} at={at} c={champions[k]} /> })),
-    ...PEOPLE.map((p) => ({ y: p.at[1], el: <PersonFigure key={p.id} p={p} facing={faceMe(p.id, p.at)} /> })),
+    ...PEOPLE.map((p) => {
+      const t = quests?.byGiver[p.id];
+      const mark = t?.state === 'complete' ? '?' : t?.state === 'offered' ? '!' : undefined;
+      return { y: p.at[1], el: <PersonFigure key={p.id} p={p} facing={faceMe(p.id, p.at)} anim={anim} mark={mark} /> };
+    }),
     ...defs.flatMap((d, k) => {
       const s = walkers[k];
       if (!s || s.hidden) return [];
@@ -358,6 +424,8 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
   const l = lion.current;
   // a hint line is tagged in the talk window, not read out with its mark
   const hint = !!talk?.line.startsWith(HINT), said = hint ? talk!.line.slice(HINT.length) : talk?.line ?? '';
+  const tq = talk?.quest;
+  const openTasks = quests?.log.filter((e) => e.state !== 'claimed').length ?? 0;
   // the sign over a door (H5): the one under the mouse, or the one you stand at
   const label = hover ?? (here && !dialog ? here : null);
   return (
@@ -393,24 +461,46 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
           </g>
         </svg>
         <div className="grounds-time" title={look.text}>{TIME_ICON[time]} {time[0].toUpperCase() + time.slice(1)}</div>
+        {quests && <button className="grounds-log-btn" onClick={() => setLogOpen((o) => !o)} title="Quest log (Q)">📜 Tasks{openTasks ? ` (${openTasks})` : ''}</button>}
+        {logOpen && quests && (
+          <div className="panel grounds-log" role="dialog" aria-label="Quest log">
+            <h3>📜 Tasks</h3>
+            {!quests.log.length && <p className="small muted">No tasks yet. People with a <b>!</b> over their head have one for you: walk up and talk to them.</p>}
+            <ul>
+              {quests.log.map(({ q, state }) => (
+                <li key={q.id} className={'grounds-log-' + state}>
+                  <b>{q.title}</b> <span className="small muted">from {PEOPLE.find((p) => p.id === q.giver)?.name ?? q.giver}</span>
+                  <span className={'grounds-log-state ' + state}>{state === 'complete' ? 'Done: hand it in' : state === 'active' ? 'In progress' : 'Handed in'}</span>
+                  {state !== 'claimed' && <div className="small">{q.goal} Reward: {rewardText(q.reward, quests.level)}.</div>}
+                </li>
+              ))}
+            </ul>
+            <div className="grounds-choices"><button className="ghost" autoFocus onClick={() => setLogOpen(false)}>Close</button></div>
+          </div>
+        )}
         {dialog && (
           <div className={'panel grounds-dialog' + (pos[1] * T - camY > VH / 2 ? ' top' : '')} role="dialog" aria-label={dialog.name}>
             <h3>{dialog.name}</h3>
             {talk ? (
               <div className="grounds-talk" onClick={() => setShown(talk.line.length)}>
                 <Portrait p={talk.person} />
-                <p><b className="grounds-speaker">{talk.person.name}</b>{hint && <span className="grounds-hint-tag">💡 Hint</span>}<br />{said.slice(0, shown)}<span className="grounds-rest" aria-hidden>{said.slice(shown)}</span></p>
+                <p><b className="grounds-speaker">{talk.person.name}</b>{hint && <span className="grounds-hint-tag">💡 Hint</span>}{tq && <span className="grounds-task-tag">📜 {tq.kind === 'done' ? 'Task done' : 'Task'}: {tq.q.title}</span>}<br />{said.slice(0, shown)}<span className="grounds-rest" aria-hidden>{said.slice(shown)}</span></p>
               </div>
             ) : dialog.say && <p>{dialog.say}</p>}
+            {tq?.kind === 'offer' && <p className="small grounds-task">Task: {tq.q.goal} Reward: {rewardText(tq.q.reward, quests?.level ?? 1)}.</p>}
+            {tq?.kind === 'taken' && <p className="small grounds-task">Added to your tasks (📜, or press Q): {tq.q.goal}</p>}
+            {tq?.kind === 'done' && <p className="small grounds-task">You receive: <b>{tq.reward}</b>.</p>}
             <div className="grounds-choices">
-              {dialog.opens?.map((o) => <button key={o.label} autoFocus={o === dialog.opens![0]} onClick={() => { close(); onOpen(o); }}>{o.label}</button>)}
-              <button className="ghost" autoFocus={!dialog.opens?.length} onClick={close}>Leave</button>
+              {tq?.kind === 'offer' && <button autoFocus onClick={take}>Take the task</button>}
+              {tq?.kind === 'give' && <button autoFocus onClick={() => claim(talk!.person, tq.q)}>Give the {(CONSUMABLES[tq.q.bring!]?.name ?? '').toLowerCase()}</button>}
+              {!tq || tq.kind === 'taken' || tq.kind === 'done' ? dialog.opens?.map((o) => <button key={o.label} autoFocus={o === dialog.opens![0]} onClick={() => { close(); onOpen(o); }}>{o.label}</button>) : null}
+              <button className="ghost" autoFocus={!dialog.opens?.length && !(tq?.kind === 'offer' || tq?.kind === 'give')} onClick={close}>{tq?.kind === 'offer' || tq?.kind === 'give' ? 'Not now' : 'Leave'}</button>
             </div>
           </div>
         )}
       </div>
       <p className="small muted grounds-hint">
-        {here ? <>Here: <b>{here.name}</b>. Press Enter or click it to go in.</> : <>{look.text} Walk with the arrow keys or WASD, or click where to go. Step up to a door or a person and press Enter.</>}
+        {here ? <>Here: <b>{here.name}</b>. Press Enter or click it to go in.</> : <>{look.text} Walk with the arrow keys or WASD, or click where to go. Step up to a door or a person and press Enter.{quests ? ' Q: your tasks.' : ''}</>}
       </p>
     </section>
   );

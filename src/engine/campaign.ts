@@ -125,7 +125,9 @@ export interface LeagueResult { round: number; a: string; b: string; winner: 'a'
 export interface BoutOffer { npcIds: string[]; arenaId: string; lion: boolean; level: number; rematch?: boolean; practice?: boolean; title?: boolean;
   /** The queue's fixed-level slots (user, 2026-12-20): 'same' = an NPC at your level, 'up' = one a level above you. */
   pick?: 'same' | 'up' }
-export interface BoutRecord { round: number; npcs: string[]; arenaId: string; won: boolean | null; xp: number; gold: number; family?: boolean }
+export interface BoutRecord { round: number; npcs: string[]; arenaId: string; won: boolean | null; xp: number; gold: number; family?: boolean;
+  /** H8 sidequests (hub/quests.ts): the lion was released; the opponent's level was above yours. Missing in older records. */
+  lion?: boolean; up?: boolean }
 
 export interface CampaignState {
   /** Save format version (engine/saveFormat.ts SAVE_VERSION); older saves are upgraded on load. */
@@ -491,7 +493,8 @@ export function applyBout(st: CampaignState, offer: BoutOffer, won: boolean | nu
     const n = st.ladder.find((x) => x.id === id);
     if (n) { if (won) n.losses++; else n.wins++; }
   }
-  st.history.unshift({ round: st.bouts + 1, npcs: offer.npcIds.map((id) => st.ladder.find((x) => x.id === id)?.name ?? id), arenaId: offer.arenaId, won, xp: r.xp, gold: r.gold });
+  st.history.unshift({ round: st.bouts + 1, npcs: offer.npcIds.map((id) => st.ladder.find((x) => x.id === id)?.name ?? id), arenaId: offer.arenaId, won, xp: r.xp, gold: r.gold,
+    ...(offer.lion ? { lion: true } : {}), ...(offer.level > before.level ? { up: true } : {}) });
   st.bouts++;
   const lines = [`${won ? 'Victory' : won === null ? 'Draw' : 'Defeat'}: +${r.xp.toLocaleString()} XP, +${r.gold.toLocaleString()} gp.`];
   if (!won) lines.push(`Every bout makes you stronger — you still earned experience and gold. ${LOSS_TIPS[st.bouts % LOSS_TIPS.length]}`);

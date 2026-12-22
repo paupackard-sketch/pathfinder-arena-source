@@ -18,6 +18,8 @@ export interface Person {
   recipe: LpcRecipe;
   /** Greetings: one is shown each time you talk to them, in turn. */
   lines: string[];
+  /** H8: sweeps where they stand (the forlorn goblin). */
+  sweeps?: boolean;
 }
 
 const human = (body: 'male' | 'female', skin: string, head?: string): LpcItem[] => {
@@ -114,6 +116,48 @@ export const PEOPLE: Person[] = [
       '"Athena watches every bout. Fight as if it were your last; she will see to the rest."',
       '"Fall in the arena and you rise again here. That is her bargain with the emperor."',
       '"Through her temple lie the arena pockets: ice, blades, treetops. Choose well, when the time comes."',
+    ],
+  },
+  // H8: people from the forum lore who give sidequests (quests.ts). Each is a place of their own ('self:' + id).
+  {
+    id: 'nettle', name: 'Forlorn goblin', place: 'self:nettle', at: [18, 24], face: 'down', sweeps: true,
+    recipe: recipe('male', 'green', 'black', 'Goblin', [
+      { item: 'body:Body Color', color: 'green' }, { item: 'head:Goblin', color: 'green' },
+      { item: 'clothes:Longsleeve', color: 'gray' }, { item: 'legs:Pants', color: 'brown' }, { item: 'shoes:Basic Boots', color: 'brown' },
+      { item: 'weapon:Simple staff', variant: 'simple' },
+    ], true),
+    lines: [
+      '"Sweep, sweep. The main entrance never stays clean. Nothing does."',
+      '"Socket says I sweep the same square all day. It is a very dirty square."',
+      '"I used to work the lights for the night bouts. Before the lever. Never mind."',
+    ],
+  },
+  {
+    id: 'cleaner', name: 'Goblin cleaner', place: 'self:cleaner', at: [19, 6], face: 'left',
+    recipe: recipe('male', 'green', 'black', 'Goblin', [
+      { item: 'body:Body Color', color: 'green' }, { item: 'head:Goblin', color: 'green' },
+      { item: 'clothes:Longsleeve', color: 'white' }, { item: 'apron:Apron', variant: 'leather' },
+      { item: 'legs:Pants', color: 'brown' }, { item: 'shoes:Basic Boots', color: 'brown' },
+    ], true),
+    lines: [
+      '"Cleanup in Arena 1! A la cuisine! Oh, it\'s you. Win tidily, would you?"',
+      '"We goblins reset every pocket between bouts. Walls up, sand raked, bits swept. Lots of bits."',
+      '"Someone fell off the edge of Wide Enough again. Buckets!"',
+    ],
+  },
+  {
+    id: 'aeogan', name: 'Aeogan Tessavia', place: 'self:aeogan', at: [20, 19], face: 'right',
+    recipe: recipe('male', 'light', 'blonde', 'Human Male', [
+      ...human('male', 'light'),
+      { item: 'ears:Elven ears', color: 'light' },
+      { item: 'clothes:Longsleeve', color: 'white' }, { item: 'vest:Vest', variant: 'green striped' },
+      { item: 'legs:Pants', color: 'black' }, { item: 'shoes:Basic Boots', color: 'black' },
+      { item: 'hair:Parted', color: 'blonde' },
+    ]),
+    lines: [
+      '"Welcome to the Gallery. Crimson curtains, soft chairs, and every bout on the screens, in excruciating detail."',
+      '"My staff and I keep the Gallery night and day: the furniture free of dust, the patrons free of needs."',
+      '"Have a favourite? Cheer them on. Have a rival? Watch their tricks, and take notes."',
     ],
   },
 ];

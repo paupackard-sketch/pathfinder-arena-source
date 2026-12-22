@@ -37,6 +37,8 @@ import { BoutLogs } from './BoutLogs';
 import { Grounds } from './hub/Grounds';
 import { championsOf } from './hub/touches';
 import { hintState } from './hub/hints';
+import { claimQuest, questFor, questLog, takeQuest } from './hub/quests';
+import { PEOPLE } from './hub/people';
 import type { PlaceOpen } from './hub/groundsMap';
 
 type View = 'hub' | 'hero' | 'deck' | 'shop' | 'train' | 'grounds';
@@ -108,7 +110,9 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
         if (book.active) delete slots[book.active];
         onBook({ ...book, active: null, slots });
       }} />}
-      {view === 'grounds' && <Grounds sheet={state.gladiator} bouts={state.bouts} onOpen={openPlace} champions={championsOf(state, family)} history={state.history} hall={state.hall} hints={hintState(state)} />}
+      {view === 'grounds' && <Grounds sheet={state.gladiator} bouts={state.bouts} onOpen={openPlace} champions={championsOf(state, family)} history={state.history} hall={state.hall} hints={hintState(state)}
+        quests={{ byGiver: Object.fromEntries(PEOPLE.map((p) => [p.id, questFor(state, p.id)])), log: questLog(state), level: state.gladiator.level }}
+        onTakeQuest={(id) => mutate((s) => takeQuest(s, id))} onClaimQuest={(id) => mutate((s) => { claimQuest(s, id); })} />}
       {view === 'hero' && <section className="panel"><TraitsLine state={state} onChange={toTraits} /></section>}
       {view === 'hero' && <HeroPage g={state.gladiator} />}
       {view === 'deck' && <DeckView sheet={state.gladiator} />}
