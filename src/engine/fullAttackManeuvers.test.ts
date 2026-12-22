@@ -56,9 +56,33 @@ describe('maneuvers inside a full attack', () => {
   it('a trained AI tripper opens its full attack with a trip', () => {
     const st = duel(1);
     st.combatants.g1.controller = 'ai';
-    const a = nextAiAction(st) as Extract<Action, { type: 'fullAttack' }>;
+    let s = st, a = nextAiAction(s);
+    for (let i = 0; i < 4 && a.type === 'toggle'; i++) { s = act(s, a); a = nextAiAction(s); } // free toggles first
+    a = a as Extract<Action, { type: 'fullAttack' }>;
     expect(a.type).toBe('fullAttack');
     expect(a.maneuvers).toEqual([{ at: 0, maneuver: 'trip' }]);
+  });
+  it('"AoOs: trip" makes an attack of opportunity a trip, and a tripped mover stops', () => {
+    for (let seed = 1; seed < 40; seed++) {
+      const st = duel(seed);
+      st.combatants.g1.toggles.aooTrip = true;
+      st.turnIdx = st.order.indexOf('g2');
+      st.turn = { actorId: 'g2', standard: true, move: true, swift: true, movedFt: 0, stepped: false, diagParity: 0, limited: false };
+      const s = act(st, { type: 'move', path: [{ x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 }] });
+      expect(mechOf(s, st.log.length).some((l) => l.startsWith('⚡ Attack of opportunity as a trip'))).toBe(true);
+      if (s.combatants.g2.conditions.some((k) => k.id === 'prone')) { expect(s.combatants.g2.pos).toEqual({ x: 4, y: 3 }); return; }
+      expect(s.combatants.g2.pos).toEqual({ x: 6, y: 3 });
+    }
+    throw new Error('the AoO trip never landed');
+  });
+  it('a trained AI tripper turns on "AoOs: trip"', () => {
+    const st = duel(1);
+    st.combatants.g1.controller = 'ai';
+    st.combatants.g1.toggles.powerAttack = true;
+    const seen: string[] = [];
+    let s = st;
+    for (let i = 0; i < 4; i++) { const a = nextAiAction(s); seen.push(a.type === 'toggle' ? a.key : a.type); if (a.type !== 'toggle') break; s = act(s, a); }
+    expect(seen).toContain('aooTrip');
   });
   it('the menu offers the three swaps as full-attack cards', () => {
     const st = duel(1);

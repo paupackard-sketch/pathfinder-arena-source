@@ -66,7 +66,7 @@ export interface Combatant {
   /** round in which this creature last took a movement AoO against each mover */
   aooVs: Record<string, number>;
   wielded: string; // attack profile key currently in hand
-  toggles: { powerAttack: boolean; combatExpertise: boolean; fightingDefensively: boolean; castDefensively: boolean; spellstrike?: boolean; parry?: boolean; reservoir?: boolean };
+  toggles: { powerAttack: boolean; combatExpertise: boolean; fightingDefensively: boolean; castDefensively: boolean; spellstrike?: boolean; parry?: boolean; reservoir?: boolean; aooTrip?: boolean };
   monster?: MonsterDef;
   /** Grapple link (both creatures carry it). */
   grapple?: { with: string; role: 'grappler' | 'target'; pinned: boolean };
@@ -989,12 +989,23 @@ export function actionBanner(_st: BattleState, a: Action): string | undefined {
 
 /** Resolves AoOs against `mover`. Returns true if the mover fell. */
 export function provoke(st: BattleState, rng: Rng, mover: Combatant, at: Pos, reason: string, forMovement: boolean): { fell: boolean; damage: number } {
-  let damage = 0;
+  let damage = 0, tripped = false;
   for (const e of threateners(st, mover, at, forMovement)) {
     if (!st.settings.autoAoO && e.controller === 'human') continue;
     const p = aooProfile(e)!;
     e.aooLeft--;
     if (forMovement) e.aooVs[mover.id] = st.round;
+    // "AoOs: trip" stance: the AoO is a trip instead (forum council: trip, disarm and sunder may replace any melee
+    // attack, AoOs included). A foe knocked prone while moving stops there.
+    let canTrip = !!e.toggles.aooTrip;
+    if (canTrip) { try { tripCheck(e, mover); } catch { canTrip = false; } }
+    if (canTrip) {
+      pop(st, e, 'Trip!', 'aoo');
+      const down = tripAttempt(st, rng, e, mover, 0, `⚡ Attack of opportunity as a trip: ${aooWhy(e, mover, p, reason, forMovement)}.`);
+      if (!isConscious(mover)) return { fell: true, damage };
+      if (down && forMovement) tripped = true;
+      continue;
+    }
     const at = st.log.length;
     pop(st, e, 'Attack of opportunity!', 'aoo');
     const res = rollAttack(st, rng, e, mover, p, { vsMovement: forMovement, aoo: true }, `AoO (${p.name})`);
@@ -1006,7 +1017,7 @@ export function provoke(st: BattleState, rng: Rng, mover: Combatant, at: Pos, re
     });
     if (!isConscious(mover)) return { fell: true, damage };
   }
-  return { fell: false, damage };
+  return { fell: tripped, damage };
 }
 
 // ======================= actions =======================
@@ -1031,7 +1042,7 @@ export type Action =
   /** Drop a held weapon (free action, no AoO): it lands in your square. */
   | { type: 'drop'; weapon: string }
   | { type: 'coupDeGrace'; target: string; weapon: string }
-  | { type: 'toggle'; key: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir'; value: boolean }
+  | { type: 'toggle'; key: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir' | 'aooTrip'; value: boolean }
   /** bonded: cast through the wizard's bonded object (once a bout, any spellbook spell, no prepared slot). */
   | { type: 'cast'; spell: string; level: number; target?: string; point?: Pos; bonded?: boolean }
   | { type: 'channel' }
@@ -1136,6 +1147,7 @@ export function act(prev: BattleState, a: Action): BattleState {
     case 'toggle': {
       need(a.key !== 'powerAttack' || c.sb.feats.includes('power_attack'), 'You need Power Attack.');
       need(a.key !== 'combatExpertise' || c.sb.feats.includes('combat_expertise'), 'You need Combat Expertise.');
+      need(a.key !== 'aooTrip' || !!aooProfile(c), 'You need a melee weapon or natural attack to trip.');
       c.toggles[a.key] = a.value;
       break;
     }
@@ -2332,7 +2344,7 @@ export function tripCheck(c: Combatant, tgt: Combatant) {
 }
 /** Rolls a trip (provoking first unless Improved Trip). `iter` is the iterative-attack penalty when it replaces a
  *  later attack of a full attack (the maneuver uses that attack's BAB). Returns whether the foe fell. */
-export function tripAttempt(st: BattleState, rng: Rng, c: Combatant, tgt: Combatant, iter = 0): boolean {
+export function tripAttempt(st: BattleState, rng: Rng, c: Combatant, tgt: Combatant, iter = 0, lead?: string): boolean {
   if (!c.sb.flags.improvedTrip) {
     const r = provoke(st, rng, c, c.pos, 'attempting a trip', false);
     if (r.fell) return false;
@@ -2344,7 +2356,7 @@ export function tripAttempt(st: BattleState, rng: Rng, c: Combatant, tgt: Combat
   const roll = rng.die(20);
   const total = roll + cmb;
   const success = roll === 20 || (roll !== 1 && total >= cmd);
-  const mech = [`Trip: d20${fmtB(cmb)} → (${roll}) = ${total} vs CMD ${cmd} ${success ? '✔' : '✘'}`, `  CMB: ${parts.map((x) => `${x.label} ${fmtB(x.value)}`).join(', ')}`];
+  const mech = [...(lead ? [lead] : []), `Trip: d20${fmtB(cmb)} → (${roll}) = ${total} vs CMD ${cmd} ${success ? '✔' : '✘'}`, `  CMB: ${parts.map((x) => `${x.label} ${fmtB(x.value)}`).join(', ')}`];
   if (success) addCond(tgt, 'prone');
   else if (cmd - total >= 10) { addCond(c, 'prone'); mech.push('  Failed by 10 or more: you fall prone.'); }
   pushLog(st, { kind: 'narration', actor: c.id, text: narr.trip(c.sb.name, tgt.sb.name, success, st.log.length), mech, sfx: success ? 'trip' : 'miss' });

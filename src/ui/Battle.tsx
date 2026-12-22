@@ -26,6 +26,7 @@ import { squareLabel } from '../engine/data/arenas';
 import type { Pos } from '../engine/types';
 import type { ManeuverId } from '../engine/maneuvers';
 import type { AttackManeuver } from '../engine/combat';
+import { aooProfile } from '../engine/combat';
 import { interpret } from '../engine/intent';
 import { coach } from '../engine/coach';
 import { MapView, type Overlay } from './MapView';
@@ -1028,7 +1029,7 @@ function Chip({ on, label, title }: { on: boolean; label: string; title?: string
   return <span className={`chip ${on ? 'on' : 'off'}`} title={tip}>{label}{on ? '' : ' · used'}</span>;
 }
 
-function Toggles({ st, onToggle }: { st: BattleState; onToggle: (k: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir', v: boolean) => void }) {
+function Toggles({ st, onToggle }: { st: BattleState; onToggle: (k: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir' | 'aooTrip', v: boolean) => void }) {
   const c = current(st);
   const steps = 1 + Math.floor(c.sb.bab / 4);
   return (
@@ -1038,6 +1039,7 @@ function Toggles({ st, onToggle }: { st: BattleState; onToggle: (k: 'powerAttack
       {c.sb.feats.includes('combat_expertise') && <label className="check small" title={`−${steps} attack, +${steps} dodge AC`}><input type="checkbox" checked={c.toggles.combatExpertise} onChange={(e) => onToggle('combatExpertise', e.target.checked)} /> Combat Expertise</label>}
       {c.sheet?.classId === 'swashbuckler' && <label className="check small" title="Opportune parry: when a foe swings at you in melee, spend 1 panache and an attack of opportunity to parry (decided before their roll). Keeps your last panache point for precise strike unless the blow looks dangerous."><input type="checkbox" checked={c.toggles.parry !== false} onChange={(e) => onToggle('parry', e.target.checked)} /> Auto-parry ({c.panache ?? 0} panache)</label>}
       {c.reservoir !== undefined && <label className="check small" title="Exploiter wizard: when you cast a spell at a foe, spend 1 reservoir point for +1 save DC (or +1 caster level on a damage spell whose dice still grow). +2 with Potent Magic. Off saves the points."><input type="checkbox" checked={c.toggles.reservoir !== false} onChange={(e) => onToggle('reservoir', e.target.checked)} /> Arcane reservoir ({c.reservoir} left)</label>}
+      {c.sb.bab >= 1 && aooProfile(c) && <label className="check small" title={`Your attacks of opportunity become trip attempts (forum council ruling). A foe tripped while moving stops there, prone.${c.sb.flags.improvedTrip ? ' Improved Trip: +2, no AoO back.' : ' Without Improved Trip each attempt provokes an AoO from that foe.'}`}><input type="checkbox" checked={!!c.toggles.aooTrip} onChange={(e) => onToggle('aooTrip', e.target.checked)} /> AoOs: trip</label>}
       <label className="check small" title="−4 attack, +2 dodge AC until your next turn"><input type="checkbox" checked={c.toggles.fightingDefensively} onChange={(e) => onToggle('fightingDefensively', e.target.checked)} /> Fight defensively</label>
     </span>
   );

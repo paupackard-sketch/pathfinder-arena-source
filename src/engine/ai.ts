@@ -359,6 +359,8 @@ function decide(st: BattleState): Action {
     const want = c.ai === 'brute' || c.ai === 'beast' ? true : powerAttackHelps(st, c, target, melee);
     if (c.toggles.powerAttack !== want) return { type: 'toggle', key: 'powerAttack', value: want };
   }
+  // Trained trippers (Improved Trip: no AoO back) make their attacks of opportunity trips.
+  if (smart && c.sb.flags.improvedTrip && !c.toggles.aooTrip && aooProfile(c)) return { type: 'toggle', key: 'aooTrip', value: true };
 
   const canFull = t.standard && t.move && t.movedFt === 0 && !t.limited;
   const wieldedIsMelee = profileOf(c, c.wielded)?.kind === 'melee' || !!c.sb.naturals.length;
