@@ -3,9 +3,14 @@
 // walks there. H2: the people of the grounds (people.ts) stand at their places and greet you in the talk window.
 // H4: life (life.ts): the time of day moves on with every bout (a tint, and lights at the doors after dark), goblins
 // sweep, spectators come and go through the south gate, and the arena lion paces behind the bars of its pen.
+// H5 (touches.ts): marble statues of the champions from the saves on this computer flank the Hall of Honor door, the
+// tavern's scrying screen shows your last bout, and the label over a door says what it opens.
+// H7 (hints.ts): everyone mixes hints in with their greetings, some about your hero right now (marked as hints).
 // The picture is baked by tools/make-hub-map.cjs from LPC Tile Atlas 1 and 2 (CC-BY-SA 3.0 / GPL 3.0).
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { CharacterSheet } from '../../engine/types';
+import type { BoutRecord, CampaignState } from '../../engine/campaign';
+import { ARENAS } from '../../engine/data/arenas';
 import type { LpcRecipe } from '../lpcRecipe';
 import { LpcFrame, lpcFigureFor, type Facing } from '../lpcFigures';
 import { useLpcFigure, useRecipeFigure } from '../lpcCompose';
@@ -14,6 +19,8 @@ import { loadSettings } from '../settings';
 import { GROUNDS, greeting, loadPos, pathTo, pathToPlace, personAt, placeAt, placeClicked, savePos, solidGrid, isFree, type Cell, type Place, type PlaceOpen } from './groundsMap';
 import { PEOPLE, type Person } from './people';
 import { LIGHTS, TIME_LOOK, initWalkers, stepWalkers, timeOfDay, walkerAt, walkerCell, walkersFor, type TimeOfDay, type WalkerDef, type WalkerState } from './life';
+import { PLINTHS, hallText, plaqueText, screenResult, signText, tavernText, type Champion } from './touches';
+import { HINT, linesFor, type HintState } from './hints';
 import bgUrl from '../../../assets/generated/hub/grounds.png?url';
 import frontUrl from '../../../assets/generated/hub/grounds-front.png?url';
 import lionUrl from '../../../assets/generated/sprites/creatures/lion.png?url';
@@ -76,15 +83,58 @@ function Portrait({ p }: { p: Speaker }) {
 
 /** The arena lion (H4), pacing in the dark of its pen behind the bars (the bars are drawn over it, in grounds-front). It
  *  stops and watches you when you come near. Art: "LPC animals 2022" by tapatilorenzo (CC-BY 4.0), as in battle. */
-const LION = { left: 24, right: 72, y: 92, size: 60, speed: 3 };
+// The pen's dark opening in the picture is x 32-95, y 35-160 (the bars' arch). The lion's side view fills its whole 64 px
+// frame, so it is drawn at 48 px on the pen floor and clipped to the opening: at each end it walks into the shadow at the
+// side of the pen instead of over the wall.
+const PEN = { x: 32, y: 34, w: 64, h: 126 };
+const LION = { left: 22, right: 58, y: 114, size: 48, speed: 2 };
 const LION_ROW: Record<Facing, number> = { up: 0, left: 1, down: 2, right: 3 };
 const Lion = memo(function Lion({ x, facing, frame }: { x: number; facing: Facing; frame: number }) {
   return (
-    <svg x={x} y={LION.y} width={LION.size} height={LION.size} viewBox={`${frame * 64} ${LION_ROW[facing] * 64} 64 64`} overflow="hidden" pointerEvents="none" style={{ filter: 'brightness(0.8)' }}>
-      <image href={lionUrl} width={320} height={256} style={{ imageRendering: 'pixelated' }} />
-    </svg>
+    <g clipPath="url(#grounds-pen)" pointerEvents="none">
+      <svg x={x} y={LION.y} width={LION.size} height={LION.size} viewBox={`${frame * 64} ${LION_ROW[facing] * 64} 64 64`} overflow="hidden" style={{ filter: 'brightness(0.8)' }}>
+        <image href={lionUrl} width={320} height={256} style={{ imageRendering: 'pixelated' }} />
+      </svg>
+    </g>
   );
 });
+
+/** A plinth by the Hall of Honor door (H5), with a champion's statue on it: their own figure, in white marble. */
+function Plinth({ at, c }: { at: Cell; c?: Champion }) {
+  const x = at[0] * T, y = at[1] * T;
+  return (
+    <g pointerEvents="none">
+      <rect x={x + 4} y={y + 14} width={24} height={18} fill="#cfc8bb" stroke="#5c5548" strokeWidth={1} />
+      <rect x={x + 2} y={y + 11} width={28} height={5} fill="#ece6da" stroke="#5c5548" strokeWidth={1} />
+      <rect x={x + 9} y={y + 20} width={14} height={6} fill="#b9b1a2" />
+      {c && <StatueFigure c={c} at={at} />}
+    </g>
+  );
+}
+function StatueFigure({ c, at }: { c: Champion; at: Cell }) {
+  const s = c.sheet;
+  const fig = useLpcFigure({ raceId: s.raceId, classId: s.classId, armorId: s.armor?.id, shieldId: s.shield?.id, weaponId: s.weapons?.[0]?.id, seed: s.id });
+  if (!fig) return null;
+  const sc = figScale(fig.small), [ox, oy] = figOff(sc);
+  return (
+    <g style={{ filter: 'grayscale(1) brightness(1.35) contrast(0.8)' }}>
+      <LpcFrame fig="fighter" href={fig.href} facing="down" frame={0} x={at[0] * T + ox} y={at[1] * T + oy - 12} scale={sc} />
+    </g>
+  );
+}
+/** The tavern's scrying screen (H5), by the inn sign: it glows with your last bout's result. */
+const SCREEN_LOOK = { won: ['#ffd75e', 'W'], lost: ['#ff6b5e', 'L'], draw: ['#c9d2ff', 'D'] } as const;
+function ScryingScreen({ result }: { result: 'won' | 'lost' | 'draw' | null }) {
+  if (!result) return null;
+  const [color, glyph] = SCREEN_LOOK[result], x = 25 * T + 2, y = 15.7 * T;
+  return (
+    <g className="grounds-screen" pointerEvents="none">
+      <rect x={x - 3} y={y - 3} width={28} height={20} rx={3} fill="#3a2a1a" />
+      <rect x={x} y={y} width={22} height={14} rx={2} fill="#14306e" stroke={color} strokeWidth={1.5} />
+      <text x={x + 11} y={y + 11} textAnchor="middle" className="grounds-screen-glyph" fill={color}>{glyph}</text>
+    </g>
+  );
+}
 
 const KEY_DIR: Record<string, [number, number, Facing]> = {
   ArrowUp: [0, -1, 'up'], ArrowDown: [0, 1, 'down'], ArrowLeft: [-1, 0, 'left'], ArrowRight: [1, 0, 'right'],
@@ -95,7 +145,13 @@ const faceToward = (from: Cell, to: Cell): Facing => {
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy < 0 ? 'up' : 'down';
 };
 
-export function Grounds({ sheet, bouts = 0, onOpen }: { sheet: CharacterSheet; bouts?: number; onOpen: (o: PlaceOpen) => void }) {
+export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = [], hall, hints = null }: {
+  sheet: CharacterSheet; bouts?: number; onOpen: (o: PlaceOpen) => void;
+  /** H5: the champions for the statues, your bout history for the tavern screen, the league's retired greats. */
+  champions?: Champion[]; history?: BoutRecord[]; hall?: CampaignState['hall'];
+  /** H7: your hero right now, for the hints people give. */
+  hints?: HintState | null;
+}) {
   const solid = useMemo(() => solidGrid(), []);
   const [pos, setPos] = useState<Cell>(() => loadPos(solid));
   const [facing, setFacing] = useState<Facing>('up');
@@ -153,11 +209,25 @@ export function Grounds({ sheet, bouts = 0, onOpen }: { sheet: CharacterSheet; b
     return () => { clearInterval(i); clearTimeout(stop); };
   }, [walking, pos]);
 
+  /** H7: the people's lines with their hints (the ones about your hero first, each time you come back to the grounds). */
+  const folk = useMemo(() => PEOPLE.map((p) => ({ ...p, lines: linesFor(p.id, p.lines, hints) })), [hints]);
+  /** H5: what the Hall of Honor and the tavern say depends on your saves. */
+  const sayFor = (p: Place): Place =>
+    p.id === 'hall' ? { ...p, say: hallText(champions, hall) }
+    : p.id === 'tavern' ? { ...p, say: tavernText(history, (id) => ARENAS[id]?.name ?? id) }
+    : p;
+  /** A plinth as a place you walk up to (from the square below it) and read. */
+  const plinthPlace = (k: number): Place => {
+    const [x, y] = PLINTHS[k], c = champions[k];
+    return { id: 'plinth' + k, name: c ? 'Statue of ' + c.name : 'Empty plinth', zone: [x, y + 1, 1, 1], face: 'up', say: plaqueText(c) };
+  };
+  const plinthAt = (x: number, y: number) => PLINTHS.findIndex(([px, py]) => px === x && py === y);
   /** Uses a place: a talk window (its people greet you in turn), or straight to its one screen when nobody is there. */
-  const use = (p: Place) => {
+  const use = (place: Place) => {
+    const p = sayFor(place);
     if (p.face) setFacing(p.face);
     const n = talks.current[p.id] ?? 0;
-    const g = greeting(p.id, n);
+    const g = greeting(p.id, n, folk);
     if (g) talks.current[p.id] = n + 1;
     if (!g && !p.say && p.opens?.length === 1) { onOpen(p.opens[0]); return; }
     setTalk(g); setShown(0); setDialog(p);
@@ -166,7 +236,8 @@ export function Grounds({ sheet, bouts = 0, onOpen }: { sheet: CharacterSheet; b
   const chat = (w: WalkerDef) => {
     const key = 'walker:' + w.id, n = talks.current[key] ?? 0;
     talks.current[key] = n + 1;
-    setTalk({ person: w, line: w.lines[n % w.lines.length] }); setShown(0);
+    const lines = linesFor(w.id, w.lines, hints);
+    setTalk({ person: w, line: lines[n % lines.length] }); setShown(0);
     setDialog({ id: key, name: w.name, zone: [0, 0, 0, 0] });
   };
   // the greeting types itself out, 16-bit style (Enter or a click shows it all)
@@ -227,6 +298,8 @@ export function Grounds({ sheet, bouts = 0, onOpen }: { sheet: CharacterSheet; b
         const [x, y] = posRef.current, [dx, dy] = AHEAD[facingRef.current];
         const w = walkerOn(x + dx, y + dy);
         if (w) { e.preventDefault(); chat(w); return; }
+        const pk = plinthAt(x + dx, y + dy);
+        if (pk >= 0) { e.preventDefault(); use(plinthPlace(pk)); return; }
         const who = personAt(x + dx, y + dy);
         const p = (who && GROUNDS.places.find((q) => q.id === who.place)) ?? placeAt(x, y);
         if (p) { e.preventDefault(); use(p); }
@@ -247,9 +320,10 @@ export function Grounds({ sheet, bouts = 0, onOpen }: { sheet: CharacterSheet; b
     // a walker next to you: talk to it
     const w = walkerOn(x, y), [px, py] = posRef.current;
     if (w && Math.abs(x - px) + Math.abs(y - py) === 1) { setFacing(faceToward([px, py], [x, y])); chat(w); return; }
-    const p = placeClicked(x, y);
+    const pk = plinthAt(x, y);
+    const p = pk >= 0 ? plinthPlace(pk) : placeClicked(x, y);
     if (p) {
-      const here = placeAt(px, py);
+      const here = pk >= 0 ? (px === x && py === y + 1 ? p : undefined) : placeAt(px, py);
       if (here?.id === p.id) { use(p); return; }
       path.current = pathToPlace(solid, posRef.current, p); goal.current = path.current.length ? p : null;
       return;
@@ -265,6 +339,7 @@ export function Grounds({ sheet, bouts = 0, onOpen }: { sheet: CharacterSheet; b
   const [camX, camY] = camAt(pos);
   // everyone is drawn from the top row down, so whoever stands lower is in front
   const figures: { y: number; el: JSX.Element }[] = [
+    ...PLINTHS.map((at, k) => ({ y: at[1] - 0.05, el: <Plinth key={'plinth' + k} at={at} c={champions[k]} /> })),
     ...PEOPLE.map((p) => ({ y: p.at[1], el: <PersonFigure key={p.id} p={p} facing={faceMe(p.id, p.at)} /> })),
     ...defs.flatMap((d, k) => {
       const s = walkers[k];
@@ -281,13 +356,18 @@ export function Grounds({ sheet, bouts = 0, onOpen }: { sheet: CharacterSheet; b
     },
   ].sort((a, b) => a.y - b.y);
   const l = lion.current;
+  // a hint line is tagged in the talk window, not read out with its mark
+  const hint = !!talk?.line.startsWith(HINT), said = hint ? talk!.line.slice(HINT.length) : talk?.line ?? '';
+  // the sign over a door (H5): the one under the mouse, or the one you stand at
+  const label = hover ?? (here && !dialog ? here : null);
   return (
     <section className="panel grounds">
       <div className="grounds-view">
         <svg viewBox={`0 0 ${VW} ${VH}`} className="grounds-map" onClick={click}
-          onMouseMove={(e) => { const [x, y] = cellOf(e); setHover(placeClicked(x, y) ?? null); }} onMouseLeave={() => setHover(null)}
+          onMouseMove={(e) => { const [x, y] = cellOf(e); const pk = plinthAt(x, y); setHover(pk >= 0 ? { ...plinthPlace(pk), area: [x, y, 1, 1] } : placeClicked(x, y) ?? null); }} onMouseLeave={() => setHover(null)}
           role="img" aria-label={`The colosseum grounds, ${time}`}>
           <defs>
+            <clipPath id="grounds-pen"><rect x={PEN.x} y={PEN.y} width={PEN.w} height={PEN.h} /></clipPath>
             <radialGradient id="grounds-lamp">
               <stop offset="0" stopColor="#ffd27a" stopOpacity={0.9} />
               <stop offset="0.5" stopColor="#ff9a3c" stopOpacity={0.35} />
@@ -299,12 +379,16 @@ export function Grounds({ sheet, bouts = 0, onOpen }: { sheet: CharacterSheet; b
             <Lion x={l.x} facing={l.facing} frame={l.frame} />
             {figures.map((f) => f.el)}
             <image href={frontUrl} width={W} height={H} style={{ imageRendering: 'pixelated' }} pointerEvents="none" />
+            <ScryingScreen result={screenResult(history)} />
             {look.tint && <rect className="grounds-tint" width={W} height={H} fill={look.tint} opacity={look.opacity} pointerEvents="none" />}
             {look.lights && LIGHTS.map(([x, y, r], k) => (
               <circle key={k} className="grounds-light" cx={x * T} cy={y * T} r={r * T} fill="url(#grounds-lamp)" opacity={time === 'night' ? 0.75 : 0.4} pointerEvents="none" />
             ))}
-            {hover?.area && (
-              <text className="grounds-label" x={(hover.area[0] + hover.area[2] / 2) * T} y={Math.max(camY + 14, hover.area[1] * T + 14)} textAnchor="middle">{hover.name}</text>
+            {label?.area && (
+              <text className="grounds-label" x={(label.area[0] + label.area[2] / 2) * T} y={Math.max(camY + 14, label.area[1] * T + 14)} textAnchor="middle">
+                {label.name}
+                {signText(label) && <tspan className="grounds-sign" x={(label.area[0] + label.area[2] / 2) * T} dy={15}>{signText(label)}</tspan>}
+              </text>
             )}
           </g>
         </svg>
@@ -315,7 +399,7 @@ export function Grounds({ sheet, bouts = 0, onOpen }: { sheet: CharacterSheet; b
             {talk ? (
               <div className="grounds-talk" onClick={() => setShown(talk.line.length)}>
                 <Portrait p={talk.person} />
-                <p><b className="grounds-speaker">{talk.person.name}</b><br />{talk.line.slice(0, shown)}<span className="grounds-rest" aria-hidden>{talk.line.slice(shown)}</span></p>
+                <p><b className="grounds-speaker">{talk.person.name}</b>{hint && <span className="grounds-hint-tag">💡 Hint</span>}<br />{said.slice(0, shown)}<span className="grounds-rest" aria-hidden>{said.slice(shown)}</span></p>
               </div>
             ) : dialog.say && <p>{dialog.say}</p>}
             <div className="grounds-choices">

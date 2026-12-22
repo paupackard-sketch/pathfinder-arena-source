@@ -726,4 +726,9 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .grounds-dust circle:nth-child(2) { animation-delay: 0.16s; }
 .grounds-dust circle:nth-child(3) { animation-delay: 0.32s; }
 @keyframes grounds-dust { from { opacity: 0.9; transform: translate(0, 0); } to { opacity: 0; transform: translate(0, -5px); } }
+.grounds-hint-tag { margin-left: 8px; padding: 0 6px; border-radius: 3px; background: #ffd75e; color: #2a1a00; font: 11px var(--pixel-font, Inter, sans-serif); vertical-align: 1px; }
+.grounds-sign { font-size: 10px; fill: #ffe9a8; }
+.grounds-screen-glyph { font: 700 11px var(--pixel-font, Inter, sans-serif); }
+.grounds-screen rect:nth-child(2) { animation: grounds-flicker 2.4s ease-in-out infinite; }
+@keyframes grounds-flicker { 0%, 100% { opacity: 1; } 50% { opacity: 0.82; } }
 .grounds-time { position: absolute; top: 8px; left: 8px; z-index: 2; padding: 2px 8px; border-radius: 4px; background: rgba(6, 8, 28, 0.72); color: #fff; font: 12px var(--pixel-font, Inter, sans-serif); pointer-events: none; }

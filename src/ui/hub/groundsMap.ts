@@ -2,6 +2,7 @@
 // which bakes the picture), which squares are solid, the places you can walk up to, and paths between squares.
 import data from './grounds.json';
 import { PEOPLE, type Person } from './people';
+import { PLINTHS } from './touches';
 
 export type Cell = [number, number];
 /** What a place opens: a campaign view (with a heading to scroll to), or a special action. */
@@ -27,11 +28,13 @@ export const GROUNDS = data as unknown as GroundsMap;
 
 const inRect = (r: readonly number[], x: number, y: number) => x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3];
 
-/** solid[y][x]: true where nobody can stand (dark facade, buildings, props' footprints, the people (H2), off the map). */
+/** solid[y][x]: true where nobody can stand (dark facade, buildings, props' footprints, the people (H2), the Hall of Honor
+ *  plinths (H5), off the map). */
 export function solidGrid(m: GroundsMap = GROUNDS, people: Person[] = PEOPLE): boolean[][] {
   const g = m.ground.map((row) => [...row].map((ch) => m.solidGround.includes(ch)));
   for (const p of m.props) if (p.solid) for (let y = p.solid[1]; y < p.solid[1] + p.solid[3]; y++) for (let x = p.solid[0]; x < p.solid[0] + p.solid[2]; x++) if (g[y]?.[x] !== undefined) g[y][x] = true;
   for (const p of people) if (g[p.at[1]]?.[p.at[0]] !== undefined) g[p.at[1]][p.at[0]] = true;
+  for (const [x, y] of PLINTHS) if (g[y]?.[x] !== undefined) g[y][x] = true;
   return g;
 }
 

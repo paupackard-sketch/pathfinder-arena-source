@@ -35,6 +35,8 @@ import { TRAITS } from '../engine/data/traits';
 import { LEAGUE_BOUTS_PER_ROUND, leagueLevel, newsLine } from '../engine/league';
 import { BoutLogs } from './BoutLogs';
 import { Grounds } from './hub/Grounds';
+import { championsOf } from './hub/touches';
+import { hintState } from './hub/hints';
 import type { PlaceOpen } from './hub/groundsMap';
 
 type View = 'hub' | 'hero' | 'deck' | 'shop' | 'train' | 'grounds';
@@ -106,7 +108,7 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
         if (book.active) delete slots[book.active];
         onBook({ ...book, active: null, slots });
       }} />}
-      {view === 'grounds' && <Grounds sheet={state.gladiator} bouts={state.bouts} onOpen={openPlace} />}
+      {view === 'grounds' && <Grounds sheet={state.gladiator} bouts={state.bouts} onOpen={openPlace} champions={championsOf(state, family)} history={state.history} hall={state.hall} hints={hintState(state)} />}
       {view === 'hero' && <section className="panel"><TraitsLine state={state} onChange={toTraits} /></section>}
       {view === 'hero' && <HeroPage g={state.gladiator} />}
       {view === 'deck' && <DeckView sheet={state.gladiator} />}
