@@ -350,7 +350,12 @@ button.game-card:hover { border-image: none; }
    with a hard shadow, blue bevel buttons. Our own pieces (tools/make-ui-skin.cjs: panel16, btn16*). The brass/slate
    skin above stays as the "Brass" choice.
    ============================================================================================ */
+@font-face {
+  font-family: 'Pixelify Sans'; src: url('./fonts/PixelifySans.ttf') format('truetype');
+  font-weight: 400 700; font-style: normal; font-display: swap;
+}
 body.skin16 {
+  --pixel-font: 'Pixelify Sans', Inter, system-ui, sans-serif;
   --panel-fill: #1c2e98; --panel: #1c2e98; --panel-2: #142270; --line: #6c7494; --slate-deep: #101a62;
   --text: #f4f6ff; --muted: #b8c0e0; --select-bg: #3456c8;
 }
@@ -361,6 +366,10 @@ body.skin16 :is(.panel, .mode, .modal, .win-banner, .tile-info, .fc-box, .tour-b
 }
 body.skin16 .tile-info, body.skin16 .win-banner { background: linear-gradient(180deg, #2a44c0 0%, #101a62 100%); }
 body.skin16 :is(h1, h2, h3) { color: #ffffff; text-shadow: 2px 2px 0 #06081c; }
+/* pixel font on titles, buttons, menus and badges; long text (log, descriptions) stays in Inter for reading */
+body.skin16 :is(h1, h2, h3, h4, button, .file-btn, select, .menu-sep, .cp-name, .round-badge, .gc-title, .am-title, .brand, .token-label, .log-round) {
+  font-family: var(--pixel-font); letter-spacing: 0.02em;
+}
 body.skin16 :is(button, .file-btn) { border-image-source: url('./skin/btn16.png'); background-color: #2440a8; color: #f4f6ff; text-shadow: 1px 1px 0 #06081c; }
 body.skin16 :is(button, .file-btn):hover:not(:disabled) { border-image-source: url('./skin/btn16-hover.png'); background-color: #3456c8; }
 body.skin16 button:active:not(:disabled) { border-image-source: url('./skin/btn16-down.png'); }

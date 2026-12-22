@@ -8,6 +8,12 @@
 | Pixel item icons (`assets/generated/items/*.png`, 60 icons: starter weapons, armour, shields, potions, alchemy, scroll; worn magic items, more potions, axes, polearms, flails and others) | AI-generated on Google Gemini (the owner's signed-in free account): 2026-12-03 one 6x5 sheet (`items1`), 2026-12-14 a second sheet (`items2`, made with `items1` uploaded as the style reference), cut, fitted to 24 px, outlined and palette-quantized by `tools/make-item-icons.cjs`. Source and prompt: `art-drafts/icons/gemini/` (local, not committed) | Output of the owner's own account, used under Google's terms for generated images |
 | Title screen art (`assets/generated/title/`: `title-bg.png` sunset arena, `logo.png` / `logo-small.png` wordmark) | AI-generated, 2026-11-27, on the owner's signed-in free accounts: background on Google Gemini, logo on Ideogram (original wordmark, no Paizo logo or trade dress); halved, keyed to transparent and palette-quantized by `tools/make-title-art.cjs`. The crossed-swords mark (`mark-32.png`, `mark-16.png`, favicon) is drawn in code by the same tool. Sources and prompts: `art-drafts/title/` (local, not committed) | Output of the owner's own accounts, used under Google's and Ideogram's terms for generated images |
 
+## Menu font (`src/ui/fonts/PixelifySans.ttf`, VISUAL_PLAN P7, added 2026-12-22)
+
+"Pixelify Sans" by Stefie Justprince (The Pixelify Sans Project Authors), from Google Fonts
+(https://fonts.google.com/specimen/Pixelify+Sans). SIL Open Font License 1.1; the licence text is kept next to it as
+`src/ui/fonts/OFL.txt`. Unchanged. Used by the 16-bit menu look for headings, buttons and the command menu.
+
 ## Creature figures (`assets/generated/sprites/creatures/*.png`, VISUAL_PLAN P5, added 2026-12-21)
 
 Map figures for the arena lion, the bear companion and the rat, cat and viper familiars. Each sheet was cut and
