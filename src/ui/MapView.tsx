@@ -193,6 +193,30 @@ const FIGURE_SCALE: Partial<Record<string, number>> = { tiny: 0.75, small: 1, me
 /** P5: figure sizes the LPC figures are drawn at (1 = a Medium square, 2 = a Large 2x2 space). */
 const LPC_MAX_FOOTPRINT = 2;
 
+/** B2: a hit: a white star of pixels on the figure; a critical hit is bigger, gold, with a ring. */
+function HitSpark({ x, y, crit }: { x: number; y: number; crit: boolean }) {
+  const n = crit ? 12 : 8, len = crit ? 24 : 16, col = crit ? '#ffd34d' : '#ffffff';
+  return (
+    <g className={`hit-spark${crit ? ' crit' : ''}`} pointerEvents="none">
+      {crit && <circle className="hit-ring" cx={x} cy={y} r={18} fill="none" stroke="#ffd34d" strokeWidth={3} />}
+      <circle className="hit-core" cx={x} cy={y} r={crit ? 9 : 6} fill={col} />
+      {Array.from({ length: n }, (_, i) => {
+        const a = (i / n) * Math.PI * 2 + 0.3;
+        return <rect key={i} className="hit-ray" x={x - 2} y={y - 2} width={4} height={4} fill={i % 2 ? col : '#ffffff'} style={{ ['--dx' as string]: `${Math.cos(a) * len}px`, ['--dy' as string]: `${Math.sin(a) * len}px` }} />;
+      })}
+    </g>
+  );
+}
+/** B2: a miss: two quick white curves past the figure, like a blade cutting air. */
+function MissWhiff({ x, y }: { x: number; y: number }) {
+  return (
+    <g className="miss-whiff" pointerEvents="none" fill="none" stroke="#e6f4ff" strokeWidth={1.5} strokeLinecap="round">
+      <path d={`M ${x - 14} ${y - 10} q 10 4 18 -2`} pathLength={1} />
+      <path d={`M ${x - 12} ${y - 3} q 10 4 18 -2`} pathLength={1} style={{ animationDelay: '60ms' }} />
+    </g>
+  );
+}
+
 function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st }: { c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number; cueNow?: Cue; hitKey?: number; st: BattleState }) {
   const sh = c.sheet;
   const weaponId = c.sb.weapons.find((w) => w.key === c.wielded)?.weaponId;
@@ -389,7 +413,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   for (const p of flash ?? []) { const t = st.combatants[p.target]; if (p.by && p.by !== p.target && t) looks[p.by] = t.pos; }
 
   return (
-    <div className="map-view">
+    <div className={`map-view${fx !== 'off' ? ' fx-on' : ''}`}>
     <div className="map-zoom" role="group" aria-label="Map zoom and scale">
         <span className="map-scale small" title="Grid scale">1 square = 5 ft</span>
         {levels.length > 1 && <>
@@ -552,7 +576,17 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
             {down && <text x={cx} y={lpcFig ? footY - 8 : cy + 6} className="down-x">{isDead(c) ? '☠' : '✕'}</text>}
             <rect x={cx - r} y={cy + r + 2} width={2 * r} height={5} fill="#000" opacity={0.6} rx={2} />
             {!overlay.classic && !hidden && <rect x={cx - r - 1} y={cy + r + 1} width={2 * r + 2} height={7} fill="none" stroke={ring} strokeWidth={1.2} rx={2.5} pointerEvents="none" />/* D8 phase 5: team edge on the HP bar (blue you/allies, red foes) */}
-            <rect x={cx - r} y={cy + r + 2} width={2 * r * hpPct} height={5} fill={hpPct > 0.5 ? '#5f9e4f' : hpPct > 0.25 ? '#d4a24c' : '#b8432f'} rx={2} />
+            {fx !== 'off' ? <>
+              {/* B2: the bar drains: the lost part shows as a pale strip that follows a moment later */}
+              <rect className="hp-lag" x={cx - r} y={cy + r + 2} width={2 * r} height={5} fill="#f4e8b0" rx={2} style={{ transform: `scaleX(${hpPct})` }} />
+              <rect className="hp-now" x={cx - r} y={cy + r + 2} width={2 * r} height={5} fill={hpPct > 0.5 ? '#5f9e4f' : hpPct > 0.25 ? '#d4a24c' : '#b8432f'} rx={2} style={{ transform: `scaleX(${hpPct})` }} />
+            </> : <rect x={cx - r} y={cy + r + 2} width={2 * r * hpPct} height={5} fill={hpPct > 0.5 ? '#5f9e4f' : hpPct > 0.25 ? '#d4a24c' : '#b8432f'} rx={2} />}
+            {/* B2: sleepers get drifting Zs (FFT_UI_NOTES §3) */}
+            {fx !== 'off' && !hidden && c.effects.some((e) => e.id === 'asleep') && (
+              <g className="zzz" pointerEvents="none">
+                {['z', 'z', 'Z'].map((z, i) => <text key={i} x={cx + 6 + i * 5} y={topY - 4 - i * 6} className="zzz-z" style={{ animationDelay: `${i * 0.5}s` }}>{z}</text>)}
+              </g>
+            )}
             <title>{`${c.sb.name} — ${hpForViewer(st, c)}`}</title>
           </g>
         );
@@ -684,7 +718,10 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const headTop = PAD + t.pos.y * CELL - (lpcT ? 24 * n : 0) - (statusPlates && statusWords(t).length ? 16 : 0);
         const x = PAD + (t.pos.x + n / 2) * CELL, y = plate ? (below <= H - 2 ? below : headTop - 8 - before * 16) : headTop - 4 - before * 15;
         if (plate) return <text key={`pop${p.id}`} x={x} y={y} className={`map-plate plate-${p.tone}`}>{p.text}</text>;
-        return <text key={`pop${p.id}`} x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text>;
+        // B2: an impact on the figure: a spark for a hit (bigger and gold for a crit), a whiff of air for a miss
+        const cxT = x, cyT = PAD + (t.pos.y + n / 2) * CELL - (lpcT ? 8 : 0);
+        const spark = fx === 'off' || before > 0 ? null : p.tone === 'dmg' || p.tone === 'hits' || p.tone === 'crit' ? <HitSpark key={`spk${p.id}`} x={cxT} y={cyT} crit={p.tone === 'crit'} /> : p.tone === 'miss' ? <MissWhiff key={`wf${p.id}`} x={cxT} y={cyT} /> : null;
+        return <g key={`pop${p.id}`}>{spark}<text x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text></g>;
       })}
       {actorMenu && st.combatants[actor] && (() => {
         // counter-scale so the menu keeps its CSS size at every zoom; flip to the left / upwards near the edges

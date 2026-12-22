@@ -784,3 +784,45 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .fx-slash { animation-name: fx-slash; stroke-dasharray: 1; animation-timing-function: ease-out; }
 @keyframes fx-slash { from { stroke-dashoffset: 1; opacity: 0; } 5% { opacity: 1; } 60% { stroke-dashoffset: 0; opacity: 1; } to { stroke-dashoffset: 0; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .fx-fly, .fx-arc, .fx-spin, .fx-orbit, .fx-out, .fx-in { animation: none !important; opacity: 0; } }
+
+/* BATTLE_VISUALS_PLAN B2: numbers, bars and impacts (only while Settings -> Battle effects is not Off: .fx-on) */
+.fx-on .map-pop { font-family: var(--pixel-font, "Courier New", monospace); font-weight: 700; font-size: 16px; stroke-width: 4px; stroke-linejoin: round; animation-name: popBounce; }
+.fx-on .map-pop.pop-dmg { font-size: 18px; fill: #ff5a4a; }
+.fx-on .map-pop.pop-crit { font-size: 21px; fill: #ffd34d; stroke: #5a2a00; animation-name: popBounceCrit; }
+.fx-on .map-pop.pop-heal { font-size: 17px; fill: #6dff9e; }
+.fx-on .map-pop.pop-miss { font-size: 15px; fill: #bfe8ff; }
+@keyframes popBounce {
+  0% { transform: translateY(6px) scale(0.6); opacity: 0; }
+  8% { transform: translateY(-10px) scale(1.15); opacity: 1; }
+  14% { transform: translateY(0) scale(1); }
+  19% { transform: translateY(-4px); }
+  24% { transform: translateY(0); }
+  78% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-18px); opacity: 0; }
+}
+@keyframes popBounceCrit {
+  0% { transform: scale(0.4); opacity: 0; }
+  7% { transform: scale(1.45) rotate(-4deg); opacity: 1; }
+  12% { transform: scale(0.95) rotate(3deg); }
+  17% { transform: scale(1.08) rotate(-1deg); }
+  22% { transform: scale(1) rotate(0); }
+  78% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-18px); opacity: 0; }
+}
+.hp-now, .hp-lag { transform-box: fill-box; transform-origin: left center; }
+.hp-now { transition: transform 0.18s ease-out; }
+.hp-lag { transition: transform 0.6s ease-in 0.45s; }
+.hit-spark * { transform-box: view-box; }
+.hit-core { animation: hitCore 0.32s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes hitCore { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.8); opacity: 0; } }
+.hit-ray { animation: hitRay 0.38s ease-out both; }
+@keyframes hitRay { from { transform: translate(0, 0); opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+.hit-spark.crit .hit-ray { animation-duration: 0.5s; }
+.hit-ring { animation: hitRing 0.5s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes hitRing { from { transform: scale(0.2); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+.miss-whiff path { stroke-dasharray: 1; animation: whiff 0.42s ease-out both; }
+@keyframes whiff { from { stroke-dashoffset: 1; opacity: 0.9; } 55% { stroke-dashoffset: 0; opacity: 0.9; } to { stroke-dashoffset: -1; opacity: 0; } }
+.zzz-z { font: 700 9px var(--pixel-font, monospace); fill: #dfe8ff; stroke: #1a1a3a; stroke-width: 2.5px; paint-order: stroke; animation: zzz 1.5s ease-in-out infinite both; }
+@keyframes zzz { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(4px, -6px); } }
+.pops-fast .hit-spark *, .pops-fast .miss-whiff path { animation-duration: 0.25s; }
+@media (prefers-reduced-motion: reduce) { .fx-on .map-pop { animation-name: popFade; } .hit-ray, .miss-whiff path, .zzz-z { animation: none; opacity: 0; } .hp-lag { transition: none; } }
