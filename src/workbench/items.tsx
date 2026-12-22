@@ -15,7 +15,7 @@ import { BRAND_MARK, BRAND_MARK_16, TITLE_BG, TITLE_LOGO, TITLE_LOGO_SMALL } fro
 import { LPC_FIGURES, LpcFrame } from '../ui/lpcFigures';
 import { referenceItems } from './references';
 import { PORTRAIT_KEYS, portraitUrl } from '../ui/portraitArt';
-import { ITEM_ART_IDS, itemArtFor } from '../ui/itemArt';
+import { ITEM_ART_IDS, SPELL_ART_IDS, itemArtFor, spellArtFor, spellSchoolOf } from '../ui/itemArt';
 
 export interface Item {
   id: string;
@@ -144,7 +144,12 @@ const itemArtItems: Item[] = ITEM_ART_IDS.map((k) => ({
   id: `icon-art:${k}`, section: 'icons', title: `Item icon: ${k}`, note: `A6, Gemini (AI), assets/generated/items/${k}.png via src/ui/itemArt.ts (by item id; scrolls and some similar items share a picture). 32 px, 1 px outline, palette-quantized (tools/make-item-icons.cjs). Source: art-drafts/icons/gemini/.`,
   render: () => <span className="wb-pair">{[32, 64, 128].map((s) => <img key={s} src={itemArtFor(k)} width={s} height={s} style={{ imageRendering: 'pixelated' }} alt={k} />)}</span>,
 }));
-const iconsSection: Section = { id: 'icons', title: 'Item and market icons', blurb: 'AI pixel icons (A6, by item id) first, then weapons, armor and items as the market and Codex draw them with a Kenney tile where there is no picture yet.', items: [...itemArtItems, ...iconItems] };
+// B3: spell icons (by spell id), with the school-coloured frame they get in the battle menus and on Codex cards
+const spellArtItems: Item[] = SPELL_ART_IDS.map((k) => ({
+  id: `icon-spell:${k}`, section: 'icons', title: `Spell icon: ${k}${spellSchoolOf(k) ? ` (${spellSchoolOf(k)})` : ' (fallback sign for spells with no picture)'}`, note: `B3, Gemini (AI), assets/generated/spells/${k}.png via src/ui/itemArt.ts spellArtFor. Cut with tools/make-item-icons.cjs --set 4/5/6 from art-drafts/icons/gemini/spells1-3.png (prompts beside them).`,
+  render: () => <span className="wb-pair">{[32, 64, 128].map((s) => <img key={s} className={`spell-icon school-${spellSchoolOf(k)}`} src={spellArtFor(k)} width={s} height={s} style={{ imageRendering: 'pixelated', margin: 6 }} alt={k} />)}</span>,
+}));
+const iconsSection: Section = { id: 'icons', title: 'Item, market and spell icons', blurb: 'AI pixel icons (A6 and B3, by item id) first, then the spell icons (B3), then weapons, armor and items as the market and Codex draw them with a Kenney tile where there is no picture yet.', items: [...itemArtItems, ...spellArtItems, ...iconItems] };
 
 // ---------------- UI panels / message windows ----------------
 interface Sample { who: string; team: 'A' | 'B'; what: string; lines: [string, string, string][] }

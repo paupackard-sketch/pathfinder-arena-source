@@ -4,7 +4,7 @@ import { SHEET } from './tiles';
 import { KIND_LABEL, KIND_TILE, allCards, gladiatorDeck, searchCards, type CardData, type CardKind } from './cards';
 import type { CharacterSheet } from '../engine/types';
 import { artFor } from './art';
-import { itemArtForCard } from './itemArt';
+import { itemArtForCard, spellSchoolOf } from './itemArt';
 
 const KINDS: CardKind[] = ['lore', 'rule', 'class', 'race', 'spell', 'feat', 'weapon', 'armor', 'item', 'creature', 'arena'];
 
@@ -27,7 +27,8 @@ export function PixelIcon({ tile, size = 32, title }: { tile: number; size?: num
 /** A card's icon: the item picture when there is one (weapon, armor, item cards), else its Kenney tile. */
 export function CardIcon({ cardId, tile, size = 32 }: { cardId: string; tile: number; size?: number }) {
   const url = itemArtForCard(cardId);
-  return url ? <img className="pixel-icon item-icon" src={url} width={size} height={size} alt="" aria-hidden style={{ imageRendering: 'pixelated' }} /> : <PixelIcon tile={tile} size={size} />;
+  const school = cardId.startsWith('spell:') ? spellSchoolOf(cardId.slice(6)) : undefined;
+  return url ? <img className={`pixel-icon item-icon${school ? ` spell-icon school-${school}` : ''}`} src={url} width={size} height={size} alt="" aria-hidden style={{ imageRendering: 'pixelated' }} /> : <PixelIcon tile={tile} size={size} />;
 }
 
 export function GameCard({ card, big, onClick }: { card: CardData; big?: boolean; onClick?: () => void }) {

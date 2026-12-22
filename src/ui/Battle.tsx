@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DeckView, GameCard, PixelIcon } from './Codex';
 import { actionArt } from './art';
 import { cardForMenu, menuIcon, type CardData } from './cards';
-import { itemArtForMenu } from './itemArt';
+import { itemArtForMenu, menuSpell, spellSchoolOf } from './itemArt';
 import { actTab, commandTop, DECK_TABS, deckTab, defaultTab, deckView, entryForAction, type DeckTab } from './deck';
 import { canUndoMove, UNDOABLE } from '../engine/undo';
 import {
@@ -948,7 +948,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
                     className={`action-card ${e.available ? '' : 'disabled'} ${mode?.entry.id === e.id ? 'active' : ''} ${e.group === 'spell' ? 'spell' : ''} ${coachId === e.id ? 'suggested' : ''}`}
                     onClick={() => onMenu(e)} onContextMenu={(ev) => { ev.preventDefault(); setRuleCard(cardForMenu(e.id)); }} onMouseEnter={() => setHoverEntry(e)} onMouseLeave={() => setHoverEntry(null)}
                     title={`${e.available ? e.hint : `Not now: ${e.reason ?? ''}`}\nRight-click: the full rule card`}>
-                    {itemArtForMenu(e.id) ? <img className="ac-art item-icon" src={itemArtForMenu(e.id)} alt="" style={{ imageRendering: 'pixelated' }} /> : actionArt(e.id) ? <img className="ac-art" src={actionArt(e.id)} alt="" /> : <PixelIcon tile={menuIcon(e.id, e.group)} size={28} />}
+                    {itemArtForMenu(e.id) ? <img className={`ac-art item-icon${menuSpell(e.id) ? ` spell-icon school-${spellSchoolOf(menuSpell(e.id))}` : ''}`} src={itemArtForMenu(e.id)} alt="" style={{ imageRendering: 'pixelated' }} /> : actionArt(e.id) ? <img className="ac-art" src={actionArt(e.id)} alt="" /> : <PixelIcon tile={menuIcon(e.id, e.group)} size={28} />}
                     <span className="ac-text">
                       <span className="ac-label">{e.label}</span>
                       <span className="ac-hint">{e.available ? e.hint : `Not now: ${e.reason ?? ''}`}</span>

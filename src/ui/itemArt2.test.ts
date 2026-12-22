@@ -11,7 +11,7 @@ describe('item pictures, sheet 2 (E9)', () => {
   });
   it('the potions that borrowed a wrong picture now have their own', () => {
     expect(itemArtFor('potion_invisibility')).not.toBe(itemArtFor('potion_mage_armor'));
-    expect(itemArtFor('potion_vanish')).toBe(itemArtFor('potion_invisibility'));
+    expect(itemArtFor('potion_vanish')).not.toBe(itemArtFor('potion_invisibility')); // B3: its own
     expect(itemArtFor('potion_blur')).not.toBe(itemArtFor('potion_mage_armor'));
     expect(itemArtFor('potion_enlarge')).not.toBe(itemArtFor('potion_bulls_strength'));
   });
