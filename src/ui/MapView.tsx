@@ -6,7 +6,7 @@ import { TERRAIN_TILE, Tile, charTile } from './tiles';
 import { ArenaTile, sandFloorFor } from './arenaTiles';
 import { cageSquares, colLabel, rowLabel } from '../engine/data/arenas';
 import { coveredSquares } from './moveSquares';
-import { plateText, statusWords } from './statusWords';
+import { buffIcons, plateText, statusWords } from './statusWords';
 import { footprint, key } from '../engine/grid';
 import type { Pos } from '../engine/types';
 import { ZONE_STYLE } from '../engine/zones';
@@ -21,6 +21,8 @@ import { weaponGlow } from './battleEffects';
 import { useLpcFigure } from './lpcCompose';
 import type { Combatant } from '../engine/combat';
 import { startZoom, zoomLevels } from './camera';
+import { BattleBanners } from './BattleBanners';
+import { joltFor, type AbilityBanner } from './bannerPick';
 
 export type MapArt = 'arena' | 'tiles' | 'drawn';
 const CELL = 40;
@@ -229,7 +231,7 @@ function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st,
   const own_ = mine?.attack ?? 'slash';
   const kind: AttackAnim | undefined = !cueNow || cueNow.kind === 'item' ? undefined : cueNow.kind === 'cast' ? 'spellcast' : cueNow.kind === 'melee' ? (own_ === 'shoot' ? 'slash' : own_) : own_ === 'slash' ? 'thrust' : own_;
   const act: FigureAct | undefined = cueNow && kind ? { key: cueNow.id, kind, at: cueNow.target ? st.combatants[cueNow.target]?.pos : undefined } : undefined;
-  const token = <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} act={act} hitKey={hitKey} />;
+  const token = <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} act={act} hitKey={hitKey} fx={fx} />;
   // B5: a magic weapon glows: a soft rim of its colour round the figure and motes drifting up at the weapon side
   const glow = fx === 'off' || down ? undefined : weaponGlow(c);
   if (!glow) return token;
@@ -244,7 +246,7 @@ function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st,
   );
 }
 
-export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1, hover, fx = 'full' }: {
+export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1, hover, fx = 'full', banner = null }: {
   st: BattleState; overlay: Overlay; selectedId?: string;
   onSquare: (p: Pos) => void; onToken: (id: string) => void; onHover: (p: Pos | null) => void;
   /** Right-click on the map: go back one step (like Esc). Returns false when there was nothing to go back from (the browser menu then shows). */
@@ -253,6 +255,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   actorMenu?: ReactNode;
   /** Results of the latest step, floated over the tokens. */
   flash?: PopView[];
+  /** B6.1: the latest spell or special action, for the banner over the map. */
+  banner?: AbilityBanner | null;
   /** B1: battle effects (projectiles, spells, items): full, reduced or off. */
   fx?: FxMode;
   /** B4: status words over the figures (off: the older emoji icons). */
@@ -290,6 +294,19 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   const pal = overlay.cb ? PAL.cb : PAL.tactics;
   const lpcOn = art === 'arena' && (figures === 'lpc' || figures === 'lpcClass') && labels;
   const [tick, setTick] = useState(0); // B4: cycles the status words
+  // B6.3: a crit or a heavy hit jolts the map (a shake on Full, a white flash on Full and Reduced)
+  const [jolt, setJolt] = useState<{ key: number; kind: 'crit' | 'heavy' } | null>(null);
+  const lastJolt = useRef(0);
+  useEffect(() => {
+    const fresh = (flash ?? []).filter((p) => p.id > lastJolt.current);
+    if (!fresh.length || fx === 'off') return;
+    lastJolt.current = Math.max(...fresh.map((p) => p.id));
+    const kind = joltFor(fresh, st);
+    if (!kind) return;
+    setJolt({ key: lastJolt.current, kind });
+    const t = setTimeout(() => setJolt(null), 450);
+    return () => clearTimeout(t);
+  }, [flash]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const id = setInterval(() => setTick((n) => n + 1), 1300); return () => clearInterval(id); }, []);
   const EXTRA = lpcOn ? 20 : 0; // room above the top row for the taller LPC figures
   const { box, fit } = useFit(W, H + EXTRA);
@@ -427,6 +444,8 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
 
   return (
     <div className={`map-view${fx !== 'off' ? ' fx-on' : ''}`}>
+    <BattleBanners st={st} banner={banner} fx={fx} />
+    {jolt && <div key={jolt.key} className={`map-jolt-flash jolt-${jolt.kind}`} aria-hidden />}
     <div className="map-zoom" role="group" aria-label="Map zoom and scale">
         <span className="map-scale small" title="Grid scale">1 square = 5 ft</span>
         {levels.length > 1 && <>
@@ -435,7 +454,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         <button type="button" className="ghost small" onClick={() => setZoom(zi + 1)} disabled={zi === levels.length - 1} title="Zoom in (+, or the mouse wheel). Drag the map to look around." aria-label="Zoom in">+</button>
         </>}
     </div>
-    <div className={`map-fit${zoomed ? ' zoomed' : ''}`} ref={box}
+    <div className={`map-fit${zoomed ? ' zoomed' : ''}${jolt && fx === 'full' ? ` jolt-shake jolt-${jolt.kind}` : ''}`} ref={box}
       onPointerDown={(e) => { if (!zoomed || e.button !== 0) return; const el = box.current!; glideId.current++; drag.current = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop, moved: false, id: e.pointerId }; dragged.current = false; }}
       onPointerMove={(e) => {
         const d = drag.current; if (!d) return;
@@ -686,6 +705,23 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
                   <title>{words.map((w) => `${w.word}${w.rounds !== undefined ? ` (${w.rounds} rd)` : ''}: ${w.what}`).join('\n')}</title>
                   <rect x={cx - pw / 2} y={topY - 19} width={pw} height={13} rx={3} fill="#120e0a" opacity={0.8} />
                   <text x={cx} y={topY - 9} className={`status-plate plate-${p.tone}`}>{p.text}</text>
+                </g>
+              );
+            })()}
+            {statusPlates && labels && !hidden && !dormant && !down && (() => {
+              // B6.5: what is helping, as small spell icons down the right shoulder (the words show what is wrong)
+              const b = buffIcons(c); if (!b.icons.length) return null;
+              const s = 10, x0 = cx + r - s + 3, y0 = topY + 12;
+              return (
+                <g className="buff-icons" pointerEvents="auto">
+                  <title>{b.icons.map((i) => `${i.name}${i.rounds !== undefined ? ` (${i.rounds} rd)` : ''}`).join('\n')}{b.more ? `\n+${b.more} more` : ''}</title>
+                  {b.icons.map((i, k) => (
+                    <g key={i.id}>
+                      <rect x={x0 - 1} y={y0 + k * (s + 2) - 1} width={s + 2} height={s + 2} rx={2} fill="#120e0a" opacity={0.85} />
+                      <image href={i.src} x={x0} y={y0 + k * (s + 2)} width={s} height={s} style={{ imageRendering: 'pixelated' }} />
+                    </g>
+                  ))}
+                  {b.more > 0 && <text x={x0 + s / 2} y={y0 + b.icons.length * (s + 2) + 7} className="buff-more">+{b.more}</text>}
                 </g>
               );
             })()}

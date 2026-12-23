@@ -60,7 +60,7 @@ export const ANIM_MS = 70;
 /** A map token: idle = walk frame 0, walks (all 9 frames) while it moves, faces its team's side / its last move / its target,
  *  lying-down frame when it is down or prone. P2: plays its attack (`act`), flinches when hit (`hitKey`), and falls
  *  through the hurt frames when it goes down. Class sheets have no attack rows: they lunge instead. */
-export function LpcToken({ fig, href, pos, team, down, look, x, y, scale, act, hitKey }: { fig: LpcFigure; href?: string; pos: Pos; team: string; down: boolean; look?: Pos; x: number; y: number; scale: number; act?: FigureAct; hitKey?: number }) {
+export function LpcToken({ fig, href, pos, team, down, look, x, y, scale, act, hitKey, fx = 'off' }: { fig: LpcFigure; href?: string; pos: Pos; team: string; down: boolean; look?: Pos; x: number; y: number; scale: number; act?: FigureAct; hitKey?: number; fx?: 'full' | 'reduced' | 'off' }) {
   const prev = useRef(pos);
   const [facing, setFacing] = useState<Facing>(team === 'B' ? 'left' : 'right');
   const [walking, setWalking] = useState(false);
@@ -116,9 +116,19 @@ export function LpcToken({ fig, href, pos, team, down, look, x, y, scale, act, h
   const frame = walking ? 1 + (tick % 8) : 0;
   if (playing && href && !down) return <LpcFrame fig={fig} href={href} attack={playing} x={x} y={y} scale={scale} />;
   const lunge = playing && !href ? (playing.right ? 1 : -1) * [0, 3, 6, 3, 0][Math.min(playing.frame, 4)] * scale : 0;
+  // B6.4: standing still, a figure breathes (a one-pixel bob, out of step with its neighbours); dropping raises dust
+  const idle = fx === 'full' && !walking && !playing && !down && !hit && fall === null;
+  const feetX = x + 32 * scale, feetY = y + 60 * scale;
   return (
-    <g className={hit ? 'lpc-hit' : undefined}>
+    <g className={[hit && 'lpc-hit', idle && 'lpc-idle'].filter(Boolean).join(' ') || undefined} style={idle ? { animationDelay: `${-((pos.x * 7 + pos.y * 13) % 10) * 0.16}s` } : undefined}>
       <LpcFrame fig={fig} href={href} facing={playing ? (playing.right ? 'right' : 'left') : facing} frame={frame} hurt={down} hurtFrame={fall ?? (hit && !down ? 1 : undefined)} x={x + lunge} y={y} scale={scale} />
+      {fx !== 'off' && fall !== null && fall >= 2 && (
+        <g className={`ko-dust${fx === 'full' ? ' ko-move' : ''}`} pointerEvents="none">
+          {[-1, 1].flatMap((d) => [0, 1].map((k) => (
+            <ellipse key={`${d}${k}`} cx={feetX + d * (8 + k * 7) * scale} cy={feetY - k * 2 * scale} rx={(5 - k) * scale} ry={(3 - k) * scale} fill={k ? '#d9c8a6' : '#b9a782'} style={{ ['--dx' as string]: `${d * (6 + k * 4)}px` }} />
+          )))}
+        </g>
+      )}
     </g>
   );
 }

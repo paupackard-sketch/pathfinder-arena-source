@@ -842,3 +842,62 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .wg-mote { animation: wgMote 1.8s ease-in-out infinite both; pointer-events: none; }
 @keyframes wgMote { 0% { opacity: 0; transform: translateY(4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-10px); } }
 @media (prefers-reduced-motion: reduce) { .wg-mote { animation: none; opacity: 0.7; } }
+
+/* B6.1/B6.2: banners over the map (ability bar, round sweep, bout intro); screen space, above the figures */
+.battle-banners { position: absolute; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+.bb-ability { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
+  padding: 5px 16px 5px 10px; border: 2px solid #e8ecff; border-left-width: 7px; border-radius: 3px;
+  background: linear-gradient(#2a3cb0, #0c1460); box-shadow: 0 3px 0 #00000088, inset 0 0 0 1px #000a;
+  font-family: var(--pixel-font, monospace); color: #fff; white-space: nowrap; animation: bbFade 1.7s ease-out both; }
+.bb-ability.team-A { border-left-color: #5b93d6; } .bb-ability.team-B { border-left-color: #d9573f; } .bb-ability.team-beast { border-left-color: #d4a24c; }
+.bb-ability .bb-icon { image-rendering: pixelated; border-radius: 3px; }
+.bb-ability .bb-mark { color: #ffd34d; font-size: 16px; }
+.bb-ability .bb-name { font-size: 17px; letter-spacing: 0.03em; text-shadow: 2px 2px 0 #000; }
+.bb-ability .bb-by { font-size: 11px; color: #b8c0e8; }
+.bb-ability.bb-move { animation: bbSlide 1.7s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes bbFade { 0% { opacity: 0; } 10% { opacity: 1; } 82% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes bbSlide { 0% { opacity: 0; transform: translate(-50%, -30px); } 12% { opacity: 1; transform: translate(-50%, 0); } 82% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -8px); } }
+.bb-round { position: absolute; left: 0; right: 0; top: 38%; display: flex; justify-content: center; padding: 6px 0;
+  background: linear-gradient(90deg, transparent, #000a 20%, #000a 80%, transparent); animation: bbFade 1.3s ease-out both; }
+.bb-round span { font: 30px/1 var(--pixel-font, monospace); color: #ffd34d; letter-spacing: 0.12em; text-shadow: 3px 3px 0 #5a2f00, -1px -1px 0 #000; }
+.bb-round.bb-move span { animation: bbSweep 1.3s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes bbSweep { 0% { transform: translateX(-45vw); } 25% { transform: translateX(0); } 75% { transform: translateX(0); } 100% { transform: translateX(45vw); } }
+.bb-intro { position: absolute; left: 0; right: 0; top: 30%; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 4px 14px;
+  padding: 12px 16px; background: linear-gradient(90deg, transparent, #000c 15%, #000c 85%, transparent); pointer-events: auto; cursor: pointer;
+  font-family: var(--pixel-font, monospace); animation: bbFade 2.2s ease-out both; }
+.bb-intro .bb-side { font-size: 20px; text-shadow: 2px 2px 0 #000; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-intro .bb-side.team-A { text-align: right; color: #8fbfff; } .bb-intro .bb-side.team-B { color: #ff9a85; }
+.bb-intro .bb-vs { font-size: 16px; color: #e8ecff; }
+.bb-intro .bb-fight { grid-column: 1 / -1; text-align: center; font-size: 30px; color: #ffd34d; letter-spacing: 0.14em; text-shadow: 3px 3px 0 #5a2f00; }
+.bb-intro.bb-move .bb-side.team-A { animation: bbFromLeft .5s cubic-bezier(.2,.8,.3,1) both; }
+.bb-intro.bb-move .bb-side.team-B { animation: bbFromRight .5s cubic-bezier(.2,.8,.3,1) both; }
+.bb-intro.bb-move .bb-fight { animation: bbPunch .5s .55s cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes bbFromLeft { from { transform: translateX(-40vw); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bbFromRight { from { transform: translateX(40vw); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bbPunch { from { transform: scale(2.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .bb-ability.bb-move, .bb-round.bb-move span, .bb-intro.bb-move * { animation: none !important; } .bb-ability.bb-move { animation: bbFade 1.7s both !important; } }
+
+/* B6.3: crits and heavy hits jolt the map */
+.map-jolt-flash { position: absolute; inset: 0; pointer-events: none; z-index: 5; background: #fff; animation: joltFlash .35s ease-out both; }
+.map-jolt-flash.jolt-heavy { background: #ffe9d0; animation-duration: .25s; }
+@keyframes joltFlash { 0% { opacity: .55; } 100% { opacity: 0; } }
+.map-jolt-flash.jolt-heavy { animation-name: joltFlashSoft; }
+@keyframes joltFlashSoft { 0% { opacity: .3; } 100% { opacity: 0; } }
+.map-fit.jolt-shake > svg { animation: joltShake .32s steps(8) both; }
+.map-fit.jolt-shake.jolt-heavy > svg { animation-name: joltShakeSoft; animation-duration: .22s; }
+@keyframes joltShake { 0%,100% { translate: 0 0; } 12% { translate: -5px 2px; } 25% { translate: 4px -3px; } 37% { translate: -4px -1px; } 50% { translate: 3px 3px; } 62% { translate: -2px 1px; } 75% { translate: 2px -1px; } 87% { translate: -1px 0; } }
+@keyframes joltShakeSoft { 0%,100% { translate: 0 0; } 25% { translate: -2px 1px; } 50% { translate: 2px -1px; } 75% { translate: -1px 0; } }
+@media (prefers-reduced-motion: reduce) { .map-fit.jolt-shake > svg { animation: none; } .map-jolt-flash { animation-duration: .15s; } }
+
+/* B6.4: idle breathing (a one-pixel bob) and a puff of dust when a figure drops */
+.map .lpc-idle { animation: lpcIdle 1.6s steps(1) infinite; }
+@keyframes lpcIdle { 0% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+.map .ko-dust ellipse { opacity: 0; animation: koDust .7s ease-out both; }
+.map .ko-dust.ko-move ellipse { animation-name: koDustMove; }
+@keyframes koDust { 0% { opacity: .8; } 100% { opacity: 0; } }
+@keyframes koDustMove { 0% { opacity: .85; transform: translate(0, 0) scale(.6); } 100% { opacity: 0; transform: translate(var(--dx), -6px) scale(1.4); } }
+.map .ko-dust ellipse { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) { .map .lpc-idle { animation: none; } .map .ko-dust.ko-move ellipse { animation-name: koDust; } }
+
+/* B6.5: buff icons at the shoulder */
+.map .buff-more { font: 700 7px/1 var(--pixel-font, monospace); fill: #ffe27a; text-anchor: middle; stroke: #000; stroke-width: 2px; paint-order: stroke; }

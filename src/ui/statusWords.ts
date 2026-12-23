@@ -3,6 +3,7 @@
 // when there are several, coloured by kind. Pure, so it is unit-tested.
 import { effectWord } from '../engine/magic';
 import { has, type Combatant } from '../engine/combat';
+import { spellArtFor } from './itemArt';
 
 export type StatusTone = 'stop' | 'bad' | 'good';
 export interface StatusWord { word: string; tone: StatusTone; rounds?: number; what: string }
@@ -51,4 +52,15 @@ export function plateText(all: StatusWord[], tick: number): { text: string; tone
   if (!words.length) return null;
   const w = words[tick % words.length];
   return { text: `${w.word}${w.rounds !== undefined ? ` ${w.rounds}` : ''}${words.length > 1 ? ` +${words.length - 1}` : ''}`, tone: w.tone };
+}
+
+/** B6.5: what is helping a fighter, as spell icons at its shoulder (the words above the head show only what is wrong).
+ *  An effect counts when it isn't harmful and has a spell picture of its own (a potion's effect uses its spell's); the
+ *  rest are counted in `more`. Longest-lasting last, so a short buff about to end stays on top. */
+export function buffIcons(c: Combatant, max = 3): { icons: { id: string; src: string; name: string; rounds?: number }[]; more: number } {
+  const good = c.effects.filter((e) => !e.harmful && !e.id.endsWith('_immune') && !e.flags?.hidden);
+  const withArt = good.map((e) => ({ e, src: spellArtFor(e.id) })).filter((x): x is { e: typeof good[number]; src: string } => !!x.src);
+  withArt.sort((a, b) => (a.e.rounds ?? 0) - (b.e.rounds ?? 0));
+  const icons = withArt.slice(0, max).map(({ e, src }) => ({ id: e.id, src, name: e.name, rounds: Number.isFinite(e.rounds) && e.rounds < 100 ? e.rounds : undefined }));
+  return { icons, more: good.length - icons.length };
 }

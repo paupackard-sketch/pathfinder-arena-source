@@ -50,6 +50,7 @@ import { actionsSince, addMark, markKey, rewindTo, rewindsLeft, type TurnMark } 
 import { hasFlag } from '../engine/effects';
 import { AI_DELAY, needsConfirm, type Settings } from './settings';
 import { captionFor, endingSoon, turnNumbers } from './turnOrder';
+import { latestBanner, type AbilityBanner } from './bannerPick';
 
 type Mode = null | { kind: 'target'; entry: MenuEntry } | { kind: 'square'; entry: MenuEntry };
 interface LocalMsg { id: string; text: string; error?: boolean; at: number }
@@ -165,6 +166,15 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const lastSfx = useRef(initial.log.length);
   // Caption over the figure that just acted (action name, about 1.5 s).
   const [caption, setCaption] = useState<{ id: string; text: string; key: number } | null>(null);
+  // B6.1: the ability banner over the map (spells and special actions)
+  const [banner, setBanner] = useState<AbilityBanner | null>(null);
+  const lastBannerLog = useRef(st.log.length);
+  useEffect(() => {
+    const fresh = st.log.slice(lastBannerLog.current); lastBannerLog.current = st.log.length;
+    const b = latestBanner(fresh, st);
+    // the same caster using the same thing again (a cantrip every turn) gets no second banner in a row
+    if (b) setBanner((prev) => (prev && prev.by === b.by && prev.text === b.text ? prev : b));
+  }, [st.log.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const aiGuard = useRef<{ turn: string; n: number }>({ turn: '', n: 0 });
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -837,7 +847,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
             onPointerDown={() => setFast(true)} onPointerUp={() => setFast(false)} onPointerLeave={() => setFast(false)} onPointerCancel={() => setFast(false)}
             onContextMenu={(e) => e.preventDefault()}>⏩ Hold to speed up</button>
         )}
-        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={floatMenu} actorMenuCols={flyCols} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={flat ? 'drawn' : settings.artStyle} figures={flat ? 'kenney' : settings.figures} hover={hover} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} sides={showSides ? { me: tileViewer.id } : null} statusPlates={settings.statusWords} fx={settings.battleFx} />
+        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={floatMenu} actorMenuCols={flyCols} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={flat ? 'drawn' : settings.artStyle} figures={flat ? 'kenney' : settings.figures} hover={hover} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} banner={banner} sides={showSides ? { me: tileViewer.id } : null} statusPlates={settings.statusWords} fx={settings.battleFx} />
         <div className="map-under">
           {(hints.length > 0 || legend.length > 0) && <div className={`key-hints${settings.mapColours === 'colourblind' ? ' cb' : ''}`}>{settings.mapColours !== 'classic' && legend.map((l) => <span key={l} className="legend"><i className={`sw sw-${l}`} aria-hidden />{LEGEND_TEXT[l]}</span>)}{hints.map((h) => <span key={h}>{h}</span>)}</div>}
           {/* Always present, fixed size: if it appeared only on hover, the map box would shrink under the mouse and
