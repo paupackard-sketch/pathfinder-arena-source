@@ -100,6 +100,39 @@ const wideEnough = parse([
   '###################',
 ]);
 
+// Arena 4 "Au Natural": open-air ruins, columns A–X and rows 1–24, fighters starting in the north-west (A1/A2) and
+// south-east (X23/X24) corners. The forum's map picture (warrens-dnd.net Attala-8.jpg) is lost: the site is gone and
+// the Internet Archive never saved it (checked 2026-12-23). Rebuilt from the opening post and the squares players named:
+// the ruined building's 10' wall along F11/F12 with broken ruins west of it, the wall at P8, the walls by L15 and O14,
+// the great pillar at S13-T14, the ruined ballista at K19-L21, the round structure at W19. The rest (boulders, columns,
+// logs) follows the opening post's description, not the picture. No heights yet: tall pieces block like walls.
+const auNatural = parse([
+  'aa......................',
+  'aa......................',
+  '........................',
+  '.........#:::...........',
+  '...##...............#...',
+  '...##..........#........',
+  '...........#...#........',
+  '......:........#........',
+  '......:.............#...',
+  '.............#..........',
+  '...:....................',
+  '....:####...............',
+  '....:...#...###...##....',
+  '....:...#...#.....##....',
+  '.....::.....#...........',
+  '..#..............#......',
+  '.......#................',
+  '..............::.....:##',
+  '......#...##.........:##',
+  '..........##....##...:::',
+  '..::......##....##......',
+  '...................:::..',
+  '..............#.......bb',
+  '......................bb',
+]);
+
 export const ARENAS: Record<string, ArenaDef> = {
   colosseum: {
     id: 'colosseum', number: 15, name: 'The Colosseum', width: 21, height: 17, colOffset: 0, rowOffset: 1,
@@ -128,6 +161,17 @@ export const ARENAS: Record<string, ArenaDef> = {
     rules: [
       'Walls along columns B and Q and rows 0 and 7 are 25 ft high, with a 3-ft ledge on top (ledges arrive with climbing).',
       'Walls: Climb DC 20.',
+    ],
+  },
+  au_natural: {
+    id: 'au_natural', number: 4, name: 'Au Natural', width: 24, height: 24, colOffset: 0, rowOffset: 1,
+    ...auNatural, lighting: 'Daylight: bright light (the default when no time of day is agreed)', style: 'sand', approximate: true,
+    description: 'An open-air arena of ruins: boulders, broken walls, columns, a toppled ballista and a great pillar, with lots of hiding places.',
+    rules: [
+      'Boulders, 10-ft walls, columns, the pillar and the ruined ballista block movement and sight (climbing and heights come later).',
+      'Logs, broken pillars, ruins and broken 3-ft walls are difficult terrain.',
+      'Cover and stealth apply as usual. Open sky: flight up to 120 ft (when flight arrives).',
+      'The forum\'s map picture is lost; this layout is rebuilt from the opening post and the squares players named.',
     ],
   },
   wide_enough: {

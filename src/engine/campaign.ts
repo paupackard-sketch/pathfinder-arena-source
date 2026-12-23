@@ -401,7 +401,7 @@ export function npcClass(n: LadderNpc): string {
 }
 
 const ARENA_UNLOCKS: { arenaId: string; wins: number }[] = [
-  { arenaId: 'colosseum', wins: 0 }, { arenaId: 'medium_rare', wins: 1 }, { arenaId: 'tiny', wins: 3 }, { arenaId: 'wide_enough', wins: 5 },
+  { arenaId: 'colosseum', wins: 0 }, { arenaId: 'medium_rare', wins: 1 }, { arenaId: 'tiny', wins: 3 }, { arenaId: 'wide_enough', wins: 5 }, { arenaId: 'au_natural', wins: 7 },
 ];
 
 /**
