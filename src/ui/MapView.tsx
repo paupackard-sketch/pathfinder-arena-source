@@ -192,7 +192,9 @@ function useFit(vbW: number, vbH: number) {
 
 /** P1: a fighter's LPC figure, built from race, class, armour, shield and the weapon in hand when `own` (falls back to the
  *  class sheet while it is drawn or when the race/class is not in the first subset). Small races stand smaller. */
-const FIGURE_SCALE: Partial<Record<string, number>> = { tiny: 0.75, small: 1, medium: 1.25, large: 2.5, huge: 3.75 };
+// Small folk are drawn proportionately smaller (user, 2026-12-23): about 70% of a Medium figure (a halfling or gnome
+// stands half to two-thirds as tall as a human), tiny about half. Not whole-pixel scaling; the user chose proportion.
+const FIGURE_SCALE: Partial<Record<string, number>> = { tiny: 0.6, small: 0.9, medium: 1.25, large: 2.5, huge: 3.75 };
 /** P5: figure sizes the LPC figures are drawn at (1 = a Medium square, 2 = a Large 2x2 space). */
 const LPC_MAX_FOOTPRINT = 2;
 
@@ -226,7 +228,7 @@ function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st,
   const mine = useLpcFigure(own && sh && !c.monster ? figureInputFor(sh, weaponId) : null);
   // scale by the size the fighter is now (P5): Enlarge Person draws the same figure 2x on its 2x2 space, Reduce Person
   // draws it small; at 32 px squares Medium is 1:1 and Large 2:1 art pixels
-  const s = FIGURE_SCALE[c.sb.size] ?? (mine?.small ? 1 : 1.25);
+  const s = FIGURE_SCALE[c.sb.size] ?? (mine?.small ? 0.9 : 1.25);
   // P2: the attack animation for the latest cue: a cast, or the weapon's own swing / thrust / shot
   const own_ = mine?.attack ?? 'slash';
   const kind: AttackAnim | undefined = !cueNow || cueNow.kind === 'item' ? undefined : cueNow.kind === 'cast' ? 'spellcast' : cueNow.kind === 'melee' ? (own_ === 'shoot' ? 'slash' : own_) : own_ === 'slash' ? 'thrust' : own_;

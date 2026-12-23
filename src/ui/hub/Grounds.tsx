@@ -43,8 +43,8 @@ const TYPE_MS = 18;
 /** The walkers' pace (H4): one square every this many ms, slower than you. */
 const LIFE_MS = 480;
 const ANIM_MS = 100;
-/** Where a figure's frame goes in its square: centred, feet on the square; small folk (gnomes, goblins, the imp) at 0.8. */
-const figScale = (small?: boolean) => (small ? 0.8 : 1);
+/** Where a figure's frame goes in its square: centred, feet on the square; small folk (gnomes, goblins, the imp) at 0.72, the same proportion as on the battle map (user, 2026-12-23). */
+const figScale = (small?: boolean) => (small ? 0.72 : 1);
 const figOff = (s: number): [number, number] => [16 - 32 * s, 34 - 64 * s];
 const AHEAD: Record<Facing, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const TIME_ICON: Record<TimeOfDay, string> = { morning: '🌅', afternoon: '☀️', evening: '🌇', night: '🌙' };
