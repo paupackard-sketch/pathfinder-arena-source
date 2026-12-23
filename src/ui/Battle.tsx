@@ -14,6 +14,7 @@ import { decidingBlow } from '../engine/boutLog';
 import { popViews, popHold, type PopView } from './popups';
 import { MessageBar, VictoryScene, boutSummary, useFrameQueue, type Frame, type SceneFigure } from './BattleWindows';
 import { useLpcFigure } from './lpcCompose';
+import { figureInputFor } from './lpcRecipe';
 import { LPC_URL, lpcFigureFor } from './lpcFigures';
 import { spriteFor } from './sprites';
 import { nextAiAction } from '../engine/ai';
@@ -1129,7 +1130,7 @@ function Result({ st, scene, figures, onRematch, onExit, onClose, onFinish, onRe
   const hero = humans.find((c) => c.team === st.over?.winner) ?? humans[0] ?? Object.values(st.combatants).find((c) => c.team === st.over?.winner);
   // the hero's own map figure in the pixel scene (Kenney tokens keep the old knight)
   const hs = hero?.sheet;
-  const own = useLpcFigure(scene && figures === 'lpc' && hs && !hero?.monster ? { raceId: hs.raceId, classId: hs.classId, armorId: hs.armor?.id, shieldId: hs.shield?.id, weaponId: hero?.sb.weapons.find((w) => w.key === hero.wielded)?.weaponId, seed: hs.id } : null);
+  const own = useLpcFigure(scene && figures === 'lpc' && hs && !hero?.monster ? figureInputFor(hs, hero?.sb.weapons.find((w) => w.key === hero.wielded)?.weaponId) : null);
   const cls = figures !== 'kenney' ? lpcFigureFor(hs?.classId, hero?.monster?.id) : null;
   const sceneFig: SceneFigure | null = own ? { url: own.href, built: true } : cls ? { url: LPC_URL[cls], built: false } : null;
   return (

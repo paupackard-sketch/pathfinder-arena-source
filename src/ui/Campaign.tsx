@@ -114,7 +114,7 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
         quests={{ byGiver: Object.fromEntries(PEOPLE.map((p) => [p.id, questFor(state, p.id)])), log: questLog(state), level: state.gladiator.level }}
         onTakeQuest={(id) => mutate((s) => takeQuest(s, id))} onClaimQuest={(id) => mutate((s) => { claimQuest(s, id); })} />}
       {view === 'hero' && <section className="panel"><TraitsLine state={state} onChange={toTraits} /></section>}
-      {view === 'hero' && <HeroPage g={state.gladiator} />}
+      {view === 'hero' && <HeroPage g={state.gladiator} onFigureBody={(b) => mutate((s) => { s.gladiator.figureBody = b; })} />}
       {view === 'deck' && <DeckView sheet={state.gladiator} />}
       {view === 'shop' && <Market state={state} mutate={mutate} />}
       {view === 'train' && <Train state={state} mutate={mutate} />}

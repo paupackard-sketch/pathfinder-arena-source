@@ -1,16 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import { allRecipes, lpcRecipe, partKey, RECIPE_CLASSES, RECIPE_RACES } from './lpcRecipe';
 import { recipeDrawable, recipeLayers, recipeWeaponFrontLayers } from './lpcCompose';
+import { RACES } from '../engine/data/races';
+import { CLASSES } from '../engine/data/classes';
 import manifest from '../../assets/generated/sprites/lpc-parts/manifest.json';
 
 const PARTS = manifest as Record<string, { f: string; z: number }[]>;
 
 describe('LPC figure recipes (VISUAL_PLAN P1)', () => {
-  it('covers the first six races and six classes, and nothing else yet', () => {
-    expect(RECIPE_RACES).toEqual(['human', 'elf', 'dwarf', 'half_orc', 'halfling', 'gnome']);
+  it('covers every playable race and class (B5 part two)', () => {
+    for (const id of Object.keys(RACES)) expect(RECIPE_RACES).toContain(id);
+    for (const id of Object.keys(CLASSES).filter((c) => CLASSES[c].playable !== false && c !== 'commoner')) expect(RECIPE_CLASSES).toContain(id);
     for (const raceId of RECIPE_RACES) for (const classId of RECIPE_CLASSES) expect(lpcRecipe({ raceId, classId })).not.toBeNull();
-    expect(lpcRecipe({ raceId: 'tiefling', classId: 'fighter' })).toBeNull();
-    expect(lpcRecipe({ raceId: 'human', classId: 'monk' })).toBeNull();
+    expect(lpcRecipe({ raceId: 'human', classId: 'commoner' })).toBeNull();
+  });
+
+  it('a hero can pick the other body; robes and vests have stand-ins where LPC draws one body only', () => {
+    const w = lpcRecipe({ raceId: 'human', classId: 'wizard', body: 'male' })!;
+    expect(w.body).toBe('male');
+    expect(w.items.map((i) => i.item)).toEqual(expect.arrayContaining(['jacket:Tabard', 'hat:Wizard Hat Base']));
+    expect(w.items.some((i) => i.item === 'clothes:Robe')).toBe(false);
+    expect(lpcRecipe({ raceId: 'human', classId: 'wizard' })!.items.some((i) => i.item === 'clothes:Robe')).toBe(true);
+    const dwarf = lpcRecipe({ raceId: 'dwarf', classId: 'fighter', body: 'female' })!;
+    expect(dwarf.body).toBe('female');
+    expect(dwarf.items.some((i) => i.item.startsWith('beard:'))).toBe(false);
+    expect(lpcRecipe({ raceId: 'human', classId: 'barbarian', body: 'male' })!.body).toBe('muscular');
+    expect(lpcRecipe({ raceId: 'human', classId: 'barbarian', body: 'female' })!.body).toBe('female');
+    expect(lpcRecipe({ raceId: 'human', classId: 'bard', body: 'female' })!.items.some((i) => i.item === 'vest:Bodice')).toBe(true);
+  });
+
+  it('warhammers and tower shields have their own drawings', () => {
+    const r = lpcRecipe({ raceId: 'dwarf', classId: 'cleric', weaponId: 'warhammer', shieldId: 'tower_shield' })!;
+    expect(r.items.map((i) => i.item)).toEqual(expect.arrayContaining(['weapon:Warhammer', 'shield:Scutum shield']));
+    for (const body of ['male', 'female', 'muscular']) expect(PARTS[body + '|weapon:Warhammer|||']?.length).toBeGreaterThan(0);
+    expect(lpcRecipe({ raceId: 'duergar', classId: 'fighter' })!.items.some((i) => i.item.startsWith('hair:'))).toBe(false);
+    expect(lpcRecipe({ raceId: 'goblin', classId: 'rogue' })!.small).toBe(true);
   });
 
   it('follows race and gear', () => {

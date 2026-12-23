@@ -10,7 +10,7 @@ export const BUST = { x: 14, y: 128 + 10, size: 36 };
 /** The portrait drawn from the fighter's own map figure (without weapon and shield, which would cover the face);
  *  the class figure while it is being drawn. */
 function FigurePortrait({ who, fig, hue, size, label, down }: { who: PortraitWho; fig: string; hue: number; size: number; label?: string; down?: boolean }) {
-  const mine = useLpcFigure(who.raceId && who.classId ? { raceId: who.raceId, classId: who.classId, armorId: who.armor?.id, seed: who.id } : null);
+  const mine = useLpcFigure(who.raceId && who.classId ? { raceId: who.raceId, classId: who.classId, armorId: who.armor?.id, seed: who.id, body: who.figureBody } : null);
   const href = mine?.href ?? LPC_URL[fig];
   return (
     <svg width={size} height={size} viewBox={`${BUST.x} ${BUST.y} ${BUST.size} ${BUST.size}`} role="img" aria-label={label ?? 'portrait'} className="portrait-art portrait-figure"

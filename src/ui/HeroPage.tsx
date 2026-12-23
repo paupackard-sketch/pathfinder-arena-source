@@ -16,7 +16,7 @@ import { COMBAT_STYLES, FAVORED_ENEMIES } from '../engine/data/ranger';
 
 const sgn = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
-export function HeroPage({ g }: { g: CharacterSheet }) {
+export function HeroPage({ g, onFigureBody }: { g: CharacterSheet; onFigureBody?: (b: CharacterSheet['figureBody']) => void }) {
   const sb = buildStatBlock(g);
   const cls = CLASSES[g.classId];
   const race = RACES[g.raceId];
@@ -97,6 +97,16 @@ export function HeroPage({ g }: { g: CharacterSheet }) {
         <div>{race.name} {cls.name} {g.level}</div>
         <div className="small muted">Record {g.record.wins}–{g.record.losses} · {g.xp.toLocaleString()} XP{next ? ` (next level at ${next.toLocaleString()})` : ' (E6: feats every 5,000 XP)'} · {g.gold.toLocaleString()} gp</div>
         <div className="small muted">{traitNames(race.id).join(' · ')}</div>
+        {onFigureBody && (
+          <label className="small figure-body" title="How your hero looks on the map and the grounds (looks only)">
+            Figure{' '}
+            <select value={g.figureBody ?? ''} onChange={(e) => onFigureBody((e.target.value || undefined) as CharacterSheet['figureBody'])}>
+              <option value="">Class default</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+            </select>
+          </label>
+        )}
       </div>
       <div className="panel">
         <h3>Stats</h3>

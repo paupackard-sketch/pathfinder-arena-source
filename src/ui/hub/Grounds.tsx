@@ -15,7 +15,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { CharacterSheet } from '../../engine/types';
 import type { BoutRecord, CampaignState } from '../../engine/campaign';
 import { ARENAS } from '../../engine/data/arenas';
-import type { LpcRecipe } from '../lpcRecipe';
+import { figureInputFor, type LpcRecipe } from '../lpcRecipe';
 import { LpcFrame, lpcFigureFor, type Facing } from '../lpcFigures';
 import { useLpcFigure, useRecipeFigure } from '../lpcCompose';
 import { useGamepad } from '../gamepad';
@@ -139,7 +139,7 @@ function Plinth({ at, c }: { at: Cell; c?: Champion }) {
 }
 function StatueFigure({ c, at }: { c: Champion; at: Cell }) {
   const s = c.sheet;
-  const fig = useLpcFigure({ raceId: s.raceId, classId: s.classId, armorId: s.armor?.id, shieldId: s.shield?.id, weaponId: s.weapons?.[0]?.id, seed: s.id });
+  const fig = useLpcFigure(figureInputFor(s, s.weapons?.[0]?.id));
   if (!fig) return null;
   const sc = figScale(fig.small), [ox, oy] = figOff(sc);
   return (
@@ -229,7 +229,7 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
   const canStep = (x: number, y: number) => isFree(solid, x, y) && !walkerOn(x, y);
 
   const weaponId = sheet.weapons?.[0]?.id;
-  const own = useLpcFigure({ raceId: sheet.raceId, classId: sheet.classId, armorId: sheet.armor?.id, shieldId: sheet.shield?.id, weaponId, seed: sheet.id });
+  const own = useLpcFigure(figureInputFor(sheet, weaponId));
   const fig = lpcFigureFor(sheet.classId) ?? 'fighter';
 
   useEffect(() => savePos(pos), [pos]);

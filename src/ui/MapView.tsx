@@ -14,7 +14,7 @@ import { hasFlag } from '../engine/effects';
 import { sideTag } from './nextUnit';
 import { LpcToken, lpcFigureFor, type FigureAct, type LpcFigure } from './lpcFigures';
 import { CreatureToken, creatureFor } from './creatureFigures';
-import type { AttackAnim } from './lpcRecipe';
+import { figureInputFor, type AttackAnim } from './lpcRecipe';
 import type { Cue } from '../engine/combat';
 import { BattleFx, type FxMode } from './BattleFx';
 import { weaponGlow } from './battleEffects';
@@ -223,7 +223,7 @@ function MissWhiff({ x, y }: { x: number; y: number }) {
 function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st, fx = 'full' }: { c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number; cueNow?: Cue; hitKey?: number; st: BattleState; fx?: FxMode }) {
   const sh = c.sheet;
   const weaponId = c.sb.weapons.find((w) => w.key === c.wielded)?.weaponId;
-  const mine = useLpcFigure(own && sh && !c.monster ? { raceId: sh.raceId, classId: sh.classId, armorId: sh.armor?.id, shieldId: sh.shield?.id, weaponId, seed: sh.id } : null);
+  const mine = useLpcFigure(own && sh && !c.monster ? figureInputFor(sh, weaponId) : null);
   // scale by the size the fighter is now (P5): Enlarge Person draws the same figure 2x on its 2x2 space, Reduce Person
   // draws it small; at 32 px squares Medium is 1:1 and Large 2:1 art pixels
   const s = FIGURE_SCALE[c.sb.size] ?? (mine?.small ? 1 : 1.25);

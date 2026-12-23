@@ -5,7 +5,7 @@ const files = import.meta.glob('../../assets/generated/portraits/*.png', { eager
 const BY_NAME = new Map<string, string>();
 for (const [p, url] of Object.entries(files)) BY_NAME.set(p.split('/').pop()!.replace(/\.png$/, ''), url);
 
-export interface PortraitWho { id?: string; classId?: string; raceId?: string; armor?: { id: string } }
+export interface PortraitWho { id?: string; classId?: string; raceId?: string; armor?: { id: string }; figureBody?: 'male' | 'female' }
 
 export function portraitKey(who?: PortraitWho): string | undefined {
   if (!who) return undefined;

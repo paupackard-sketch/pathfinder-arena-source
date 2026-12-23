@@ -175,6 +175,8 @@ export interface CharacterSheet {
   shield?: OwnedArmor;
   gold: number;
   portrait: { hue: number; glyph: string };
+  /** The map figure's body (B5 part two, hero page): unset = the class's usual figure. Looks only. */
+  figureBody?: 'male' | 'female';
   entrance?: string; // the forum-style entrance line
   /** Prepared spells: index = spell level, entries = spell ids (repeats = multiple slots). Level 0 = at-will. */
   spells?: string[][];
