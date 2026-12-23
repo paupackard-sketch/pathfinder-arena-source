@@ -6,9 +6,13 @@ import { SPELLS } from '../engine/data/spells';
 
 describe('icons for every item and spell (BATTLE_VISUALS_PLAN B3)', () => {
   it('every weapon, armor and consumable has a picture, and none borrows another item\'s', () => {
-    const ids = [...Object.keys(WEAPONS), ...Object.keys(ARMORS), ...Object.keys(CONSUMABLES).filter((k) => !k.startsWith('scroll_'))];
+    const ids = [...Object.keys(WEAPONS), ...Object.keys(ARMORS), ...Object.keys(CONSUMABLES).filter((k) => !k.startsWith('scroll_') && !k.startsWith('wand_'))];
     for (const id of ids) expect(itemArtFor(id), id).toBeTruthy();
     expect(new Set(ids.map((id) => itemArtFor(id))).size).toBe(ids.length);
+  });
+  it('wands share the wand picture', () => {
+    expect(itemArtFor('wand_cure_light_wounds')).toBeTruthy();
+    expect(itemArtFor('wand_magic_missile')).toBe(itemArtFor('wand_cure_light_wounds'));
   });
   it('scrolls show an arcane or a divine scroll', () => {
     expect(itemArtFor('scroll_mage_armor')).toBe(itemArtFor('scroll_blur'));

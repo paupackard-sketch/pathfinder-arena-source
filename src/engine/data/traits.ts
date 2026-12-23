@@ -59,7 +59,7 @@ const LIST: TraitDef[] = [
   T({ id: 'scholar_of_the_great_beyond', name: 'Scholar of the Great Beyond', type: 'faith', status: 'flavour', rule: '+1 trait bonus on Knowledge (history) and (planes); one is a class skill.' }),
   // ---- Magic ----
   T({ id: 'classically_schooled', name: 'Classically Schooled', type: 'magic', status: 'flavour', rule: '+1 trait bonus on Spellcraft checks; Spellcraft is a class skill.' }),
-  T({ id: 'dangerously_curious', name: 'Dangerously Curious', type: 'magic', status: 'later', rule: '+1 bonus on Use Magic Device checks; Use Magic Device is a class skill.', note: 'Use Magic Device comes with scrolls v2.' }),
+  T({ id: 'dangerously_curious', name: 'Dangerously Curious', type: 'magic', status: 'in', rule: '+1 trait bonus on Use Magic Device checks; Use Magic Device is a class skill.', mods: [tb('skill:useMagicDevice', 1, 'Dangerously Curious')], classSkill: ['useMagicDevice'] }),
   T({ id: 'focused_mind', name: 'Focused Mind', type: 'magic', status: 'in', rule: '+2 trait bonus on concentration checks.' }),
   T({ id: 'gifted_adept', name: 'Gifted Adept', type: 'magic', status: 'later', rule: 'Pick one spell: you cast it at +1 caster level.' }),
   T({ id: 'hedge_magician', name: 'Hedge Magician', type: 'magic', status: 'flavour', rule: 'Crafting a magic item costs 5% less.', note: 'Crafting feats are banned in the arena.' }),

@@ -4,7 +4,7 @@ import { CLASSES, RAGE_POWERS, XP_FOR_LEVEL, arcaneEnhBonus, arcanePoolSize, kiP
 import { maneuverLabel } from '../engine/maneuvers';
 import { RACES, traitNames } from '../engine/data/races';
 import { ARMORS, WEAPONS, weaponPrice, armorPrice } from '../engine/data/items';
-import { CONSUMABLES } from '../engine/data/consumables';
+import { CONSUMABLES, countLabel } from '../engine/data/consumables';
 import { DISCOVERIES, MUTAGEN_PENALTY, activeDiscoveries, bombDC, bombDice, bombsPerDay } from '../engine/data/alchemy';
 import { fmtDice } from '../engine/dice';
 import type { CharacterSheet } from '../engine/types';
@@ -133,7 +133,7 @@ export function HeroPage({ g, onFigureBody }: { g: CharacterSheet; onFigureBody?
         <h3>Consumables</h3>
         {items.length ? (
           <ul className="item-list">
-            {items.map((id) => <li key={id}>🧪 <b>{CONSUMABLES[id]?.name ?? id}</b> ×{(g.items ?? []).filter((x) => x === id).length} <span className="small muted">— {CONSUMABLES[id]?.desc}</span></li>)}
+            {items.map((id) => <li key={id}>🧪 <b>{CONSUMABLES[id]?.name ?? id}</b> {countLabel(id, (g.items ?? []).filter((x) => x === id).length)} <span className="small muted">— {CONSUMABLES[id]?.desc}</span></li>)}
           </ul>
         ) : <p className="small muted">None — buy potions and alchemical items in the Market.</p>}
       </div>

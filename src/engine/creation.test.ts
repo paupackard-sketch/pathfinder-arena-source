@@ -6,6 +6,7 @@ import { nextAiAction } from './ai';
 import { saveChance } from './magic';
 import { ALIGNMENTS, alignmentProblem, freeChanges, setAlignment, setSkills, setTraits, skillBudget, waitingChoices } from './creation';
 import { buildDraft, finishDraft, type Draft } from './draft';
+import { SKILL_IDS } from './data/skills';
 import { ARENA_TRAITS, TRAITS, TRAIT_LIST, traitProblem, traitSaveBonus } from './data/traits';
 import type { CampaignState } from './campaign';
 
@@ -113,7 +114,7 @@ describe('step-by-step creator: quick build, recommended picks, choose later', (
   it('the recommended skills fill every skill the hero can train (bug: a 20-Int elf wizard trained only 3 of 5)', () => {
     const { sheet } = buildDraft(draft({ classId: 'wizard', styleId: 'enchanter', raceId: 'elf' }));
     expect(skillBudget(sheet)).toBeGreaterThanOrEqual(5);
-    expect(sheet.trainedSkills?.length).toBe(5);
+    expect(sheet.trainedSkills?.length).toBe(Math.min(skillBudget(sheet), SKILL_IDS.length)); // six skills since Use Magic Device (2026-12-23)
   });
 
   it('Choose later leaves optional steps open: no alignment, skills, feats or traits; only a weapon, and the rest of the 500 gp', () => {

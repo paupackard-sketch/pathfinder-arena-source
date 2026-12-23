@@ -614,7 +614,7 @@ export function shopCatalog(s: CharacterSheet): ShopLine[] {
     const can = armorProficient(cls.id, s.feats, a);
     out.push({ kind: a.weight === 'shield' ? 'shield' : 'armor', id: a.id, name: a.name, price: armorPrice({ id: a.id }), note: `+${a.bonus} AC, max Dex ${a.maxDex === 99 ? '—' : a.maxDex}, ACP ${a.acp}${can ? '' : ' — not proficient'}` });
   }
-  for (const c of Object.values(CONSUMABLES)) out.push({ kind: 'item', id: c.id, name: c.name, price: c.cost, note: c.desc });
+  for (const c of Object.values(CONSUMABLES)) out.push({ kind: 'item', id: c.id, name: c.kind === 'wand' ? `${c.name} (50 charges)` : c.name, price: c.cost, note: c.desc });
   for (const w of Object.values(WORN)) out.push({ kind: 'worn', id: w.id, name: w.name, price: w.cost, note: `${SLOT_LABEL[w.slot]} slot` });
   return out;
 }
@@ -634,7 +634,8 @@ export function buy(st: CampaignState, line: ShopLine) {
     for (const old of (g.worn ?? []).filter((id) => WORN[id]?.slot === slot)) g.gold += Math.floor(WORN[old].cost / 2);
     g.worn = [...(g.worn ?? []).filter((id) => WORN[id]?.slot !== slot), line.id];
   }
-  else g.items = [...(g.items ?? []), line.id];
+  // a wand comes with all its charges (one item copy per charge)
+  else { const it = CONSUMABLES[line.id]; g.items = [...(g.items ?? []), ...Array(it?.kind === 'wand' ? it.charges : 1).fill(line.id)]; }
   closeChoice(g, 'gear'); // gear left for later: shopping makes the choice
 }
 
@@ -665,8 +666,16 @@ export function sellItem(st: CampaignState, id: string) {
   const g = st.gladiator;
   const i = (g.items ?? []).indexOf(id);
   if (i < 0) return;
+  const it = CONSUMABLES[id];
+  if (it?.kind === 'wand') {
+    // a wand sells whole, its charges left at half price: (charges / 50) of half its price
+    const n = g.items!.filter((x) => x === id).length;
+    g.items = g.items!.filter((x) => x !== id);
+    g.gold += Math.floor((it.cost / 2) * n / it.charges);
+    return;
+  }
   g.items!.splice(i, 1);
-  g.gold += Math.floor((CONSUMABLES[id]?.cost ?? 0) / 2);
+  g.gold += Math.floor((it?.cost ?? 0) / 2);
 }
 
 /** Upgrade cost: the price difference (masterwork, then +1 … +3). */

@@ -11,7 +11,7 @@ import { condition, hasFlag, maxFlag, type ActiveEffect } from './effects';
 import { distanceFt, footprint, hasLineOfSight, inReach, inside, squaresOf, terrainAt, key } from './grid';
 import { squareLabel } from './data/arenas';
 import { createZone, fogMiss } from './zones';
-import { CONSUMABLES, scrollDC, scrollMagicOf, type ScrollDef } from './data/consumables';
+import { CONSUMABLES, scrollDC, scrollMagicOf, wandDC, type ScrollDef, type WandDef } from './data/consumables';
 import { casterStatFor } from './data/classes';
 import { RACES, racialSaveBonus } from './data/races';
 import { hasTrait, traitSaveBonus } from './data/traits';
@@ -430,7 +430,7 @@ export function reservoirBoost(c: Combatant, spell: SpellDef, cl: number, target
 /** Can this creature read the scroll? (PF1 Core: the spell on your class list, same kind of magic, casting score 10 + level.) */
 export function scrollReadable(sheet: { classId: string; level: number } | undefined, abilities: Record<string, number> | undefined, s: ScrollDef): { ok: boolean; reason?: string } {
   const magic = sheet ? scrollMagicOf(sheet.classId, sheet.level) : undefined;
-  if (!sheet || !magic) return { ok: false, reason: 'Only spellcasters can read scrolls (Use Magic Device is not in the game yet).' };
+  if (!sheet || !magic) return { ok: false, reason: 'Only spellcasters can read scrolls, or a fighter trained in Use Magic Device.' };
   if (magic !== s.magic) return { ok: false, reason: `That's ${s.magic} magic; you cast ${magic} spells.` };
   const spell = SPELLS[s.spell];
   const lvl = spell ? spellLevelFor(spell, sheet.classId) : undefined;
@@ -440,11 +440,85 @@ export function scrollReadable(sheet: { classId: string; level: number } | undef
   return { ok: true };
 }
 
-/** Read a scroll: caster level check if the scroll's CL is above yours (failure: nothing happens, the scroll is kept),
- *  then the spell at the scroll's CL and DC through the normal casting checks. Returns whether the scroll was used. */
-export function readScroll(st: BattleState, rng: Rng, c: Combatant, s: ScrollDef, target?: string, point?: Pos, prebuffRound?: number): boolean {
+/** Use Magic Device bonus (scrolls v2), or undefined when the skill has no ranks (it is trained only). */
+export const umdBonus = (sb: { skills: Partial<Record<string, number>>; trainedSkills?: string[] }): number | undefined =>
+  sb.trainedSkills?.includes('useMagicDevice') ? sb.skills.useMagicDevice ?? 0 : undefined;
+
+/** How a fighter can read a scroll (scrolls v2, Core p.108 Use Magic Device): from their own spell list, or with Use
+ *  Magic Device (DC 20 + the scroll's caster level; a second check, DC 25 + spell level, when their score in the
+ *  emulated class's casting ability is below 10 + the spell level). A natural 1 that fails locks that scroll for the
+ *  bout (the rule's 24 hours). */
+export interface ScrollRoute { ok: boolean; reason?: string; umd?: { bonus: number; dc: number; abilityDc?: number } }
+export function scrollRoute(sheet: { classId: string; level: number } | undefined, sb: { abilities: Record<string, number>; skills: Partial<Record<string, number>>; trainedSkills?: string[] } | undefined, s: ScrollDef, locked?: string[]): ScrollRoute {
+  const own = scrollReadable(sheet, sb?.abilities, s);
+  if (own.ok) return own;
+  const umd = sb ? umdBonus(sb) : undefined;
+  if (umd === undefined) return own;
+  if (locked?.includes(s.id)) return { ok: false, reason: 'You rolled a 1 on this scroll: it won\'t answer you again this bout.' };
+  // the emulated class: the reader picks the casting ability that suits them best (arcane: Int or Cha; divine: Wis or Cha)
+  const a = sb!.abilities, score = s.magic === 'arcane' ? Math.max(a.int ?? 0, a.cha ?? 0) : Math.max(a.wis ?? 0, a.cha ?? 0);
+  return { ok: true, umd: { bonus: umd, dc: 20 + s.cl, abilityDc: score < 10 + s.level ? 25 + s.level : undefined } };
+}
+/** Who can use a wand (spell trigger, Core): anyone with its spell on their class list, at any level and with no
+ *  ability score needed (alchemists' extracts aren't spells), or Use Magic Device, DC 20. A failure keeps the charge. */
+export function wandRoute(sheet: { classId: string; level: number } | undefined, sb: { skills: Partial<Record<string, number>>; trainedSkills?: string[] } | undefined, w: WandDef, locked?: string[]): ScrollRoute {
+  const spell = SPELLS[w.spell];
+  if (sheet && spell && sheet.classId !== 'alchemist' && spellLevelFor(spell, sheet.classId) !== undefined) return { ok: true };
+  const umd = sb ? umdBonus(sb) : undefined;
+  if (umd === undefined) return { ok: false, reason: `${spell?.name ?? w.spell} isn't on your class's spell list (Use Magic Device would let you try).` };
+  if (locked?.includes(w.id)) return { ok: false, reason: 'You rolled a 1 on this wand: it won\'t answer you again this bout.' };
+  return { ok: true, umd: { bonus: umd, dc: 20 } };
+}
+/** A scroll or a wand: how this fighter can use it. */
+export const spellItemRoute = (c: Combatant, it: ScrollDef | WandDef): ScrollRoute =>
+  it.kind === 'wand' ? wandRoute(c.sheet, c.sb, it, c.umdLocked) : scrollRoute(c.sheet, c.sb, it, c.umdLocked);
+
+/** Use a wand charge: the UMD check if needed (a failure keeps the charge), then the spell at the wand's CL and DC. */
+export function useWand(st: BattleState, rng: Rng, c: Combatant, w: WandDef, target?: string, point?: Pos, prebuffRound?: number): boolean {
+  const route = wandRoute(c.sheet, c.sb, w, c.umdLocked);
+  if (route.umd && !umdCheck(st, rng, c, w, route.umd.bonus, route.umd.dc, 'use a wand')) return false;
+  c.items = removeOne(c.items ?? [], w.id);
+  castSpell(st, rng, c, w.spell, w.level, target, point, prebuffRound, { name: w.name, cl: w.cl, dc: wandDC(w), wand: true });
+  return true;
+}
+
+/** One Use Magic Device check against an item (a natural 1 that fails locks the item for the bout). */
+function umdCheck(st: BattleState, rng: Rng, c: Combatant, it: { id: string; name: string }, bonus: number, dc: number, what: string): boolean {
+  const r = rng.die(20), ok = r + bonus >= dc;
+  pushLog(st, { kind: 'result', actor: c.id, text: ok ? `${c.sb.name} coaxes the ${it.name.toLowerCase()} into answering.` : `The ${it.name.toLowerCase()} stays silent for ${c.sb.name}.`,
+    mech: [`Use Magic Device (${what}): d20+${bonus} → (${r}) = ${r + bonus} vs DC ${dc} ${ok ? '✔' : r === 1 ? '✘ natural 1: it won\'t work for them again this bout' : '✘ nothing happens; nothing is used up'}`] });
+  if (!ok && r === 1) c.umdLocked = [...(c.umdLocked ?? []), it.id];
+  return ok;
+}
+
+/** The chance a scroll read or a wand charge goes off (UMD check(s), or the caster level check), for the AI and the menu. */
+export function scrollChance(c: Combatant, s: ScrollDef | WandDef): number {
+  if (s.kind === 'wand') {
+    const w = wandRoute(c.sheet, c.sb, s, c.umdLocked);
+    return !w.ok ? 0 : w.umd ? Math.min(1, Math.max(0, (21 - (w.umd.dc - w.umd.bonus)) / 20)) : 1;
+  }
+  const r = scrollRoute(c.sheet, c.sb, s, c.umdLocked);
+  if (!r.ok) return 0;
+  const p = (dc: number, bonus: number) => Math.min(1, Math.max(0, (21 - (dc - bonus)) / 20));
+  if (r.umd) return p(r.umd.dc, r.umd.bonus) * (r.umd.abilityDc ? p(r.umd.abilityDc, r.umd.bonus) : 1);
   const own = casterLevel(c);
-  if (own < s.cl) {
+  return own >= s.cl ? 1 : Math.min(0.95, p(s.cl + 1, own));
+}
+
+/** Read a scroll: caster level check if the scroll's CL is above yours (failure: nothing happens, the scroll is kept),
+ *  then the spell at the scroll's CL and DC through the normal casting checks. Returns whether the scroll was used.
+ *  A reader without the spell on their list uses Use Magic Device instead (scrolls v2); the scroll's caster level is
+ *  then used as it is, with no caster level check (RULES_REVIEW: UMD and the scroll caster level check). */
+export function readScroll(st: BattleState, rng: Rng, c: Combatant, s: ScrollDef, target?: string, point?: Pos, prebuffRound?: number): boolean {
+  const route = scrollRoute(c.sheet, c.sb, s, c.umdLocked);
+  if (route.umd) {
+    const u = route.umd;
+    const check = (dc: number, what: string) => umdCheck(st, rng, c, s, u.bonus, dc, what);
+    if (!check(u.dc, 'use a scroll')) return false;
+    if (u.abilityDc !== undefined && !check(u.abilityDc, 'emulate the casting ability')) return false;
+  }
+  const own = casterLevel(c);
+  if (!route.umd && own < s.cl) {
     const r = rng.die(20), ok = r !== 1 && r + own >= s.cl + 1;
     pushLog(st, { kind: 'result', actor: c.id, text: ok ? `${c.sb.name} works through the hard words of the ${s.name.toLowerCase()}.` : `The ${s.name.toLowerCase()} is beyond ${c.sb.name} — the words won't come.`,
       mech: [`Scroll caster level check: d20+${own} → (${r}) = ${r + own} vs DC ${s.cl + 1} ${ok ? '✔' : '✘ nothing happens; the scroll is kept'}`] });
@@ -455,7 +529,7 @@ export function readScroll(st: BattleState, rng: Rng, c: Combatant, s: ScrollDef
   return true;
 }
 
-export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: string, level: number, target?: string, point?: Pos, prebuffRound?: number, item?: { name: string; cl: number; sla?: boolean; dc?: number; scroll?: boolean }): boolean {
+export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: string, level: number, target?: string, point?: Pos, prebuffRound?: number, item?: { name: string; cl: number; sla?: boolean; dc?: number; scroll?: boolean; wand?: boolean }): boolean {
   const spell = SPELLS[spellId];
   const slot = item ? undefined : findSlot(c, spellId, level);
   if (!slot && !item) throw new Error('No prepared slot.');
@@ -481,7 +555,7 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
     mech.push(`Bonded object not in hand: concentration d20+${cb} → (${r}) = ${r + cb} vs DC ${bdc} ${ok ? '✔' : '✘ spell lost'}`);
     if (!ok) { pushLog(st, { kind: 'narration', actor: c.id, text: `Without their bonded object, ${name}'s ${spell.name} slips away.`, mech, sfx: 'miss' }); return false; }
   }
-  if ((item && !item.scroll) || extract) {
+  if ((item && !item.scroll && !item.wand) || extract) {
     // drinking a potion or an extract: the action already handled its AoO (no concentration — council: works while grappled)
   } else if (prebuffRound === undefined && c.grapple) {
     // Casting while grappled: concentration DC 10 + grappler's CMB + spell level (no AoO — grapplers can't make them).
@@ -524,7 +598,7 @@ export function castSpell(st: BattleState, rng: Rng, c: Combatant, spellId: stri
   const eff = spell.effect;
   const targets = plan.targets;
   const where = point ? ` at ${squareLabel(arenaOf(st), point)}` : targets.length === 1 && targets[0].id !== c.id ? ` on ${targets[0].sb.name}` : '';
-  let text = item?.sla ? `${head}${name} calls on an innate power: ${spell.name}.` : item?.scroll ? `${head}${name} reads a ${item.name.toLowerCase()}${where}.` : item ? `${head}${name} drinks a ${item.name.toLowerCase()}.` : extract ? `${head}${name} gulps down a ${spell.name.toLowerCase()} extract.` : `${head}${name} casts ${meta ? `${METAMAGIC[meta].name.toLowerCase()} ` : ''}${spell.name}${where}.`;
+  let text = item?.sla ? `${head}${name} calls on an innate power: ${spell.name}.` : item?.scroll ? `${head}${name} reads a ${item.name.toLowerCase()}${where}.` : item?.wand ? `${head}${name} points a ${item.name.toLowerCase()}${where}.` : item ? `${head}${name} drinks a ${item.name.toLowerCase()}.` : extract ? `${head}${name} gulps down a ${spell.name.toLowerCase()} extract.` : `${head}${name} casts ${meta ? `${METAMAGIC[meta].name.toLowerCase()} ` : ''}${spell.name}${where}.`;
   let sfx: 'crit' | 'hit' | 'miss' | 'shield' | 'down' = 'shield';
 
   const saveFor = (t: Combatant) => (spell.save ? rollSave(st, rng, t, spell.save.type, dc, spellVs(spell)) : { ok: false, line: '' });
@@ -909,7 +983,7 @@ export const removeOne = (xs: string[], id: string) => { const i = xs.indexOf(id
 export function castPreBuffs(st: BattleState, rng: Rng, c: Combatant) {
   const list = (c.sheet?.preBuffs ?? []).slice(0, 5);
   const potion = (id: string) => { const it = CONSUMABLES[id.slice(5)]; return id.startsWith('item:') && it?.kind === 'potion' ? it : undefined; };
-  const scrollOf = (id: string) => { const it = CONSUMABLES[id.slice(5)]; return id.startsWith('item:') && it?.kind === 'scroll' && scrollReadable(c.sheet, c.sb.abilities, it).ok ? it : undefined; };
+  const scrollOf = (id: string) => { const it = CONSUMABLES[id.slice(5)]; return id.startsWith('item:') && (it?.kind === 'scroll' || it?.kind === 'wand') && spellItemRoute(c, it).ok ? it : undefined; };
   const sla = (id: string) => (id.startsWith('sla:') && (c.sla?.[id.slice(4)] ?? 0) > 0 ? id.slice(4) : undefined);
   const valid = list.filter((id) => {
     if (id === 'mutagen') return hasMutagen(c.sheet) && !c.mutagenUsed;
@@ -934,7 +1008,7 @@ export function castPreBuffs(st: BattleState, rng: Rng, c: Combatant) {
       return;
     }
     const sc = scrollOf(id);
-    if (sc) { try { readScroll(st, rng, c, sc, c.id, undefined, round); } catch { /* skip invalid */ } return; }
+    if (sc) { try { if (sc.kind === 'wand') useWand(st, rng, c, sc, c.id, undefined, round); else readScroll(st, rng, c, sc, c.id, undefined, round); } catch { /* skip invalid */ } return; }
     const p = potion(id);
     if (p) {
       c.items = removeOne(c.items ?? [], p.id);

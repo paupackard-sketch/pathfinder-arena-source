@@ -109,7 +109,7 @@ export function interpret(st: BattleState, input: string): Intent {
       || (id === 'smokestick' && has(t, 'smoke')) || (id === 'tanglefoot_bag' && has(t, 'tanglefoot', 'glue')) || (id === 'alchemists_fire' && /alchemist|fire bomb|firebomb/.test(t));
     if (!mentioned) continue;
     if (it.kind === 'thrown') { const f = foe(); return { kind: 'action', action: { type: 'useItem', item: id, target: f?.id }, summary: `Throw a ${it.name.toLowerCase()} at ${name(f)}` }; }
-    return { kind: 'action', action: { type: 'useItem', item: id }, summary: it.kind === 'potion' ? `Drink a ${it.name.toLowerCase()}` : it.kind === 'scroll' ? `Read a ${it.name.toLowerCase()}` : `Light a ${it.name.toLowerCase()}` };
+    return { kind: 'action', action: { type: 'useItem', item: id }, summary: it.kind === 'potion' ? `Drink a ${it.name.toLowerCase()}` : it.kind === 'scroll' ? `Read a ${it.name.toLowerCase()}` : it.kind === 'wand' ? `Use a ${it.name.toLowerCase()}` : `Light a ${it.name.toLowerCase()}` };
   }
   if (has(t, 'drink', 'quaff') && (c.items ?? []).some((x) => x.startsWith('potion'))) {
     const id = (c.items ?? []).find((x) => x === 'potion_clw') ?? (c.items ?? []).find((x) => x.startsWith('potion'))!;

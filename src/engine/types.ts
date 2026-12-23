@@ -22,7 +22,7 @@ export type StatKey =
   /** Gravity Bow / Lead Blades: ranged / melee weapons deal damage as one size larger (doesn't stack). */
   | 'weaponSizeRanged' | 'weaponSizeMelee'
   | `ability:${Ability}`
-  | `skill:${'acrobatics' | 'bluff' | 'perception' | 'senseMotive' | 'stealth'}`;
+  | `skill:${'acrobatics' | 'bluff' | 'perception' | 'senseMotive' | 'stealth' | 'useMagicDevice'}`;
 
 export interface Modifier {
   target: StatKey;
@@ -158,7 +158,7 @@ export interface OwnedWeapon extends ItemState { id: string; enh?: number; mw?: 
 export interface OwnedArmor extends ItemState { id: string; enh?: number }
 
 /** A skill id (data/skills.ts SkillId); kept as a string here so types.ts doesn't import data files. */
-export type SkillIdLike = 'acrobatics' | 'bluff' | 'perception' | 'senseMotive' | 'stealth';
+export type SkillIdLike = 'acrobatics' | 'bluff' | 'perception' | 'senseMotive' | 'stealth' | 'useMagicDevice';
 
 export interface CharacterSheet {
   id: string;
@@ -318,7 +318,9 @@ export interface StatBlock {
   feats: string[];
   sneakDice: number;
   /** Skill bonuses (ranks + ability + class skill + size + armor check penalty + modifiers). */
-  skills: Record<'acrobatics' | 'bluff' | 'perception' | 'senseMotive' | 'stealth', number>;
+  skills: Record<SkillIdLike, number>;
+  /** Skills with ranks (trained-only skills such as Use Magic Device need them). */
+  trainedSkills?: SkillIdLike[];
   flags: { evasion?: boolean; uncannyDodge?: boolean; improvedUncannyDodge?: boolean; pounce?: boolean; ferocity?: boolean; diehard?: boolean; combatReflexes?: boolean; mobility?: boolean; precise?: boolean; pointBlank?: boolean; improvedTrip?: boolean; rapidShot?: boolean };
   summary: string; // e.g. "Human Fighter 2"
   portrait: { hue: number; glyph: string };

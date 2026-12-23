@@ -19,7 +19,7 @@ import type { AttackProfile, CharacterSheet, Modifier, MonsterDef, Pos, StatBloc
 import { narr } from './narrate';
 import { hasFlag, maxFlag, type ActiveEffect } from './effects';
 import { reservoirStart } from './data/archetypes';
-import { liberationStartTurn, readScroll, scrollReadable, tickLiberated } from './magic';
+import { liberationStartTurn, readScroll, spellItemRoute, useWand, tickLiberated } from './magic';
 import { adorationReaction, buildSlots, findSlot, castSpell, castPreBuffs, channelEnergy, channelInfo, domainPowers, domainPowerUses, planSpell, removeEffect, rollSave, spiritualWeaponAttack, useDomainPower, type Slot } from './magic';
 import { SPELLS, parsePrepared, spellLevelFor, spellsPerDay, type SpellDef } from './data/spells';
 import { parseDice } from './dice';
@@ -53,6 +53,8 @@ export interface Combatant {
   id: string;
   /** Weapons knocked from its hands this bout (the AI stops disarming a foe that keeps picking them up). */
   disarmedTimes?: number;
+  /** Scrolls this fighter rolled a natural 1 on with Use Magic Device: no more tries this bout (Core p.108: 24 hours). */
+  umdLocked?: string[];
   team: Team;
   sb: StatBlock;
   sheet?: CharacterSheet;
@@ -2004,17 +2006,17 @@ export function act(prev: BattleState, a: Action): BattleState {
     case 'useItem': {
       const it = CONSUMABLES[a.item];
       need(!!it && (c.items ?? []).includes(a.item), "You don't have that item.");
-      if (it!.kind === 'scroll') {
+      if (it!.kind === 'scroll' || it!.kind === 'wand') {
         const sc = it!;
-        const read = scrollReadable(c.sheet, c.sb.abilities, sc);
-        need(read.ok, read.reason ?? "You can't read that scroll.");
+        const read = spellItemRoute(c, sc);
+        need(read.ok, read.reason ?? `You can't use that ${sc.kind}.`);
         const spell = SPELLS[sc.spell];
-        need(!fx(c, 'raging'), "You can't read a scroll while raging.");
+        need(!fx(c, 'raging'), `You can't use a ${sc.kind} while raging.`);
         const target = a.target ?? (spell.who === 'enemy' ? undefined : c.id);
         const plan = planSpell(st, c, sc.spell, target, a.point);
         need(plan.ok, plan.reason ?? 'Invalid target.');
         if (spell.cast === 'full') useFull(); else useStandard();
-        readScroll(st, rng, c, sc, target, a.point);
+        if (sc.kind === 'wand') useWand(st, rng, c, sc, target, a.point); else readScroll(st, rng, c, sc, target, a.point);
         disabledCost();
         break;
       }
@@ -2184,7 +2186,7 @@ export function startLuck(st: BattleState, c: Combatant) {
   const src = "Archaeologist's luck";
   const m = (target: Modifier['target']): Modifier => ({ target, value: n, type: 'luck', source: src });
   const mods: Modifier[] = [m('attack'), m('damage'), m('fort'), m('ref'), m('will'),
-    m('skill:acrobatics'), m('skill:bluff'), m('skill:perception'), m('skill:senseMotive'), m('skill:stealth')];
+    m('skill:acrobatics'), m('skill:bluff'), m('skill:perception'), m('skill:senseMotive'), m('skill:stealth'), m('skill:useMagicDevice')];
   addEffectRaw(st, c, { id: 'arch_luck', name: `Archaeologist's luck +${n}`, source: c.sb.name, mods, rounds: Infinity, total: Infinity, flags: { performing: true } });
   pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} grins: fortune favours the bold.`, mech: [`Archaeologist's luck (swift action): +${n} luck on attack rolls, saves, skill checks and weapon damage. ${c.perfLeft} round${c.perfLeft === 1 ? '' : 's'} left today (this round counts).`] });
 }

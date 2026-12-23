@@ -10,10 +10,11 @@ import { hasRevelation } from './data/oracle';
 import { canHide, hideChance } from './stealth';
 import { droppedNearby, maneuverOdds, type ManeuverId } from './maneuvers';
 import { iterativeOffsets as iterativeOffsetsAi } from './character';
-import { planHex, castableSpells, channelInfo, concentrationBonus, defensiveDC, activeDomainPowers, planSpell, removable, saveChance, selectiveExclusions, spellExpectation } from './magic';
+import { planHex, castableSpells, scrollChance, type Castable, channelInfo, concentrationBonus, defensiveDC, activeDomainPowers, planSpell, removable, saveChance, selectiveExclusions, spellExpectation } from './magic';
 import { SPELLS, rangeFt } from './data/spells';
 import { fascinateBlock, hostile, luckOn, performanceOf, tripCheck, type AttackManeuver } from './combat';
 import type { AttackProfile, Pos } from './types';
+import { CONSUMABLES, type ScrollDef, type WandDef } from './data/consumables';
 import { bombValue, canBomb, isAlchemist } from './alchemy';
 import { canSpellCombat, isMagus } from './magus';
 import { canFlurry, isBrawler, isMonk } from './monk';
@@ -357,7 +358,7 @@ function decide(st: BattleState): Action {
   if (mistBefore) return mistBefore;
 
   // Spellcasters and channelers: compare the best spell against the weapon option.
-  if (t.standard && (c.slots.length || c.channelLeft > 0 || (c.bombsLeft ?? 0) > 0 || (isAlchemist(c) && !c.mutagenUsed)) && c.ai !== 'beast') {
+  if (t.standard && (c.slots.length || c.channelLeft > 0 || (c.bombsLeft ?? 0) > 0 || (isAlchemist(c) && !c.mutagenUsed) || (c.items ?? []).some((i) => i.startsWith('scroll_') || i.startsWith('wand_'))) && c.ai !== 'beast') {
     const sp = bestSpellAction(st, c, foes, melee, ranged);
     if (sp) return sp;
   }
@@ -577,7 +578,17 @@ function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee
 
   type Opt = { score: number; action: Action; provokes: boolean; level: number };
   const opts: Opt[] = [];
-  for (const k of castableSpells(c)) {
+  // Scrolls v2 (2026-12-23): scrolls the fighter can read (own list or Use Magic Device) count like spells, weighed by
+  // the chance the reading works and a little less than a prepared spell (a scroll is gone once used).
+  type Pick = Castable & { scroll?: ScrollDef | WandDef; p?: number };
+  const scrolls: Pick[] = [];
+  if (!c.effects.some((e) => e.id === 'raging')) for (const id of new Set(c.items ?? [])) {
+    const it = CONSUMABLES[id];
+    if ((it?.kind !== 'scroll' && it?.kind !== 'wand') || !SPELLS[it.spell]) continue;
+    const p = scrollChance(c, it);
+    if (p >= 0.3) scrolls.push({ spell: SPELLS[it.spell], level: it.level, left: 1, atWill: false, scroll: it, p });
+  }
+  for (const k of [...castableSpells(c), ...scrolls] as Pick[]) {
     if (k.left <= 0) continue;
     const s = k.spell;
     if (s.cast === 'full' && !canFull) continue;
@@ -586,20 +597,25 @@ function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee
     // Stalemate brake: deep into a bout, a cantrip that only costs the foe a turn (Daze) is worth little; hit instead
     // (bot playtest 2026-12-23: two spent casters dazed each other for 90 rounds at 7 HP each).
     const late = st.round > 25 && k.level === 0 && !s.tags.includes('damage') ? 0.25 : 1;
-    const add = (score: number, action: Action) => { if (score * late > 0.5) opts.push({ score: score * late, action, provokes: true, level: k.level }); };
-    const base = { type: 'cast' as const, spell: s.id, level: k.level };
+    // a wand charge is cheap (one of fifty); a scroll is gone once read
+    const weight = late * (k.scroll ? (k.p ?? 1) * (k.scroll.kind === 'wand' ? 0.97 : 0.9) : 1);
+    const add = (score: number, action: Action) => { if (score * weight > 0.5) opts.push({ score: score * weight, action, provokes: true, level: k.level }); };
+    const act = (to: { target?: string; point?: Pos }): Action => (k.scroll ? { type: 'useItem', item: k.scroll.id, ...to } : { type: 'cast', spell: s.id, level: k.level, ...to });
+    const base = act({});
     // Remove fear / remove paralysis: free an ally (or yourself) from what the spell ends; a held ally is the big one.
     if (s.effect.kind === 'remove') {
       const ends = s.effect.ends;
       for (const a of allies) {
         const gone = removable(a, ends).filter((e) => a.effects.includes(e));
         if (!gone.length || !planSpell(st, c, s.id, a.id).ok) continue;
-        add(Math.max(...gone.map((e) => ({ paralyzed: 12, frightened: 5, staggered: 4, shaken: 1.5 } as Record<string, number>)[e.id] ?? 1)), { ...base, target: a.id });
+        add(Math.max(...gone.map((e) => ({ paralyzed: 12, frightened: 5, staggered: 4, shaken: 1.5 } as Record<string, number>)[e.id] ?? 1)), act({ target: a.id }));
       }
       continue;
     }
     if (s.tags.includes('buff')) {
-      const who = s.who === 'self' || s.range === 'personal' || isAlchemist(c) ? [c] : allies;
+      // an alchemist's extracts are for himself alone; a scroll he reads works as the spell does
+      const selfOnly = s.who === 'self' || s.range === 'personal' || (isAlchemist(c) && !k.scroll);
+      const who = selfOnly ? [c] : allies;
       for (const a of who) {
         if (a.effects.some((e) => e.id === s.id)) continue;
         if (s.humanoidOnly && a.sb.creatureType !== 'humanoid') continue;
@@ -611,7 +627,7 @@ function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee
         // (bot playtest 2026-12-23: an L6 bard cast Vanish every other round in melee, halving its damage)
         if ((s.id === 'vanish' || s.id === 'invisibility') && !a.sb.sneakDice) v = foes.some((f) => threatens(f, a)) && a.hp < a.sb.hpMax * 0.35 ? 2 : 0.3;
         if (near) v *= 0.8;
-        add(v, s.who === 'self' || s.range === 'personal' || isAlchemist(c) ? base : { ...base, target: a.id });
+        add(v, selfOnly ? base : act({ target: a.id }));
       }
       continue;
     }
@@ -620,7 +636,7 @@ function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee
       for (const a of allies) {
         if (a.hp >= a.sb.hpMax * 0.5) continue;
         const plan = planSpell(st, c, s.id, a.id);
-        if (plan.ok) add(spellExpectation(st, c, s.id, k.level, plan).control, { ...base, target: a.id });
+        if (plan.ok) add(spellExpectation(st, c, s.id, k.level, plan).control, act({ target: a.id }));
       }
       continue;
     }
@@ -629,7 +645,7 @@ function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee
         const plan = planSpell(st, c, s.id, undefined, f.pos);
         if (!plan.ok) continue;
         const e = spellExpectation(st, c, s.id, k.level, plan);
-        add(e.dmg + e.control, { ...base, point: f.pos });
+        add(e.dmg + e.control, act({ point: f.pos }));
       }
       continue;
     }
@@ -637,7 +653,7 @@ function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee
       const plan = planSpell(st, c, s.id, f.id);
       if (!plan.ok) continue;
       const e = spellExpectation(st, c, s.id, k.level, plan);
-      add(e.dmg + e.control, { ...base, target: f.id });
+      add(e.dmg + e.control, act({ target: f.id }));
     }
   }
   // Alchemist: bombs (one per round) and the day's mutagen.

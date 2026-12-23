@@ -141,7 +141,7 @@ function itemCards(): CardData[] {
   const out: CardData[] = Object.values(CONSUMABLES).map((c) => ({
     id: `item:${c.id}`, kind: 'item' as const, title: c.name,
     tile: c.kind === 'potion' ? (/cure/.test(c.id) ? 115 : /invis/.test(c.id) ? 128 : /bull|enlarge/.test(c.id) ? 127 : 116) : c.kind === 'thrown' ? (c.effect === 'fire' ? 127 : 126) : 113,
-    typeLine: c.kind === 'potion' ? `Potion · CL ${c.cl}` : c.kind === 'thrown' ? `Thrown alchemical · ${c.rangeInc} ft` : 'Alchemical',
+    typeLine: c.kind === 'potion' ? `Potion · CL ${c.cl}` : c.kind === 'thrown' ? `Thrown alchemical · ${c.rangeInc} ft` : c.kind === 'scroll' ? `Scroll · CL ${c.cl}` : c.kind === 'wand' ? `Wand · CL ${c.cl} · ${c.charges} charges` : 'Alchemical',
     stats: [['Cost', gp(c.cost)]], text: c.desc, tags: [c.kind],
   }));
   for (const [id, d] of Object.entries(DISCOVERIES)) {

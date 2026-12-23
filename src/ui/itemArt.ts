@@ -20,6 +20,7 @@ export function itemArtFor(itemId?: string): string | undefined {
   const worn = itemId.replace(/^worn_/, '').replace(/_\d+$/, '');
   if (worn !== itemId && BY_ID.has(worn)) return BY_ID.get(worn);
   if (itemId.startsWith('scroll_')) { const c = CONSUMABLES[itemId], m = c && 'magic' in c ? c.magic : undefined; return BY_ID.get(m === 'divine' ? 'scroll_divine' : m === 'arcane' ? 'scroll_arcane' : 'scroll'); }
+  if (itemId.startsWith('wand_')) return BY_ID.get('wand');
   return SAME_AS[itemId] ? BY_ID.get(SAME_AS[itemId]) : undefined;
 }
 

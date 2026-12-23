@@ -7,7 +7,7 @@ import {
 } from './combat';
 import { inReach, distanceFt } from './grid';
 import { fmtDice } from './dice';
-import { baseLevelOf, metaOf, scrollReadable } from './magic';
+import { baseLevelOf, metaOf, scrollChance, spellItemRoute } from './magic';
 import { capUp, METAMAGIC } from './data/spells';
 import { planHex, activeDomainPowers, castableSpells, casterLevel, channelInfo, concentrationBonus, defensiveDC, planSpell, saveChance, spellDC, spellVs, spellExpectation, spellProfile } from './magic';
 import { SPELLS, durationRounds } from './data/spells';
@@ -546,7 +546,7 @@ export function actionMenu(st: BattleState): MenuEntry[] {
     const it = CONSUMABLES[id];
     if (!it) continue;
     const n = (c.items ?? []).filter((x) => x === id).length;
-    const label = `${it.name}${n > 1 ? ` ×${n}` : ''}`;
+    const label = it.kind === 'wand' ? `${it.name} (${n} charge${n === 1 ? '' : 's'})` : `${it.name}${n > 1 ? ` ×${n}` : ''}`;
     if (it.kind === 'thrown') {
       const p = thrownProfile(c, it);
       out.push({
@@ -557,13 +557,13 @@ export function actionMenu(st: BattleState): MenuEntry[] {
           return { targetId: f.id, targetName: f.sb.name, ok: ctx.ok, reason: ctx.reason, hit: odds?.pHit ?? 0, crit: 0, needed: odds?.needed ?? 0, dmg: it.effect === 'fire' ? '1d6 fire + 1d6 next round' : 'Entangled 2d4 rounds; Ref 15 or stuck', expected: 0, parts: ctx.parts, acParts: ctx.acParts, ac: ctx.ac, bonus: ctx.bonus, notes: [it.desc], aooRisk: ctx.provokes ? threateners(st, c, c.pos, false).map((e) => aooLine(st, e, c)) : [] };
         }),
       });
-    } else if (it.kind === 'scroll') {
+    } else if (it.kind === 'scroll' || it.kind === 'wand') {
       const s = SPELLS[it.spell];
-      const read = scrollReadable(c.sheet, c.sb.abilities, it);
+      const read = spellItemRoute(c, it);
       const self = !s || s.who === 'self' || s.range === 'personal';
-      const notes = [`Caster level ${it.cl}${casterLevel(c) < it.cl ? ` (above yours: caster level check DC ${it.cl + 1})` : ''}`,
+      const notes = [read.umd ? `Use Magic Device +${read.umd.bonus} vs DC ${read.umd.dc}${read.umd.abilityDc ? `, then DC ${read.umd.abilityDc} for the casting ability` : ''} (${Math.round(scrollChance(c, it) * 100)}%); a failure uses nothing up` : it.kind === 'wand' ? `Caster level ${it.cl}` : `Caster level ${it.cl}${casterLevel(c) < it.cl ? ` (above yours: caster level check DC ${it.cl + 1})` : ''}`,
         threateners(st, c, c.pos, false).length ? (c.toggles.castDefensively ? `read defensively (DC ${defensiveDC(it.level)})` : '⚠ reading provokes an AoO') : ''].filter(Boolean);
-      const entry: MenuEntry = { id: `item:${id}`, label: `Read ${label.replace(/^Scroll/, 'scroll')}`, cost: s?.cast === 'full' ? 'full' : 'standard',
+      const entry: MenuEntry = { id: `item:${id}`, label: it.kind === 'wand' ? `Use ${label.replace(/^Wand/, 'wand')}` : `Read ${label.replace(/^Scroll/, 'scroll')}`, cost: s?.cast === 'full' ? 'full' : 'standard',
         available: canStd && read.ok, reason: !read.ok ? read.reason : canStd ? undefined : 'No standard action left', needs: self ? 'none' : 'target', group: 'item',
         hint: `${it.desc} — ${notes.join(' · ')}` };
       if (!self && s) {

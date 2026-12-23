@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { buy, sellArmor, sellItem, sellWeapon, sellWorn, shopCatalog, upgrade, upgradeCost, MAX_ENHANCEMENT, type CampaignState, type ShopLine } from '../engine/campaign';
 import { ARMORS, WEAPONS, armorPrice, weaponPrice } from '../engine/data/items';
-import { CONSUMABLES } from '../engine/data/consumables';
+import { CONSUMABLES, countLabel, wandSale } from '../engine/data/consumables';
 import { SLOT_LABEL, WORN } from '../engine/data/worn';
 import { ACP_TEXT, gearRows, previewPurchase, weaponMath, typicalAC } from '../engine/gearPreview';
 import { buildStatBlock } from '../engine/character';
@@ -87,8 +87,8 @@ export function Market({ state, mutate }: { state: CampaignState; mutate: (f: (s
         ))}
         {[...new Set(g.items ?? [])].map((id) => (
           <div key={id} className="gear-row">
-            <span className="gear-name"><CardIcon cardId={`item:${id}`} tile={cards.get(`item:${id}`)?.tile ?? 115} size={32} />{CONSUMABLES[id]?.name} ×{(g.items ?? []).filter((x) => x === id).length}</span>
-            <button className="ghost small" onClick={() => mutate((s) => sellItem(s, id))}>Sell one ({Math.floor((CONSUMABLES[id]?.cost ?? 0) / 2)} gp)</button>
+            <span className="gear-name"><CardIcon cardId={`item:${id}`} tile={cards.get(`item:${id}`)?.tile ?? 115} size={32} />{CONSUMABLES[id]?.name} {countLabel(id, (g.items ?? []).filter((x) => x === id).length)}</span>
+            <button className="ghost small" onClick={() => mutate((s) => sellItem(s, id))}>{wandSale(id, (g.items ?? []).filter((x) => x === id).length) ?? `Sell one (${Math.floor((CONSUMABLES[id]?.cost ?? 0) / 2)} gp)`}</button>
           </div>
         ))}
         <p className="small muted">Magic weapons and armor: buy the item, then use its upgrade button here (masterwork, then +1 up to +{MAX_ENHANCEMENT}, the arena limit). You pay only the price difference. Everything sells back at half price.</p>

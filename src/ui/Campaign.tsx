@@ -4,7 +4,7 @@ import {
   levelUpStatus, raiseAbility, rebuildAbilities, recheckFeats, reprepare, retrainFeat, takeFeat,
   type BoutOffer, type CampaignState, type DifficultyId,
 } from '../engine/campaign';
-import { scrollReadable } from '../engine/magic';
+import { scrollRoute, wandRoute } from '../engine/magic';
 import { buildStatBlock, finalAbilities, pointBuyTotal, pointCost } from '../engine/character';
 import { CLASSES, XP_FOR_LEVEL, casterStatFor } from '../engine/data/classes';
 import { DISCOVERIES, MUTAGEN_PENALTY, activeDiscoveries, bombDC, bombDice, bombsPerDay, hasMutagen, type MutagenStat } from '../engine/data/alchemy';
@@ -634,7 +634,8 @@ function PreBuffs({ state, mutate }: { state: CampaignState; mutate: (f: (s: Cam
     ...[...new Set((g.spells ?? []).flat())].filter((id) => SPELLS[id]?.tags.includes('buff') && durationRounds(SPELLS[id], cl) >= 10).map((id) => ({ id, name: SPELLS[id].name })),
     ...[...new Set(g.items ?? [])].filter((id) => {
       const it = CONSUMABLES[id];
-      if (it?.kind === 'scroll') return scrollReadable(g, buildStatBlock(g).abilities, it).ok && SPELLS[it.spell]?.tags.includes('buff') && durationRounds(SPELLS[it.spell], it.cl) >= 10;
+      if (it?.kind === 'scroll') return scrollRoute(g, buildStatBlock(g), it).ok && SPELLS[it.spell]?.tags.includes('buff') && durationRounds(SPELLS[it.spell], it.cl) >= 10;
+      if (it?.kind === 'wand') return wandRoute(g, buildStatBlock(g), it).ok && SPELLS[it.spell]?.tags.includes('buff') && durationRounds(SPELLS[it.spell], it.cl) >= 10;
       return it?.kind === 'potion' && SPELLS[it.spell]?.tags.includes('buff') && durationRounds(SPELLS[it.spell], it.cl) >= 10;
     }).map((id) => ({ id: `item:${id}`, name: CONSUMABLES[id].name })),
   ];
