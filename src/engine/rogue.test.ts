@@ -134,3 +134,15 @@ describe('bot playtest fixes (2026-12-23)', () => {
     expect(pick(2)).not.toMatchObject({ type: 'maneuver', maneuver: 'disarm' });
   });
 });
+
+describe('stuck in a web with nothing to do (bot playtest 2026-12-23)', () => {
+  it('a webbed caster with no target in range tries to break free instead of ending its turn', () => {
+    const wiz = { ...generateGladiator({ level: 1, styleId: 'enchanter', seed: 3 }), weapons: [{ id: 'dagger' }], preBuffs: [] };
+    const st = duel(wiz, base({ name: 'Far' }), { x: 2, y: 8 }, { x: 18, y: 8 }, 5, 'colosseum');
+    const me = st.combatants.g1;
+    me.controller = 'ai';
+    me.slots = me.slots.filter((k) => k.level === 0); // spells spent: only close-range cantrips left
+    me.effects.push({ id: 'webbed', name: 'Stuck in a web', source: 'Web', mods: [], rounds: Infinity, total: Infinity, harmful: true, flags: { stuck: true } });
+    expect(nextAiAction(st)).toEqual({ type: 'escape' });
+  });
+});

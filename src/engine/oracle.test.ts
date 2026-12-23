@@ -94,3 +94,30 @@ describe('oracle', () => {
     }
   }, 60000);
 });
+
+describe('mist-walker oracle stays in its fog (bot playtest 2026-12-23)', () => {
+  const inMist = (posB: { x: number; y: number }) => {
+    let st = duel(oracle(3, 'mist_oracle'), foe(), posB);
+    st = act(st, { type: 'cast', spell: 'obscuring_mist', level: 1 });
+    st.combatants.g1.controller = 'ai';
+    st.turn = T('g1');
+    return st;
+  };
+  it('shoots from inside the mist instead of walking out to melee', () => {
+    const st = inMist({ x: 9, y: 3 });
+    expect(st.zones?.some((z) => z.kind === 'fog')).toBe(true);
+    let s = st;
+    for (let i = 0; i < 3; i++) {
+      const a = nextAiAction(s);
+      expect(a.type).not.toBe('move');
+      if (a.type === 'attack') { expect(a.weapon).toBe(s.combatants.g1.sb.weapons.find((w) => w.kind === 'ranged')!.key); return; }
+      s = act(s, a);
+    }
+    throw new Error('never shot');
+  });
+  it('steps away inside the mist from a foe in reach', () => {
+    const st = inMist({ x: 4, y: 3 });
+    const a = nextAiAction(st);
+    expect(a.type).toBe('step');
+  });
+});

@@ -6,6 +6,7 @@ import {
 } from './combat';
 import { distanceFt, inReach, isFlanking, key, pathTo } from './grid';
 import { fogMiss, zonesAt, zonesOn } from './zones';
+import { hasRevelation } from './data/oracle';
 import { canHide, hideChance } from './stealth';
 import { droppedNearby, maneuverOdds, type ManeuverId } from './maneuvers';
 import { iterativeOffsets as iterativeOffsetsAi } from './character';
@@ -86,6 +87,9 @@ export function nextAiAction(st: BattleState): Action {
   if (fx(c, 'stuck') && ['move', 'step', 'withdraw', 'charge', 'run', 'doubleMove'].includes(a.type)) {
     return st.turn.standard && !c.grapple ? { type: 'escape' } : { type: 'endTurn' };
   }
+  // Stuck with nothing better to do this turn: try to break free rather than wait (bot playtest 2026-12-23: two casters
+  // webbed each other across the arena and stood in their webs for 100 rounds).
+  if (fx(c, 'stuck') && a.type === 'endTurn' && st.turn.standard && !c.grapple && c.ai !== 'novice') return { type: 'escape' };
   return a;
 }
 
@@ -348,11 +352,18 @@ function decide(st: BattleState): Action {
     }
   }
 
+  // Mist-walker (Water Sight oracle) in its fog: step out of reach first (casting and shooting would provoke).
+  const mistBefore = mistWalker(st, c, target, ranged, 'before');
+  if (mistBefore) return mistBefore;
+
   // Spellcasters and channelers: compare the best spell against the weapon option.
   if (t.standard && (c.slots.length || c.channelLeft > 0 || (c.bombsLeft ?? 0) > 0 || (isAlchemist(c) && !c.mutagenUsed)) && c.ai !== 'beast') {
     const sp = bestSpellAction(st, c, foes, melee, ranged);
     if (sp) return sp;
   }
+
+  const mistAfter = mistWalker(st, c, target, ranged, 'after');
+  if (mistAfter) return mistAfter;
 
   // Toggles (free): Power Attack when it raises expected damage (brutes always use it).
   if (melee && c.sb.feats.includes('power_attack') && t.standard) {
@@ -572,7 +583,10 @@ function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee
     if (s.cast === 'full' && !canFull) continue;
     // Fog / cloud spells: never stack another of the same kind on top of one we stand in.
     if (s.effect.kind === 'zone' && cloudCovers(st, c, s.id)) continue;
-    const add = (score: number, action: Action) => { if (score > 0.5) opts.push({ score, action, provokes: true, level: k.level }); };
+    // Stalemate brake: deep into a bout, a cantrip that only costs the foe a turn (Daze) is worth little; hit instead
+    // (bot playtest 2026-12-23: two spent casters dazed each other for 90 rounds at 7 HP each).
+    const late = st.round > 25 && k.level === 0 && !s.tags.includes('damage') ? 0.25 : 1;
+    const add = (score: number, action: Action) => { if (score * late > 0.5) opts.push({ score: score * late, action, provokes: true, level: k.level }); };
     const base = { type: 'cast' as const, spell: s.id, level: k.level };
     // Remove fear / remove paralysis: free an ally (or yourself) from what the spell ends; a held ally is the big one.
     if (s.effect.kind === 'remove') {
@@ -768,6 +782,34 @@ function noviceAction(st: BattleState, c: Combatant): Action {
   }
   if (a.type === 'coupDeGrace') return { type: 'attack', target: a.target, weapon: a.weapon };
   return a;
+}
+
+/**
+ * Water Sight oracles see through fog and mist; their foes don't (50% miss chance beyond 5 ft, 20% next to them). So once
+ * standing in a fog (not smoke) the oracle stays in it: a 5-ft step away from a foe in reach (to another fog square), the
+ * missile weapon in hand, and shots from inside. (Bot playtest 2026-12-23: the mist oracle cast Obscuring Mist and then
+ * walked out of it to melee a greatsword fighter, winning 15% of its bouts.) Null when it doesn't apply.
+ */
+function mistWalker(st: BattleState, c: Combatant, target: Combatant, ranged: AttackProfile | undefined, phase: 'before' | 'after'): Action | null {
+  if (!hasRevelation(c.sheet, 'water_sight') || c.ai === 'beast') return null;
+  const fogAt = (p: Pos) => zonesAt(st, p).some((z) => z.kind === 'fog' && !/smoke/i.test(z.spell));
+  if (!fogAt(c.pos)) return null;
+  const t = st.turn;
+  const threatened = threateners(st, c, c.pos, false).length > 0;
+  if (phase === 'before') {
+    if (!threatened || t.stepped || t.movedFt > 0 || !t.move && !t.standard) return null;
+    const map = reachableSquares(st, c, 5, true);
+    for (const [k, r] of map) {
+      if (r.cost !== 5) continue;
+      const [x, y] = k.split(',').map(Number);
+      if (fogAt({ x, y }) && threateners(st, c, { x, y }, false).length === 0) return { type: 'step', to: { x, y } };
+    }
+    return null;
+  }
+  if (threatened || !ranged) return null;
+  if (c.wielded !== ranged.key && (t.move || (t.standard && !t.limited))) return { type: 'draw', weapon: ranged.key };
+  if (t.standard && c.wielded === ranged.key && attackContext(st, c, target, ranged).ok) return { type: 'attack', target: target.id, weapon: ranged.key };
+  return { type: 'endTurn' }; // wait in the fog rather than walk out of it
 }
 
 /**
