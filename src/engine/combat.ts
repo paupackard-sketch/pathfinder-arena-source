@@ -65,12 +65,16 @@ export interface Combatant {
   ai: AiIntel;
   initiative: number;
   aooLeft: number;
+  /** Ready (Core p.203; forum council rulings): an attack or a spell held for a foe who moves into reach or range. */
+  readied?: ReadiedAction;
+  /** Readiers waiting for this (invisible) mover: their readied actions go off after its move (council ruling). */
+  readiedLate?: string[];
   /** Delay (Core p.203): the round in which this creature delayed; its start-of-turn upkeep has already run. */
   delayedRound?: number;
   /** round in which this creature last took a movement AoO against each mover */
   aooVs: Record<string, number>;
   wielded: string; // attack profile key currently in hand
-  toggles: { powerAttack: boolean; combatExpertise: boolean; fightingDefensively: boolean; castDefensively: boolean; spellstrike?: boolean; parry?: boolean; reservoir?: boolean; aooTrip?: boolean };
+  toggles: { powerAttack: boolean; combatExpertise: boolean; fightingDefensively: boolean; castDefensively: boolean; spellstrike?: boolean; parry?: boolean; reservoir?: boolean; aooTrip?: boolean; aooDisarm?: boolean; aooSunder?: boolean };
   monster?: MonsterDef;
   /** Grapple link (both creatures carry it). */
   grapple?: { with: string; role: 'grappler' | 'target'; pinned: boolean };
@@ -1006,6 +1010,61 @@ export function actionBanner(_st: BattleState, a: Action): string | undefined {
   return undefined;
 }
 
+/** Whether a readied action of `r` would go off at `mover` where it stands now. */
+export function readiedReaches(st: BattleState, r: Combatant, mover: Combatant): boolean {
+  const rd = r.readied;
+  if (!rd || !hostile(r, mover) || !isConscious(r) || !isConscious(mover) || fx(r, 'noActions') || fx(r, 'helpless')) return false;
+  if (rd.kind === 'attack') {
+    const p = profileOf(r, rd.weapon);
+    if (!p || r.wielded !== rd.weapon && !p.natural) return false;
+    if (!attackContext(st, r, mover, p).ok) return false;
+    return p.kind === 'melee' || distanceFt(r.pos, r.sb.size, mover.pos, mover.sb.size) <= p.rangeInc;
+  }
+  return !!findSlot(r, rd.spell, rd.level) && planSpell(st, r, rd.spell, mover.id).ok;
+}
+
+/** A mover reached a new square: readied actions of foes go off first (forum council: a readied action resolves
+ *  before the trigger and can provoke; the mover then goes on with its move or stops). Against an invisible mover they
+ *  go off after its move (`lateReadied`). Returns true when the mover can't go on (down, prone or stuck). */
+export function fireReadied(st: BattleState, rng: Rng, mover: Combatant): boolean {
+  for (const r of Object.values(st.combatants)) {
+    if (r === mover || !readiedReaches(st, r, mover)) continue;
+    if (fx(mover, 'invisible')) { if (!(mover.readiedLate ?? []).includes(r.id)) mover.readiedLate = [...(mover.readiedLate ?? []), r.id]; continue; }
+    resolveReadied(st, rng, r, mover);
+    if (!isConscious(mover) || has(mover, 'prone') || fx(mover, 'stuck')) return true;
+  }
+  return false;
+}
+/** After an invisible fighter's move: the readied actions it set off go off now, if it's still in reach or range. */
+export function lateReadied(st: BattleState, rng: Rng, mover: Combatant) {
+  const late = mover.readiedLate ?? [];
+  mover.readiedLate = undefined;
+  for (const id of late) {
+    const r = st.combatants[id];
+    if (r && isConscious(mover) && readiedReaches(st, r, mover)) resolveReadied(st, rng, r, mover, true);
+  }
+}
+function resolveReadied(st: BattleState, rng: Rng, r: Combatant, mover: Combatant, late = false) {
+  const rd = r.readied!;
+  r.readied = undefined;
+  pop(st, r, 'Readied!', 'action');
+  const why = late ? `Readied action, after the invisible ${mover.sb.name}'s move (forum council).` : `Readied action: it goes off before ${mover.sb.name}'s move goes on (forum council).`;
+  if (rd.kind === 'attack') {
+    const p = profileOf(r, rd.weapon)!;
+    if (p.kind !== 'melee' && threateners(st, r, r.pos, false).length) {
+      const pr = provoke(st, rng, r, r.pos, 'shooting while threatened', false);
+      if (pr.fell) return;
+    }
+    const at = st.log.length;
+    const res = rollAttack(st, rng, r, mover, p, {}, `Readied attack (${p.name})`);
+    res.mech.unshift(`⏱ ${why}`);
+    insertLog(st, at, { kind: 'narration', actor: r.id, text: `${r.sb.name} was waiting for ${mover.sb.name}! ${narr.attack(r.sb.name, mover.sb.name, p.name, res, st.log.length, p.kind !== 'melee')}`, mech: res.mech, sfx: res.crit ? 'crit' : res.hit ? 'hit' : 'miss' });
+    return;
+  }
+  pushLog(st, { kind: 'narration', actor: r.id, text: `${r.sb.name} was waiting for ${mover.sb.name} with ${SPELLS[rd.spell].name}!`, mech: [`⏱ ${why}`] });
+  try { castSpell(st, rng, r, rd.spell, rd.level, mover.id); } catch { /* no longer possible: the spell is kept */ }
+}
+
 /** Resolves AoOs against `mover`. Returns true if the mover fell. */
 export function provoke(st: BattleState, rng: Rng, mover: Combatant, at: Pos, reason: string, forMovement: boolean): { fell: boolean; damage: number } {
   let damage = 0, tripped = false;
@@ -1018,6 +1077,22 @@ export function provoke(st: BattleState, rng: Rng, mover: Combatant, at: Pos, re
     // attack, AoOs included). A foe knocked prone while moving stops there.
     let canTrip = !!e.toggles.aooTrip;
     if (canTrip) { try { tripCheck(e, mover); } catch { canTrip = false; } }
+    // "AoOs: disarm / sunder" (rules gap closed 2026-12-23): the same council ruling covers both. The AI stops
+    // disarming a foe it has disarmed twice (bot playtest), as it does with its own disarms.
+    const swap: AttackManeuver | undefined = e.toggles.aooDisarm && !(e.controller !== 'human' && (mover.disarmedTimes ?? 0) >= 2) ? 'disarm' : e.toggles.aooSunder ? 'sunder' : undefined;
+    if (!canTrip && swap) {
+      const lead = st.log.length;
+      try {
+        resolveManeuver(st, rng, e, { type: 'maneuver', maneuver: swap, target: mover.id });
+        pop(st, e, swap === 'disarm' ? 'Disarm!' : 'Sunder!', 'aoo');
+        insertLog(st, lead, { kind: 'result', actor: e.id, text: `${e.sb.name} answers with a ${swap} instead of a blow.`, mech: [`⚡ Attack of opportunity as a ${swap}: ${aooWhy(e, mover, p, reason, forMovement)}.`] });
+        if (!isConscious(mover)) return { fell: true, damage };
+        continue;
+      } catch (err) {
+        if (!(err instanceof IllegalAction)) throw err;
+        st.log.length = lead; // nothing to disarm or sunder: a normal attack instead
+      }
+    }
     if (canTrip) {
       pop(st, e, 'Trip!', 'aoo');
       const down = tripAttempt(st, rng, e, mover, 0, `⚡ Attack of opportunity as a trip: ${aooWhy(e, mover, p, reason, forMovement)}.`);
@@ -1041,6 +1116,14 @@ export function provoke(st: BattleState, rng: Rng, mover: Combatant, at: Pos, re
 
 // ======================= actions =======================
 
+/** What a fighter has readied: an attack with a weapon (fires when a foe moves within reach, or within the first range
+ *  increment of a ranged weapon), or a single-target spell (fires when a foe moves within its range). */
+export type ReadiedAction = { kind: 'attack'; weapon: string; round: number } | { kind: 'spell'; spell: string; level: number; round: number };
+
+/** Battle toggles. The three "AoOs:" stances (trip, disarm, sunder) exclude each other. */
+export type ToggleKey = 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir' | 'aooTrip' | 'aooDisarm' | 'aooSunder';
+export const AOO_STANCES = ['aooTrip', 'aooDisarm', 'aooSunder'] as const;
+
 export type Action =
   | { type: 'move'; path: Pos[] }
   | { type: 'step'; to: Pos }
@@ -1061,7 +1144,7 @@ export type Action =
   /** Drop a held weapon (free action, no AoO): it lands in your square. */
   | { type: 'drop'; weapon: string }
   | { type: 'coupDeGrace'; target: string; weapon: string }
-  | { type: 'toggle'; key: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir' | 'aooTrip'; value: boolean }
+  | { type: 'toggle'; key: ToggleKey; value: boolean }
   /** bonded: cast through the wizard's bonded object (once a bout, any spellbook spell, no prepared slot). */
   | { type: 'cast'; spell: string; level: number; target?: string; point?: Pos; bonded?: boolean }
   | { type: 'channel' }
@@ -1114,6 +1197,8 @@ export type Action =
   | { type: 'escape' }
   /** Delay (Core p.203): take no action now and act right after `after` in the order, this round and from now on. */
   | { type: 'delay'; after: string }
+  /** Ready (standard action): hold an attack or a single-target spell for the first foe who moves within reach/range. */
+  | { type: 'ready'; what: 'attack' } | { type: 'ready'; what: 'spell'; spell: string; level: number }
   | { type: 'say'; text: string }
   | { type: 'endTurn' }
   | { type: 'concede' };
@@ -1167,6 +1252,8 @@ export function act(prev: BattleState, a: Action): BattleState {
       need(a.key !== 'powerAttack' || c.sb.feats.includes('power_attack'), 'You need Power Attack.');
       need(a.key !== 'combatExpertise' || c.sb.feats.includes('combat_expertise'), 'You need Combat Expertise.');
       need(a.key !== 'aooTrip' || !!aooProfile(c), 'You need a melee weapon or natural attack to trip.');
+      need((a.key !== 'aooDisarm' && a.key !== 'aooSunder') || !!aooProfile(c), 'You need a melee weapon or natural attack.');
+      if (a.value && (AOO_STANCES as readonly string[]).includes(a.key)) for (const k of AOO_STANCES) c.toggles[k] = false;
       c.toggles[a.key] = a.value;
       break;
     }
@@ -1193,7 +1280,9 @@ export function act(prev: BattleState, a: Action): BattleState {
         const r = provoke(st, rng, c, c.pos, 'moving away', true);
         if (r.fell) break;
         c.pos = path[i];
+        if (fireReadied(st, rng, c)) break;
       }
+      lateReadied(st, rng, c);
       if (!keepsDex) addCond(c, 'running', c.id, st.round + 1);
       t.movedFt += cost;
       break;
@@ -1228,6 +1317,7 @@ export function act(prev: BattleState, a: Action): BattleState {
           if (r.fell) break;
         }
         c.pos = path[i];
+        if (fireReadied(st, rng, c)) break;
         // Entering grease or web: save or the movement ends here (prone / stuck).
         const before = new Set(zonesAt(st, leaving).map((z) => z.id));
         const entered = zonesAt(st, c.pos).filter((z) => !before.has(z.id) && (z.kind === 'grease' || z.kind === 'web' || z.kind === 'stinking'));
@@ -1237,6 +1327,7 @@ export function act(prev: BattleState, a: Action): BattleState {
       }
       t.movedFt += cost;
       t.diagParity = (t.diagParity + path.slice(1).filter((p, i) => p.x !== path[i].x && p.y !== path[i].y).length) % 2;
+      lateReadied(st, rng, c);
       break;
     }
 
@@ -1254,6 +1345,8 @@ export function act(prev: BattleState, a: Action): BattleState {
       c.pos = a.to;
       t.stepped = true;
       pushLog(st, { kind: 'narration', actor: c.id, text: narr.step(c.sb.name, st.log.length), mech: [`5-foot step to ${squareLabel(arena, a.to)} (no AoO)`], sfx: 'step' });
+      fireReadied(st, rng, c);
+      lateReadied(st, rng, c);
       break;
     }
 
@@ -1315,7 +1408,9 @@ export function act(prev: BattleState, a: Action): BattleState {
         const r = provoke(st, rng, c, c.pos, 'charging past', true);
         if (r.fell) { fell = true; break; }
         c.pos = sq;
+        if (fireReadied(st, rng, c)) { fell = true; break; }
       }
+      lateReadied(st, rng, c);
       if (fell) break;
       addCond(c, 'charging', c.id, st.round + 1);
       if (c.sb.flags.pounce) {
@@ -2076,6 +2171,29 @@ export function act(prev: BattleState, a: Action): BattleState {
       break;
     }
 
+    case 'ready': {
+      need(!fx(c, 'raging') || a.what === 'attack', "You can't cast while raging.");
+      if (a.what === 'attack') {
+        const p = profileOf(c, c.wielded) ?? aooProfile(c);
+        need(!!p, 'You need a weapon or natural attack in hand to ready an attack.');
+        useStandard();
+        c.readied = { kind: 'attack', weapon: p!.key, round: st.round };
+        pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} readies ${p!.kind === 'melee' ? 'a blow' : 'a shot'}, waiting for a foe to come ${p!.kind === 'melee' ? 'within reach' : 'closer'}.`,
+          mech: [`Ready (standard action): an attack with the ${p!.name.toLowerCase()} on the first foe who moves ${p!.kind === 'melee' ? 'within your reach' : `within ${p!.rangeInc} ft`}, before that foe's move goes on (forum council). Lasts until your next turn.`] });
+      } else {
+        const spell = SPELLS[a.spell];
+        need(!!spell && spell.who === 'enemy' && !spell.area, 'Only a spell aimed at one foe can be readied.');
+        need(spell.cast !== 'full', 'A full-round spell can\'t be readied.');
+        need(c.sb.caster?.classId !== 'alchemist', 'Extracts are drunk, not readied.');
+        need(!!findSlot(c, a.spell, a.level), 'No spell slot for that spell.');
+        useStandard();
+        c.readied = { kind: 'spell', spell: a.spell, level: a.level, round: st.round };
+        pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} holds ${spell.name} ready, waiting for a foe to move.`,
+          mech: [`Ready (standard action): ${spell.name} at the first foe who moves within its range, before that foe's move goes on (forum council). Lasts until your next turn.`] });
+      }
+      break;
+    }
+
     case 'delay': {
       need(t.standard && t.move && t.swift && t.movedFt === 0 && !t.stepped, 'You can only delay before you do anything this turn.');
       const next = delayTarget(st);
@@ -2603,6 +2721,10 @@ function startTurn(st: BattleState) {
       if (fx(c, 'moveOnly')) st.turn.standard = false;
       if (fx(c, 'limited') || c.hp <= 0 || has(c, 'ferocity') || nonlethalStaggered(c)) st.turn.limited = true;
       break;
+    }
+    if (c.readied) {
+      pushLog(st, { kind: 'system', actor: c.id, text: `${c.sb.name}'s readied ${c.readied.kind === 'attack' ? 'attack' : SPELLS[c.readied.spell]?.name ?? 'spell'} lapses unused.` });
+      c.readied = undefined;
     }
     // expire "until your next turn" effects
     c.conditions = c.conditions.filter((k) => !(k.expiresAtTurnOf === c.id && (k.expiresAtRound ?? 0) <= st.round && k.id !== 'ferocity'));

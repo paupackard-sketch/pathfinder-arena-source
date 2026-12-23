@@ -373,6 +373,12 @@ function decide(st: BattleState): Action {
   }
   // Trained trippers (Improved Trip: no AoO back) make their attacks of opportunity trips.
   if (smart && c.sb.flags.improvedTrip && !c.toggles.aooTrip && aooProfile(c)) return { type: 'toggle', key: 'aooTrip', value: true };
+  // without Improved Trip, a disarmer turns its AoOs into disarms (Improved Disarm: no AoO back), but only against a foe
+  // holding a manufactured weapon
+  if (smart && !c.sb.flags.improvedTrip && c.sb.feats.includes('improved_disarm') && aooProfile(c)) {
+    const want = foes.some((f) => { const w = profileOf(f, f.wielded); return !!w && !w.natural && w.weaponId !== 'unarmed' && (f.disarmedTimes ?? 0) < 2; });
+    if (want !== !!c.toggles.aooDisarm) return { type: 'toggle', key: 'aooDisarm', value: want };
+  }
 
   const canFull = t.standard && t.move && t.movedFt === 0 && !t.limited;
   const wieldedIsMelee = profileOf(c, c.wielded)?.kind === 'melee' || !!c.sb.naturals.length;

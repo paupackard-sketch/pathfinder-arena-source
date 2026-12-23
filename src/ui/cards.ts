@@ -322,6 +322,8 @@ export const RULE_CARDS: Omit<CardData, 'kind' | 'tags'>[] = [
     text: 'Move up to four times your speed in a straight line (three times in heavy armour). No 5-foot step, no difficult terrain, and you must see where you are going. You lose your Dexterity bonus to AC until your next turn unless you have the Run feat. Leaving threatened squares provokes.' },
   { id: 'rule:delay', title: 'Delay', tile: 102, typeLine: 'No action', stats: [['When', 'before you act this turn'], ['Effect', 'act after the next fighter']],
     text: 'Take no action now and act right after the next fighter in the order instead. Your initiative stays at that new place for the rest of the bout. You can delay again to wait longer, but you can\'t interrupt anyone.' },
+  { id: 'rule:ready', title: 'Ready', tile: 102, typeLine: 'Standard action', stats: [['Trigger', 'a foe moves within reach or range'], ['Lasts', 'until your next turn']],
+    text: 'Hold an attack, or a spell aimed at one foe, for the first foe who moves within your reach (or your weapon\'s first range increment, or the spell\'s range). Arena council rulings: it goes off before the foe\'s move goes on, and the foe may then finish moving or stop; against an invisible foe it goes off after their move; an attack can\'t set it off, only movement; your place in the initiative order stays the same. Readied spells and shots can still provoke.' },
   { id: 'rule:withdraw', title: 'Withdraw', tile: 66, typeLine: 'Full-round action', stats: [['Distance', 'up to 2× speed']],
     text: 'Move up to double your speed. Leaving the square you start in does not provoke from foes you can see; leaving any later threatened square still does.' },
   { id: 'rule:feint', title: 'Feint', tile: 85, typeLine: 'Standard action (move with Improved Feint)', stats: [['Check', 'Bluff vs 10 + BAB + Wis'], ['Or', '10 + Sense Motive, if higher']],
@@ -344,6 +346,7 @@ export function cardIdForMenu(menuId: string): string {
     case 'draw': case 'drop': return 'rule:weapons-in-hand';
     case 'withdraw': return 'rule:withdraw';
     case 'delay': return 'rule:delay';
+    case 'ready': return 'rule:ready';
     case 'doubleMove': return 'rule:double_move';
     case 'run': return 'rule:run';
     case 'totalDefense': return 'rule:defensive';

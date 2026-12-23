@@ -75,6 +75,31 @@ describe('maneuvers inside a full attack', () => {
     }
     throw new Error('the AoO trip never landed');
   });
+  it('"AoOs: disarm" makes an attack of opportunity a disarm; "AoOs: sunder" a sunder; only one stance at a time', () => {
+    for (const [key, word] of [['aooDisarm', 'disarm'], ['aooSunder', 'sunder']] as const) {
+      const st = duel(3);
+      st.turnIdx = st.order.indexOf('g1');
+      let s = act(st, { type: 'toggle', key: 'aooTrip', value: true });
+      s = act(s, { type: 'toggle', key, value: true });
+      expect(s.combatants.g1.toggles.aooTrip).toBe(false);
+      s.turnIdx = s.order.indexOf('g2');
+      s.turn = { actorId: 'g2', standard: true, move: true, swift: true, movedFt: 0, stepped: false, diagParity: 0, limited: false };
+      const s2 = act(s, { type: 'move', path: [{ x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 }] });
+      expect(mechOf(s2, s.log.length).some((l) => l.startsWith(`⚡ Attack of opportunity as a ${word}`)), word).toBe(true);
+    }
+  });
+  it('"AoOs: disarm" against a foe with nothing to disarm is a normal attack', () => {
+    const st = duel(3);
+    st.combatants.g2.sheet!.weapons = [];
+    st.combatants.g2.wielded = 'unarmed';
+    st.combatants.g1.toggles.aooDisarm = true;
+    st.turnIdx = st.order.indexOf('g2');
+    st.turn = { actorId: 'g2', standard: true, move: true, swift: true, movedFt: 0, stepped: false, diagParity: 0, limited: false };
+    const s = act(st, { type: 'move', path: [{ x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 }] });
+    const m = mechOf(s, st.log.length);
+    expect(m.some((l) => l.startsWith('⚡ Attack of opportunity:'))).toBe(true);
+    expect(m.some((l) => l.includes('as a disarm'))).toBe(false);
+  });
   it('a trained AI tripper turns on "AoOs: trip"', () => {
     const st = duel(1);
     st.combatants.g1.controller = 'ai';

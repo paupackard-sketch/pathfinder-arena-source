@@ -29,8 +29,8 @@ import { Forecast } from './Forecast';
 import { squareLabel } from '../engine/data/arenas';
 import type { Pos } from '../engine/types';
 import type { ManeuverId } from '../engine/maneuvers';
-import type { AttackManeuver } from '../engine/combat';
-import { aooProfile } from '../engine/combat';
+import type { AttackManeuver, ToggleKey } from '../engine/combat';
+import { AOO_STANCES, aooProfile } from '../engine/combat';
 import { interpret } from '../engine/intent';
 import { coach } from '../engine/coach';
 import { MapView, type Overlay } from './MapView';
@@ -500,6 +500,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     if (e.id === 'channel') return doAct({ type: 'channel' });
     if (e.id === 'school:protective_ward') return doAct({ type: 'schoolPower' });
     if (e.id.startsWith('delay:')) return doAct({ type: 'delay', after: e.id.slice(6) });
+    if (e.id === 'ready:attack') return doAct({ type: 'ready', what: 'attack' });
+    if (e.id.startsWith('ready:spell:')) { const [, , spell, level] = e.id.split(':'); return doAct({ type: 'ready', what: 'spell', spell, level: +level }); }
     if (e.id.startsWith('shake:')) return doAct({ type: 'shakeOff', effect: e.id.slice(6) });
     if (e.id.startsWith('pick:')) { const [, kind, idx] = e.id.split(':'); return doAct({ type: 'pickUp', kind: kind as 'weapon' | 'shield', index: +idx }); }
     if (e.id === 'hide') return doAct({ type: 'hide' });
@@ -1060,7 +1062,7 @@ function Chip({ on, label, title }: { on: boolean; label: string; title?: string
   return <span className={`chip ${on ? 'on' : 'off'}`} title={tip}>{label}{on ? '' : ' · used'}</span>;
 }
 
-function Toggles({ st, onToggle }: { st: BattleState; onToggle: (k: 'powerAttack' | 'combatExpertise' | 'fightingDefensively' | 'castDefensively' | 'parry' | 'reservoir' | 'aooTrip', v: boolean) => void }) {
+function Toggles({ st, onToggle }: { st: BattleState; onToggle: (k: ToggleKey, v: boolean) => void }) {
   const c = current(st);
   const steps = 1 + Math.floor(c.sb.bab / 4);
   return (
@@ -1070,7 +1072,21 @@ function Toggles({ st, onToggle }: { st: BattleState; onToggle: (k: 'powerAttack
       {c.sb.feats.includes('combat_expertise') && <label className="check small" title={`−${steps} attack, +${steps} dodge AC`}><input type="checkbox" checked={c.toggles.combatExpertise} onChange={(e) => onToggle('combatExpertise', e.target.checked)} /> Combat Expertise</label>}
       {c.sheet?.classId === 'swashbuckler' && <label className="check small" title="Opportune parry: when a foe swings at you in melee, spend 1 panache and an attack of opportunity to parry (decided before their roll). Keeps your last panache point for precise strike unless the blow looks dangerous."><input type="checkbox" checked={c.toggles.parry !== false} onChange={(e) => onToggle('parry', e.target.checked)} /> Auto-parry ({c.panache ?? 0} panache)</label>}
       {c.reservoir !== undefined && <label className="check small" title="Exploiter wizard: when you cast a spell at a foe, spend 1 reservoir point for +1 save DC (or +1 caster level on a damage spell whose dice still grow). +2 with Potent Magic. Off saves the points."><input type="checkbox" checked={c.toggles.reservoir !== false} onChange={(e) => onToggle('reservoir', e.target.checked)} /> Arcane reservoir ({c.reservoir} left)</label>}
-      {c.sb.bab >= 1 && aooProfile(c) && <label className="check small" title={`Your attacks of opportunity become trip attempts (forum council ruling). A foe tripped while moving stops there, prone.${c.sb.flags.improvedTrip ? ' Improved Trip: +2, no AoO back.' : ' Without Improved Trip each attempt provokes an AoO from that foe.'}`}><input type="checkbox" checked={!!c.toggles.aooTrip} onChange={(e) => onToggle('aooTrip', e.target.checked)} /> AoOs: trip</label>}
+      {c.sb.bab >= 1 && aooProfile(c) && (
+        <label className="check small" title={`What your attacks of opportunity do (forum council ruling: a trip, disarm or sunder may replace any melee attack). A foe tripped while moving stops there, prone; a disarmed one drops its weapon; a sundered weapon takes the blow's damage.${c.sb.flags.improvedTrip ? ' Improved Trip: +2, no AoO back.' : ''} Without the matching Improved feat each attempt provokes an AoO from that foe.`}>
+          AoOs:{' '}
+          <select value={c.toggles.aooTrip ? 'aooTrip' : c.toggles.aooDisarm ? 'aooDisarm' : c.toggles.aooSunder ? 'aooSunder' : ''} onChange={(e) => {
+            const v = e.target.value as ToggleKey | '';
+            if (v) onToggle(v, true);
+            else for (const k of AOO_STANCES) if (c.toggles[k]) onToggle(k, false);
+          }}>
+            <option value="">attack</option>
+            <option value="aooTrip">trip</option>
+            <option value="aooDisarm">disarm</option>
+            <option value="aooSunder">sunder</option>
+          </select>
+        </label>
+      )}
       <label className="check small" title="−4 attack, +2 dodge AC until your next turn"><input type="checkbox" checked={c.toggles.fightingDefensively} onChange={(e) => onToggle('fightingDefensively', e.target.checked)} /> Fight defensively</label>
     </span>
   );

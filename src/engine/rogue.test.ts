@@ -128,7 +128,9 @@ describe('bot playtest fixes (2026-12-23)', () => {
       st.combatants.g1.controller = 'ai'; st.combatants.g1.disarmedTimes = 0;
       st.combatants.g2.disarmedTimes = times;
       st.turn = { ...st.turn, move: false };
-      return nextAiAction(st);
+      let s = st, a = nextAiAction(s);
+      for (let i = 0; i < 4 && a.type === 'toggle'; i++) { s = act(s, a); a = nextAiAction(s); } // free toggles first (AoOs: disarm)
+      return a;
     };
     expect(pick(0)).toMatchObject({ type: 'maneuver', maneuver: 'disarm' });
     expect(pick(2)).not.toMatchObject({ type: 'maneuver', maneuver: 'disarm' });

@@ -9,7 +9,7 @@ export const HELP = [
   'Commands (or just type to speak in character):',
   '  /attack <foe> · /full <foe> · /charge <foe> · /trip <foe>',
   '  /move <square> · /step <square> · /withdraw <square> · /double <square> · /run <square>   e.g. /move H7',
-  '  /draw <weapon> · /defend · /stand · /pa on|off · /ce on|off · /defensive on|off',
+  '  /draw <weapon> · /defend · /ready [spell] · /stand · /pa on|off · /ce on|off · /defensive on|off',
   '  /cast <spell> [on <creature> | at <square>] · /channel   e.g. /cast fireball at K8',
   '  /feint <foe> · /hide · /search · /use <item> [on <foe>]   e.g. /use tanglefoot on Brannoc',
   '  /bullrush /overrun /drag /steal <foe> · /disarm <foe> [shield] · /sunder <foe> [armor|shield]',
@@ -42,6 +42,11 @@ export function parseCommand(st: BattleState, input: string): Action | string {
     case 'end': case 'endturn': case 'pass': return { type: 'endTurn' };
     case 'concede': case 'yield': case 'gg': return { type: 'concede' };
     case 'defend': case 'totaldefense': case 'td': return { type: 'totalDefense' };
+    case 'ready': {
+      if (!arg || /^(attack|a|hit|shot|shoot)$/i.test(arg)) return { type: 'ready', what: 'attack' };
+      const k = castableSpells(c).find((x) => x.spell.name.toLowerCase().includes(arg.toLowerCase()) && x.left > 0);
+      return k ? { type: 'ready', what: 'spell', spell: k.spell.id, level: k.level } : `No spell matching "${arg}" to ready.`;
+    }
     case 'stand': case 'standup': return { type: 'standUp' };
     case 'pa': case 'powerattack': return { type: 'toggle', key: 'powerAttack', value: onOff() };
     case 'ce': case 'expertise': return { type: 'toggle', key: 'combatExpertise', value: onOff() };

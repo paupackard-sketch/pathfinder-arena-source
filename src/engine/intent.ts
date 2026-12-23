@@ -94,6 +94,7 @@ export function interpret(st: BattleState, input: string): Intent {
   if (has(t, 'concede', 'surrender', 'yield', 'give up')) return { kind: 'action', action: { type: 'concede' }, summary: 'Concede the bout' };
   if (/\b(end( my)? turn|i'?m done|that'?s all|pass|nothing else)\b/.test(t)) return { kind: 'action', action: { type: 'endTurn' }, summary: 'End your turn' };
   if (/\b(stand up|get up|rise|on my feet)\b/.test(t)) return { kind: 'action', action: { type: 'standUp' }, summary: 'Stand up (move action, provokes)' };
+  if (/\b(ready|readies|hold (an? )?(attack|blow|shot)|wait for (them|him|her|it) to come)\b/.test(t) && !/\bget ready\b|spell|cast/.test(t)) return { kind: 'action', action: { type: 'ready', what: 'attack' }, summary: 'Ready an attack for the first foe who comes within reach' };
   if (has(t, 'total defense', 'full defense', 'turtle') || /\bdefend\b/.test(t)) return { kind: 'action', action: { type: 'totalDefense' }, summary: 'Total defense (+4 dodge AC, no AoOs)' };
 
   // --- toggles ---

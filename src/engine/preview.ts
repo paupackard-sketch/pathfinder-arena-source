@@ -300,6 +300,20 @@ export function actionMenu(st: BattleState): MenuEntry[] {
   const behind = delayTarget(st);
   const fresh = t.standard && t.move && t.swift && t.movedFt === 0 && !t.stepped;
   out.push({ id: `delay:${behind?.id ?? ''}`, label: behind ? `Delay: act after ${delayName(c, behind)}` : 'Delay', cost: 'free', available: !!behind && fresh, reason: !behind ? 'You already act last this round' : !fresh ? 'Only before you do anything this turn' : undefined, needs: 'none', hint: 'Take no action now and act right after them. Your place in the order stays there for the rest of the bout. Pick it again to wait longer.' });
+  // Ready (Core p.203; forum council: it goes off before the foe's move goes on, and only movement can set it off)
+  const readyW = wield ?? aooProfile(c);
+  out.push({ id: 'ready:attack', label: c.readied ? 'Ready an attack (already readied)' : 'Ready an attack', cost: 'standard', available: canStd && !!readyW, reason: !canStd ? 'No standard action left' : !readyW ? 'No weapon in hand' : undefined, needs: 'none',
+    hint: readyW ? `Hold an attack with your ${readyW.name.toLowerCase()} for the first foe who moves ${readyW.kind === 'melee' ? 'within your reach' : `within ${readyW.rangeInc} ft`}. It goes off before their move goes on; then they may finish moving. Lasts until your next turn. You can still move this turn.` : 'Needs a weapon in hand.' });
+  if (c.sb.caster?.classId !== 'alchemist' && !fx(c, 'raging')) {
+    const seen = new Set<string>();
+    for (const k of castableSpells(c)) {
+      const s = k.spell;
+      if (s.who !== 'enemy' || s.area || s.cast === 'full' || seen.has(`${s.id}:${k.level}`) || k.left <= 0) continue;
+      seen.add(`${s.id}:${k.level}`);
+      out.push({ id: `ready:spell:${s.id}:${k.level}`, label: `Ready ${s.name}`, cost: 'standard', available: canStd, reason: canStd ? undefined : 'No standard action left', needs: 'none', group: 'spell',
+        hint: `Hold ${s.name} for the first foe who moves within its range. It goes off before their move goes on. The slot is only spent if it goes off; it lapses at your next turn.` });
+    }
+  }
   out.push({ id: 'totalDefense', label: 'Total defense', cost: 'standard', available: canStd, reason: canStd ? undefined : 'No standard action left', needs: 'none', hint: '+4 dodge AC until your next turn. You make no attacks of opportunity.' });
   // ---- rogue tools: feint, hide, search ----
   const meleeInHand = wield?.kind === 'melee';
