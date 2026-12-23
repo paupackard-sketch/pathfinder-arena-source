@@ -51,6 +51,8 @@ export interface Cond { id: CondId; expiresAtTurnOf?: string; expiresAtRound?: n
 
 export interface Combatant {
   id: string;
+  /** Weapons knocked from its hands this bout (the AI stops disarming a foe that keeps picking them up). */
+  disarmedTimes?: number;
   team: Team;
   sb: StatBlock;
   sheet?: CharacterSheet;
@@ -1268,7 +1270,7 @@ export function act(prev: BattleState, a: Action): BattleState {
       }
       const at = st.log.length;
       const res = rollAttack(st, rng, c, tgt, p!, {}, `Attack (${p!.name})`);
-      insertLog(st, at, { kind: 'narration', actor: c.id, text: narr.attack(c.sb.name, tgt.sb.name, p!.name, res, st.log.length), mech: res.mech, sfx: res.crit ? 'crit' : res.hit ? 'hit' : 'miss' });
+      insertLog(st, at, { kind: 'narration', actor: c.id, text: narr.attack(c.sb.name, tgt.sb.name, p!.name, res, st.log.length, p!.kind !== 'melee'), mech: res.mech, sfx: res.crit ? 'crit' : res.hit ? 'hit' : 'miss' });
       disabledCost();
       break;
     }
@@ -1319,7 +1321,7 @@ export function act(prev: BattleState, a: Action): BattleState {
       } else {
         const at = st.log.length;
         const res = rollAttack(st, rng, c, tgt, p!, { charge: true }, `Charge attack (${p!.name})`);
-        insertLog(st, at, { kind: 'narration', actor: c.id, text: narr.attack(c.sb.name, tgt.sb.name, p!.name, res, st.log.length), mech: res.mech, sfx: res.crit ? 'crit' : res.hit ? 'hit' : 'miss' });
+        insertLog(st, at, { kind: 'narration', actor: c.id, text: narr.attack(c.sb.name, tgt.sb.name, p!.name, res, st.log.length, p!.kind !== 'melee'), mech: res.mech, sfx: res.crit ? 'crit' : res.hit ? 'hit' : 'miss' });
       }
       break;
     }
@@ -1376,7 +1378,7 @@ export function act(prev: BattleState, a: Action): BattleState {
       else if (how === 'moveThenWalk') { useMove(); t.moveAfterDraw = true; t.drewWithMove = true; }
       else useMove();
       c.wielded = a.weapon;
-      const note = how === 'withMove' ? 'free: combined with your move (BAB +1)' : how === 'moveThenWalk' ? 'move action; with BAB +1 you can still move with it' : 'move action';
+      const note = how === 'withMove' ? 'free: combined with your move (BAB +1 or higher)' : how === 'moveThenWalk' ? 'move action; with BAB +1 or higher you can still move with it' : 'move action';
       if (how === 'withMove') (t.free ??= []).push(`Draw ${p!.name}`);
       pushLog(st, { kind: 'narration', actor: c.id, text: `${c.sb.name} readies their ${p!.name.toLowerCase()}.`, mech: [`Draw ${p!.name} (${note}).`] });
       break;

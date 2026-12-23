@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { act, attackContext, createBattle, feintOdds, threatens, type BattleState } from './combat';
+import { nextAiAction } from './ai';
 import { buildStatBlock } from './character';
 import { generateGladiator } from './generator';
 import { canHide } from './stealth';
@@ -103,5 +104,33 @@ describe('consumables', () => {
       if (s.combatants.g2.effects.some((e) => e.id === 'entangled')) { expect(s.combatants.g1.items).toEqual([]); return; }
     }
     throw new Error('tanglefoot never hit');
+  });
+});
+
+describe('bot playtest fixes (2026-12-23)', () => {
+  it('a sniper hidden in its own smoke shoots instead of drawing a melee weapon and waiting', () => {
+    let st = duel(rogue({ items: ['smokestick'], weapons: [{ id: 'light_crossbow' }, { id: 'short_sword' }] }), base({ name: 'Archer', weapons: [{ id: 'longbow' }, { id: 'longsword' }] }), { x: 3, y: 3 }, { x: 7, y: 3 });
+    st = act(st, { type: 'useItem', item: 'smokestick' });
+    const me = st.combatants.g1;
+    me.wielded = me.sb.weapons.find((w) => w.kind === 'ranged')!.key;
+    me.effects.push({ id: 'hidden', name: 'Hidden', source: 'Stealth', mods: [], rounds: Infinity, total: Infinity, flags: { hidden: true, invisible: true }, check: 30 });
+    st.turn = { ...st.turn, move: false, standard: true, hideTried: true };
+    const a = nextAiAction(st);
+    expect(a.type).toBe('attack');
+    expect((a as { weapon?: string }).weapon).toBe(me.wielded);
+  });
+
+  it('the AI stops disarming a foe it has already disarmed twice', () => {
+    const disarmer = base({ name: 'Disarmer', level: 3, feats: ['combat_expertise', 'improved_disarm'], baseAbilities: { str: 18, dex: 13, con: 14, int: 13, wis: 10, cha: 10 } });
+    const foe = base({ name: 'Foe', weapons: [{ id: 'dagger' }], baseAbilities: { str: 8, dex: 8, con: 10, int: 10, wis: 10, cha: 10 } });
+    const pick = (times: number) => {
+      const st = duel(disarmer, foe);
+      st.combatants.g1.controller = 'ai'; st.combatants.g1.disarmedTimes = 0;
+      st.combatants.g2.disarmedTimes = times;
+      st.turn = { ...st.turn, move: false };
+      return nextAiAction(st);
+    };
+    expect(pick(0)).toMatchObject({ type: 'maneuver', maneuver: 'disarm' });
+    expect(pick(2)).not.toMatchObject({ type: 'maneuver', maneuver: 'disarm' });
   });
 });

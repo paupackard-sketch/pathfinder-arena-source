@@ -203,6 +203,7 @@ export function resolveManeuver(st: BattleState, rng: Rng, c: Combatant, a: Mane
           owned.dropped = unarmed ? undefined : { ...t.pos };
           if (unarmed) owned.destroyed = true; // taken: out of this bout (restored afterwards, arena rule)
           t.wielded = '';
+          t.disarmedTimes = (t.disarmedTimes ?? 0) + 1;
           text = unarmed ? `${c.sb.name} wrenches the ${w!.name.toLowerCase()} out of ${t.sb.name}'s hands and keeps it!` : `${c.sb.name}'s blow sends ${t.sb.name}'s ${w!.name.toLowerCase()} flying!`;
           if (r.margin >= 10 && t.sheet?.shield && !t.sheet.shield.dropped) { t.sheet.shield.dropped = { ...t.pos }; text += ' Their shield goes too!'; }
         }

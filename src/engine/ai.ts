@@ -383,7 +383,9 @@ function decide(st: BattleState): Action {
   // Maneuvers the character trained for (Improved feats: no AoO, +2), when the odds are decent.
   if (inMelee && t.standard && smart && c.sheet) {
     const tw = profileOf(target, target.wielded);
-    const armed = !!tw && !tw.natural && tw.weaponId !== 'unarmed';
+    // a foe disarmed twice that keeps picking its weapon up: hit it instead (bot playtest 2026-12-23: a tripper
+    // disarmed a hidden rogue 98 times in a 100-round draw and never dealt damage)
+    const armed = !!tw && !tw.natural && tw.weaponId !== 'unarmed' && (target.disarmedTimes ?? 0) < 2;
     const odds = (id: ManeuverId) => maneuverOdds(c, target, id).chance;
     // (with iterative attacks a disarm goes inside the full attack instead, below)
     if (c.sb.feats.includes('improved_disarm') && armed && odds('disarm') >= 0.55 && !(canFull && c.sb.bab >= 6)) return { type: 'maneuver', maneuver: 'disarm', target: target.id };
@@ -412,7 +414,7 @@ function decide(st: BattleState): Action {
         let trippable = true;
         try { tripCheck(c, target); } catch { trippable = false; }
         if (c.sb.flags.improvedTrip && trippable && (21 - (cmdFor(target, 'trip').cmd - cmbFor(c, 'trip').cmb)) / 20 >= 0.6) swap = 'trip';
-        else if (c.sb.feats.includes('improved_disarm') && !!tw && !tw.natural && tw.weaponId !== 'unarmed' && maneuverOdds(c, target, 'disarm').chance >= 0.55) swap = 'disarm';
+        else if (c.sb.feats.includes('improved_disarm') && !!tw && !tw.natural && tw.weaponId !== 'unarmed' && (target.disarmedTimes ?? 0) < 2 && maneuverOdds(c, target, 'disarm').chance >= 0.55) swap = 'disarm';
       }
       return { type: 'fullAttack', target: target.id, weapon: melee.key, ...(swap ? { maneuvers: [{ at: 0, maneuver: swap }] } : {}) };
     }
@@ -591,6 +593,9 @@ function bestSpellAction(st: BattleState, c: Combatant, foes: Combatant[], melee
         const near = foes.some((f) => distanceFt(a.pos, a.sb.size, f.pos, f.sb.size) <= f.sb.speed + 5);
         let v = ({ barkskin: 4, cats_grace: 2.5, reduce_person: 0, bears_endurance: 2, haste: 9, mirror_image: 9, displacement: 9, blur: 6, enlarge_person: a.sb.weapons.some((w) => w.kind === 'melee' && w.bonus > 2) ? 7 : 0, shield: 4, mage_armor: 4, divine_favor: near ? 5 : 3, bless: 2 * allies.length, prayer: 3 * allies.length, heroism: 5, shield_of_faith: 3, bulls_strength: a.sb.weapons.some((w) => w.kind === 'melee') ? 4 : 0, false_life: 3, aid: 3, magic_vestment: 3, magic_weapon: 2, true_strike: 0, invisibility: 2, guidance: 0.6, resistance: 0.4, virtue: 0.3 } as Record<string, number>)[s.id] ?? 2;
         if (s.id === 'true_strike' && melee && foes.some((f) => threatens(c, f))) v = 6; // set up a big swing next turn
+        // Vanish / invisibility end on the next attack: worth a whole turn only for sneak attackers, or to get away.
+        // (bot playtest 2026-12-23: an L6 bard cast Vanish every other round in melee, halving its damage)
+        if ((s.id === 'vanish' || s.id === 'invisibility') && !a.sb.sneakDice) v = foes.some((f) => threatens(f, a)) && a.hp < a.sb.hpMax * 0.35 ? 2 : 0.3;
         if (near) v *= 0.8;
         add(v, s.who === 'self' || s.range === 'personal' || isAlchemist(c) ? base : { ...base, target: a.id });
       }
@@ -804,12 +809,15 @@ function rogueAction(st: BattleState, c: Combatant, target: Combatant, melee?: A
     const ctx = attackContext(st, c, target, p, { touch: true });
     if (ctx.ok && attackOdds(ctx, p, 0).pHit >= 0.5) return { type: 'useItem', item: 'tanglefoot_bag', target: target.id };
   }
-  // Hidden: shoot if the shot is clean (inside smoke you can't see out beyond 5 ft), otherwise stay put in cover and
-  // let the foe walk into a sneak attack. Don't step out of concealment.
+  // Hidden: shoot (within 30 ft the foe is denied Dex: sneak attack). From inside smoke the shot has a 50% miss chance,
+  // but waiting for the foe to walk in lost nearly every bout (bot playtest 2026-12-23: the sniper drew a short sword in
+  // its smoke and never fired). Only a melee-only foe already closing in (10 ft) is met with the melee weapon instead.
   if (hidden) {
-    if (shooter && t.standard && dist <= 30 && fogMiss(st, c, target) < 50 && attackContext(st, c, target, ranged!).ok) return { type: 'attack', target: target.id, weapon: ranged!.key };
-    if (melee && wielded?.kind !== 'melee' && (t.move || (t.standard && !t.limited))) return { type: 'draw', weapon: melee.key };
-    if (st.round <= 12) return { type: 'endTurn' };
+    const shotOk = shooter && t.standard && attackContext(st, c, target, ranged!).ok;
+    const foeRanged = !!rangedProfile(target);
+    if (shotOk && (dist <= 30 || fogMiss(st, c, target) < 50)) return { type: 'attack', target: target.id, weapon: ranged!.key };
+    if (melee && wielded?.kind !== 'melee' && !foeRanged && dist <= 10 && (t.move || (t.standard && !t.limited))) return { type: 'draw', weapon: melee.key };
+    if (shooter && st.round <= 3 && !foeRanged && dist <= 30) return { type: 'endTurn' };
     return null;
   }
   // Invisible (potion): close in for a melee sneak attack instead of plinking from range.

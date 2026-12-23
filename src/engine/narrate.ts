@@ -3,8 +3,15 @@
 const pick = <T,>(arr: T[], n: number) => arr[Math.abs(n * 2654435761) % arr.length];
 
 export const narr = {
-  attack(a: string, t: string, weapon: string, r: { hit: boolean; crit: boolean; damage: number; dropped: boolean }, n: number) {
+  attack(a: string, t: string, weapon: string, r: { hit: boolean; crit: boolean; damage: number; dropped: boolean }, n: number, ranged = false) {
     const w = weapon.toLowerCase();
+    // shots and throws get their own misses (bot playtest 2026-12-23: "steel rings on steel" for a javelin)
+    if (!r.hit && ranged) return pick([
+      `${a}'s ${w} goes wide of ${t}.`,
+      `${t} twists aside and ${a}'s shot hisses past.`,
+      `The crowd groans as ${a}'s ${w} goes wide.`,
+      `${a}'s shot thuds into the sand beside ${t}.`,
+    ], n);
     if (!r.hit) return pick([
       `${a}'s ${w} cuts only air as ${t} slips aside.`,
       `${t} turns ${a}'s ${w} with a grunt.`,
@@ -25,9 +32,9 @@ export const narr = {
     ], n);
   },
   fullAttack(a: string, t: string, count: number, anyHit: boolean, total: number, n: number) {
-    if (!anyHit) return pick([`${a} unleashes a flurry of ${count} blows, but ${t} weathers every one.`, `${a} presses the attack — ${count} swings, no blood.`], n);
+    if (!anyHit) return pick([`${a} unleashes ${count} blows, but ${t} weathers every one.`, `${a} presses the attack — ${count} swings, no blood.`], n);
     return pick([
-      `${a} unleashes a flurry on ${t}: ${total} damage in all.`,
+      `${a} unleashes a storm of blows on ${t}: ${total} damage in all.`,
       `${a} rains blows on ${t} — ${total} damage!`,
       `${a} goes all in against ${t}, dealing ${total}.`,
     ], n);
