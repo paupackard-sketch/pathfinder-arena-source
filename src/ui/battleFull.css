@@ -1,0 +1,82 @@
+/* Full-screen battle (feedback of 2026-12-23): the map fills the screen, small windows lie over it, and the longer
+   information opens from the icons on the right. Older layout: Settings -> Battle layout. */
+.battle.full { position: fixed; inset: 0; z-index: 10; display: block; width: auto; max-width: none; height: auto; margin: 0; padding: 0; overflow: hidden; background: #0b0814; }
+body.skin16 .battle.full > .map-wrap.panel, .battle.full > .map-wrap.panel { position: absolute; inset: 0; display: block; padding: 0; margin: 0; border: 0; border-image: none; background: none; box-shadow: none; }
+.battle.full .map-stage { position: absolute; inset: 0; display: block; }
+.battle.full .map-view, .battle.full .map-fit { position: absolute; inset: 0; min-height: 0; }
+.battle.full .map-zoom { right: 8px; bottom: 8px; }
+
+/* top left: turn order; top centre: what to do now */
+body.skin16 .battle.full > .initiative.panel, .battle.full > .initiative.panel { position: absolute; z-index: 6; top: 6px; left: 6px; max-width: min(46vw, 760px); padding: 2px 4px; gap: 6px; border: 0; border-image: none; background: none; box-shadow: none; pointer-events: none; }
+.battle.full .initiative :is(li, button, .ends, .round-badge) { pointer-events: auto; }
+.battle.full .initiative li { background: rgba(16, 26, 98, 0.86); }
+.battle.full > .initiative.panel { flex-wrap: nowrap; }
+.battle.full .initiative .round-badge { flex: none; }
+.battle.full .initiative ol { scrollbar-width: none; }
+.battle.full .initiative .init { display: none; } /* the number at the front already gives the order */
+.battle.full .initiative .ini-name { max-width: 108px; }
+.battle.full .round-badge { padding: 2px 8px; background: rgba(16, 26, 98, 0.86); border: 1px solid #aab2d0; }
+.battle.full .initiative .ends { background: rgba(11, 8, 20, 0.75); padding: 1px 6px; flex: 0 1 auto; }
+.battle.full .map-status { position: absolute; z-index: 5; top: 8px; left: 47vw; right: 64px; justify-content: flex-start; pointer-events: none; }
+.battle.full .map-status > :not(.prompt-pill) { display: none; }
+.battle.full .map-status .prompt-pill { max-width: 100%; }
+.battle.full .win-banner { top: 56px; }
+.battle.full .fast-btn { top: auto; bottom: 14px; right: auto; left: 50%; transform: translateX(-50%); }
+
+/* the icons and the panel they open */
+.hud-rail { position: absolute; z-index: 16; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
+.hud-rail button { width: 44px; height: 44px; padding: 0; font-size: 20px; line-height: 1; }
+.hud-rail button.on { outline: 2px solid #ffe680; }
+.battle.full :is(.hud-panel, .map-side, .deck, .log) { position: absolute; z-index: 15; top: 8px; right: 60px; bottom: auto; left: auto; width: min(400px, calc(100vw - 72px)); height: auto; max-height: calc(100% - 64px); min-height: 0; margin: 0; overflow-y: auto; box-shadow: 0 6px 24px #000a; }
+.battle.full .map-side { padding: 6px; background: #101a62; border: 2px solid #aab2d0; }
+.battle.full .deck { bottom: 56px; display: flex; flex-direction: column; overflow: hidden; }
+.battle.full .log { bottom: 56px; display: flex; flex-direction: column; }
+.battle.full .sheet.drawer { top: 8px; right: 60px; bottom: 56px; width: min(380px, calc(100vw - 72px)); box-sizing: border-box; }
+.battle.full .bb-ability { top: 54px; }
+.hud-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; flex: none; }
+.hud-panel { display: flex; flex-direction: column; gap: 8px; }
+.hud-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.hud-panel .coach { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+
+/* messages over the map */
+.hud-toast { position: absolute; z-index: 7; left: 50%; bottom: 64px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); padding: 6px 14px; background: rgba(11, 8, 20, 0.9); border: 1px solid #aab2d0; color: #fff; text-align: center; pointer-events: none; white-space: pre-line; }
+.hud-toast.error { border-color: #ffb45a; color: #ffd9a0; }
+.battle.full .map-stage > .confirm-bar { position: absolute; z-index: 8; left: 50%; bottom: 56px; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); background: rgba(11, 8, 20, 0.94); border: 2px solid #ffb45a; padding: 10px 12px; }
+
+/* stands in for the menu while a target or a square is picked; in the corner, so it never hides the lit squares */
+.map-stage > .pick-window { position: absolute; z-index: 6; left: 10px; bottom: 10px; width: 236px; }
+.pick-window .pick-say { padding: 4px 6px; font-size: 14px; }
+/* rows keep their height and the list scrolls (they used to be squashed together) */
+.actor-menu.am-cards .am-list > * { flex: none; }
+.menu-dock { position: absolute; z-index: 6; left: 10px; bottom: 10px; }
+.menu-dock .actor-menu button { min-height: 36px; }
+.actor-menu.am-cards .am-desc { height: 64px; max-height: none; box-sizing: border-box; overflow-y: auto; }
+
+/* foes that can be hit */
+.tgt-corners { animation: tgtPulse 0.9s steps(2) infinite; }
+.tgt-corners.aimed { animation: none; }
+@keyframes tgtPulse { 50% { opacity: 0.45; } }
+
+/* results show when the blow lands */
+.hit-spark *, .miss-whiff path { animation-delay: var(--hit-at, 0ms); }
+.crowd { animation: crowdBob 1.6s steps(1) infinite; }
+.crowd-1 { animation-delay: -0.4s; } .crowd-2 { animation-delay: -0.8s; } .crowd-3 { animation-delay: -1.2s; }
+@keyframes crowdBob { 50% { transform: translateY(-2px); } }
+
+/* the winner celebrates on the map; the result opens beside it */
+.victory-hop { animation: victoryHop 0.8s ease-in-out infinite; }
+@keyframes victoryHop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-12px); } 80% { transform: translateY(0); } }
+.result-side { position: fixed; z-index: 18; top: 0; bottom: 0; display: grid; align-items: center; padding: 12px; width: min(440px, 100vw); pointer-events: none; }
+.result-side.on-right { right: 56px; } .result-side.on-left { left: 0; }
+.result-side > .modal { pointer-events: auto; max-height: calc(100dvh - 24px); box-shadow: 0 6px 24px #000c; }
+
+@media (max-width: 760px) {
+  body.skin16 .battle.full > .initiative.panel, .battle.full > .initiative.panel { max-width: calc(100vw - 64px); flex-wrap: nowrap; }
+  .battle.full .initiative .ini-text { display: none; }
+  .battle.full .map-status { top: 92px; left: 6px; right: 60px; }
+  .battle.full .map-status .prompt-pill { white-space: normal; }
+  .result-side, .result-side.on-right { top: auto; right: 0; left: 0; width: auto; max-height: 62dvh; }
+  .result-side > .modal { max-height: 58dvh; }
+  .map-stage > .pick-window { width: 200px; }
+}
+@media (prefers-reduced-motion: reduce) { .tgt-corners, .crowd, .victory-hop { animation: none; } }

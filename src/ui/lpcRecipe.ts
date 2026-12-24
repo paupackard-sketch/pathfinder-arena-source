@@ -58,7 +58,7 @@ export function figureInputFor(sh: { id?: string; raceId: string; classId: strin
 }
 
 export const RECIPE_RACES = ['human', 'elf', 'dwarf', 'half_orc', 'halfling', 'gnome', 'half_elf', 'tiefling', 'aasimar', 'goblin', 'hobgoblin', 'duergar', 'oread', 'drow', 'gathlain'];
-export const RECIPE_CLASSES = ['fighter', 'wizard', 'cleric', 'rogue', 'barbarian', 'ranger', 'warrior', 'alchemist', 'magus', 'monk', 'brawler', 'oracle', 'swashbuckler', 'witch', 'bard'];
+export const RECIPE_CLASSES = ['fighter', 'wizard', 'cleric', 'rogue', 'barbarian', 'ranger', 'warrior', 'alchemist', 'magus', 'monk', 'brawler', 'oracle', 'swashbuckler', 'witch', 'bard', 'commoner'];
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -199,6 +199,11 @@ const CLASSES: Record<string, ClassLook> = {
   },
 };
 CLASSES.warrior = CLASSES.fighter;
+// the first opponents of a new hero (feedback 2026-12-23): plain work clothes
+CLASSES.commoner = {
+  body: 'male', hairStyle: STYLE('Messy1', 'Ponytail'), leather: 'brown', metal: 'iron', helm: 'Simple barbuta',
+  clothes: [{ item: 'clothes:Longsleeve', color: 'tan' }, { item: 'legs:Pants', color: 'brown' }, { item: 'shoes:Basic Boots', color: 'brown' }],
+};
 // a male wizard: LPC robes are drawn for the female body only
 CLASSES.wizard.clothesFor = { male: [{ item: 'clothes:Longsleeve', color: 'blue' }, { item: 'legs:Pants', color: 'blue' }, { item: 'shoes:Basic Boots', color: 'brown' }, { item: 'jacket:Tabard', variant: 'blue' }] };
 

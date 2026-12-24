@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Pos } from '../engine/types';
 import { ANIM_MS, type FigureAct } from './lpcFigures';
+import { IMPACT, animMs } from './animTime';
 
 const files = import.meta.glob('../../assets/generated/sprites/creatures/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const URL_OF = Object.fromEntries(Object.entries(files).map(([p, u]) => [p.replace(/^.*\//, '').replace(/\.png$/, ''), u]));
@@ -82,7 +83,7 @@ export function CreatureToken({ kind, pos, team, n, down, look, act, hitKey, cx,
     setDir(right ? 'right' : 'left');
     const count = a.groups[1]?.[right ? 3 : 1] ?? 5;
     let i = 0; setAttack({ right, frame: 0 });
-    const t = setInterval(() => { i++; if (i >= count + 1) { clearInterval(t); setAttack(null); } else setAttack({ right, frame: Math.min(i, count - 1) }); }, ANIM_MS * 1.4);
+    const t = setInterval(() => { i++; if (i >= count + 1) { clearInterval(t); setAttack(null); } else setAttack({ right, frame: Math.min(i, count - 1) }); }, animMs(ANIM_MS * 1.4));
     return () => { clearInterval(t); setAttack(null); };
   }, [act?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [hit, setHit] = useState(false);
@@ -90,7 +91,7 @@ export function CreatureToken({ kind, pos, team, n, down, look, act, hitKey, cx,
   useEffect(() => {
     if (hitKey === undefined || hitKey === lastHit.current) return;
     lastHit.current = hitKey;
-    const t0 = setTimeout(() => setHit(true), ANIM_MS * 3), t = setTimeout(() => setHit(false), ANIM_MS * 8);
+    const t0 = setTimeout(() => setHit(true), animMs(IMPACT)), t = setTimeout(() => setHit(false), animMs(IMPACT + ANIM_MS * 5));
     return () => { clearTimeout(t0); clearTimeout(t); setHit(false); };
   }, [hitKey]);
   // dying: the death row once, then its last frame while down (no death row: lies on its side)
@@ -101,7 +102,7 @@ export function CreatureToken({ kind, pos, team, n, down, look, act, hitKey, cx,
     wasDown.current = down;
     if (!down || !a.groups[2]) { setFall(null); return; }
     let i = 0; setFall(0);
-    const t = setInterval(() => { i++; if (i >= 4) clearInterval(t); else setFall(i); }, ANIM_MS * 2);
+    const t = setInterval(() => { i++; if (i >= 4) clearInterval(t); else setFall(i); }, animMs(ANIM_MS * 2));
     return () => clearInterval(t);
   }, [down]); // eslint-disable-line react-hooks/exhaustive-deps
 

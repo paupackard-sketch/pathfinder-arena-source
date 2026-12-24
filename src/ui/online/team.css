@@ -1,0 +1,22 @@
+.online-window h3 { margin: 4px 0 0; font-size: 15px; }
+.online-code { width: 6em; text-transform: uppercase; letter-spacing: 0.2em; font-weight: 700; }
+.online-rooms, .team-people { list-style: none; margin: 0; padding: 0; }
+.online-rooms { max-height: 30vh; overflow: auto; }
+.online-rooms li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.online-rooms li button { margin-left: auto; }
+.team-bar { margin: 8px auto; max-width: 1360px; width: calc(100% - 16px); display: grid; gap: 8px; }
+.team-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.team-row .spacer { flex: 1; }
+.team-row select { max-width: min(320px, 70vw); }
+.team-code b { font-size: 18px; letter-spacing: 0.15em; color: var(--gold); }
+.team-people { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.team-ready { margin-left: 6px; color: var(--green); font-weight: 700; }
+.team-emotes button { padding: 2px 6px; }
+.team-notes { position: fixed; z-index: 70; left: 50%; top: 56px; transform: translateX(-50%); display: grid; gap: 6px; width: min(460px, calc(100vw - 24px)); pointer-events: none; }
+.team-notes .panel { border-color: var(--gold); box-shadow: 0 6px 20px #0009; }
+.team-chip { position: fixed; z-index: 12; left: 8px; bottom: 8px; max-width: 44vw; padding: 3px 10px; border-radius: 12px; background: rgba(6, 8, 28, 0.78); color: #fff; font-size: 12px; pointer-events: none; }
+.online-strip { position: absolute; z-index: 8; left: 50%; bottom: 100px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; padding: 6px 12px; max-width: calc(100vw - 24px); }
+.ini-player { color: var(--gold); font-weight: 400; }
+.grounds-friend-name { fill: #bfe3ff; font: 700 11px var(--pixel-font, Inter, sans-serif); paint-order: stroke; stroke: #06081c; stroke-width: 3px; }
+.grounds-friend-name.me { fill: #ffe9a8; }
+.grounds-emote { font-size: 20px; }

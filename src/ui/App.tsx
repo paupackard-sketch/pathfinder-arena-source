@@ -5,7 +5,7 @@ import { Setup, type SetupResult } from './Setup';
 import { Battle } from './Battle';
 import { SettingsPanel } from './SettingsPanel';
 import { loadSettings, saveSettings, type Settings } from './settings';
-import { setVolumes } from './audio';
+import { resumeAudio, setVolumes } from './audio';
 import { playMood, stopMusicAll, type Mood } from './music';
 import { createBattle } from '../engine/combat';
 import { canRestartBout } from './restart';
@@ -21,11 +21,15 @@ import { afterChange, boutRecord, campaignFingerprint, campaignResumable, clearB
 import { BRAND_MARK, TITLE_LOGO } from './titleArt';
 import { boutLogId, boutLogText } from '../engine/boutLog';
 import { keepLog, sendLog } from './boutLog';
+import { useTeam } from './online/useTeam';
+import { OnlineWindow, TeamBar, TeamBattle, TeamChip, TeamNotes } from './online/TeamScreens';
+import { spendItems } from './online/teamSave';
+import { fighterOf, sideOf } from '../net/teamBout';
 
 /** T-O1: localStorage, or nothing when the browser won't give it. */
 const storage = (): KeyValue | null => { try { return localStorage; } catch { return null; } };
 
-type Screen = 'players' | 'menu' | 'setup' | 'battle' | 'campaign' | 'codex';
+type Screen = 'players' | 'menu' | 'setup' | 'battle' | 'team' | 'campaign' | 'codex';
 
 /** On launch: one player goes straight in; none or several see "Who's playing?". */
 function startPlayers(): PlayerList {
@@ -78,7 +82,7 @@ export function App() {
     const key = `${st.seed}-${restarts}`;
     if (logRef.current?.key !== key) { if (logRef.current?.timer) clearTimeout(logRef.current.timer); logRef.current = { key, id: boutLogId(st), started: new Date().toISOString(), kept: 0 }; }
     const L = logRef.current;
-    const kind = bout ? (bout.practice ? 'practice' : 'campaign') : family ? 'family' : 'sandbox';
+    const kind = screen === 'team' ? 'team' : bout ? (bout.practice ? 'practice' : 'campaign') : family ? 'family' : 'sandbox';
     const flush = () => {
       L.timer = undefined;
       const text = boutLogText(st, { kind, when: L.started, notes: [`Player: ${me?.name ?? '?'}${campaign ? ` · hero ${campaign.gladiator.name}, level ${campaign.gladiator.level}, difficulty ${campaign.difficulty}` : ''}`, restarts ? `Restarted ${restarts}×` : ''].filter(Boolean) });
@@ -90,6 +94,15 @@ export function App() {
     if (st.over) flush(); else L.timer = setTimeout(flush, 600);
   };
   const [mood, setMood] = useState<Mood>('menu');
+  const [onGrounds, setOnGrounds] = useState(false);
+  const [showOnline, setShowOnline] = useState(false);
+  const [visit, setVisit] = useState(0);
+  const online = useTeam({
+    campaign: screen === 'players' ? null : campaign, playerId: players.active, slotId: book.active, settings,
+    doing: screen === 'battle' ? 'solo' : screen === 'team' ? 'team' : screen === 'campaign' && onGrounds ? 'grounds' : 'busy',
+    onBout: () => { setScreen('team'); setMood('battle'); },
+    onGather: () => { setVisit((n) => n + 1); if (screen !== 'team') { setScreen('campaign'); setMood('hub'); } },
+  });
   const unlocked = useRef(false);
 
   useEffect(() => { saveSettings(settings); setVolumes(settings.sfx, settings.music); }, [settings]);
@@ -98,18 +111,20 @@ export function App() {
   const applyMusic = () => {
     if (!unlocked.current) return;
     if (settings.music <= 0) return stopMusicAll();
-    playMood(mood, battle?.arenaId, mood === 'battle' ? settings.musicTrack : undefined);
+    playMood(mood, screen === 'team' ? online.bout?.setup.arenaId : battle?.arenaId, mood === 'battle' ? settings.musicTrack : undefined);
   };
   // A new screen (or a battle ending) starts at the top of the page, not where the last button was.
   useEffect(() => { window.scrollTo?.(0, 0); }, [screen, !!battle]);
-  useEffect(applyMusic, [mood, battle?.arenaId, settings.musicTrack, settings.music > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(applyMusic, [mood, screen, battle?.arenaId, settings.musicTrack, settings.music > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const unlock = () => { if (!unlocked.current) { unlocked.current = true; applyMusic(); } };
-    window.addEventListener('pointerdown', unlock);
-    return () => window.removeEventListener('pointerdown', unlock);
+    // any click, tap or key starts the music; a touch only counts for the browser when the finger lifts, so keep trying
+    const unlock = () => { if (settings.music > 0) resumeAudio(); if (!unlocked.current) { unlocked.current = true; applyMusic(); } };
+    const on = ['pointerdown', 'pointerup', 'click', 'keydown'] as const;
+    on.forEach((n) => window.addEventListener(n, unlock));
+    return () => on.forEach((n) => window.removeEventListener(n, unlock));
   });
 
-  const go = (s: Screen) => { setScreen(s); setMood(s === 'battle' ? 'battle' : s === 'setup' || s === 'campaign' ? 'setup' : 'menu'); };
+  const go = (s: Screen) => { setScreen(s); setMood(s === 'battle' || s === 'team' ? 'battle' : s === 'setup' || s === 'campaign' ? 'setup' : 'menu'); };
 
   const startBout = (o: BoutOffer) => {
     if (!campaign) return;
@@ -200,6 +215,40 @@ export function App() {
     go('campaign');
   };
 
+  // Online team bouts (src/net/team.ts). My gladiator gets the rewards in my own save, once per bout; the others' games do the same.
+  const finishTeam = () => {
+    const b = online.bout, stake = online.stake.current;
+    if (!b?.run.st.over) return;
+    const hero = stake && stake.playerId === players.active ? book.slots[stake.slotId] : undefined;
+    if (stake && hero && !hero.teamBouts?.includes(b.setup.key)) {
+      const st = b.run.st, mine = b.setup.players[b.me], next = structuredClone(hero);
+      const won = st.over!.winner === sideOf(b.setup, b.me) ? true : st.over!.winner == null ? null : false;
+      const others = b.setup.players.filter((_, p) => p !== b.me);
+      next.teamBouts = [b.setup.key, ...(next.teamBouts ?? [])].slice(0, 30);
+      let res, wins = 0;
+      if (b.setup.mode === 'duel' || !stake.offer) {
+        const foes = b.setup.players.filter((_, p) => sideOf(b.setup, p) !== sideOf(b.setup, b.me));
+        res = applyFamilyBout(next, won, foes.map((p) => `${p.sheet.name} (${p.name})`).join(' & '), b.setup.arenaId, false, next.gladiator.items ?? []);
+      } else {
+        const left = spendItems(hero.gladiator.items, mine.sheet.items, st.combatants[fighterOf(b.me)]?.items);
+        res = applyBout(next, { ...stake.offer, arenaId: b.setup.arenaId }, won, left, others.map((p) => p.name));
+        leagueRound(next, stake.offer.npcIds);
+        wins = won ? 1 : 0;
+        res.lines.push(`You fought beside ${others.map((p) => p.name).join(' and ')}.`, ...profileUnlockLines(book.profile.totalWins, book.profile.totalWins + wins));
+      }
+      setLastResult(res);
+      setBook({ ...book, active: stake.slotId, slots: { ...book.slots, [stake.slotId]: next }, profile: { ...book.profile, totalWins: book.profile.totalWins + wins } });
+    }
+    online.done();
+    go('campaign');
+  };
+  /** Why I can't get ready for a team bout now, or ''. */
+  const notReady = () => {
+    const ls = storage();
+    const mine = ls && players.active ? readBout(players.active, ls) : null;
+    return mine?.context.kind === 'campaign' ? 'You have an unfinished solo bout. Finish it first (Menu, Resume your bout).' : '';
+  };
+
   const start = (s: SetupResult) => {
     setSetup(s);
     // Sandbox: hero points only if the player turned them on (PF1 APG optional rule; off = forum rules).
@@ -257,14 +306,19 @@ export function App() {
         <div className="spacer" />
         {me && <button className="ghost player-chip" onClick={() => go('players')} title="Switch player">{me.icon} {me.name}</button>}
         {import.meta.env.DEV && <a className="ghost" href="./workbench.html" title="Dev only: review the game art and assets" style={{ color: 'var(--gold)', textDecoration: 'none' }}>🔧 Workbench</a>}
+        {me && !online.team && <button className="ghost" onClick={() => setShowOnline(true)}>👥 Play together</button>}
         <button className="ghost" onClick={() => setShowSettings(true)}>⚙ Settings</button>
       </header>
+      <TeamNotes hook={online} />
+      {screen !== 'battle' && screen !== 'team' && screen !== 'players' && <TeamBar hook={online} state={campaign} blocked={notReady} onBout={() => { if (online.bout && !online.bout.run.st.over) online.team?.pass('human'); go('team'); }} />}
+      {screen === 'battle' && <TeamChip hook={online} />}
+      {online.invite && !campaign && screen !== 'players' && <p className="panel old-saves-note">👥 You are invited to team <b>{online.invite}</b>. <button className="small primary" onClick={() => go('campaign')}>Choose or create a gladiator</button> and you join by yourself.</p>}
 
       {screen === 'players' && (
         <Players list={players} onChange={setPlayers}
           onPick={(l) => { setPlayers(l); setBookRaw(loadBook()); setSetup(null); setLastResult(null); setBout(null); go('menu'); }} />
       )}
-      {screen === 'menu' && <Menu oldSaves={oldFound ? () => go('players') : undefined} onSandbox={() => go('setup')} onCampaign={() => go('campaign')} onCodex={() => go('codex')} hasSave={Object.keys(book.slots).length > 0}
+      {screen === 'menu' && <Menu oldSaves={oldFound ? () => go('players') : undefined} onSandbox={() => go('setup')} onCampaign={() => go('campaign')} onCodex={() => go('codex')} onOnline={online.team ? undefined : () => setShowOnline(true)} hasSave={Object.keys(book.slots).length > 0}
         saved={saved ? { label: resumeLabel(saved), rewards: saved.context.kind === 'campaign' && !!saved.state.over, ok: resumable, onResume: () => resume(saved), onDiscard: choices.free ? discard : undefined, onGiveUp: choices.giveUp ? giveUp : undefined, over: !!saved.state.over } : null} />}
       {screen === 'codex' && <Codex onBack={() => go('menu')} />}
       {screen === 'setup' && <Setup initial={setup} onStart={start} onBack={() => go('menu')} />}
@@ -274,8 +328,12 @@ export function App() {
           onChange={(s) => { setCampaign(s); if (!s) setLastResult(null); }}
           onBook={(b) => { setBook(b); setLastResult(null); }}
           onFight={(o) => { setFamily(null); startBout(o); }} onExit={() => go('menu')} lastResult={lastResult}
-          family={familyHeroes} onFamily={startFamily}
-          onGrounds={(on) => setMood(on ? 'hub' : 'setup')}
+          family={familyHeroes} onFamily={startFamily} classic={settings.campaignLook === 'classic'}
+          onGrounds={(on) => { setOnGrounds(on); setMood(on ? 'hub' : 'setup'); }}
+          online={online.team?.open ? {
+            visit, me: { name: online.name, emote: online.team.emote }, onWalk: online.onWalk,
+            friends: online.team.members.flatMap((m) => (m.card?.doing === 'grounds' && m.at ? [{ id: m.id, name: m.name, sheet: m.card.sheet, at: m.at, emote: m.emote }] : [])),
+          } : null}
         />
       )}
       {screen === 'battle' && battle && (
@@ -294,9 +352,15 @@ export function App() {
           aids={campaign && bout ? aidsOn(campaign) : undefined}
           rewinds={rewindCharges({ humans: Object.values(battle.combatants).filter((c) => c.controller === 'human' && !c.companionOf).length, family: !!family, campaign: !!bout, practice: bout?.practice, aids: campaign && bout ? aidsOn(campaign) : undefined, params: campaign && bout ? offerParams(campaign, bout) : undefined })}
           onRewind={() => setMood('battle')}
+          onOpenSettings={() => setShowSettings(true)}
           teamNames={family ? { A: me?.name ?? 'Player 1', B: family.opponent.playerName } : undefined}
         />
       )}
+      {screen === 'team' && online.bout && (
+        <TeamBattle key={`${online.bout.setup.key}-${online.bout.epoch}`} hook={online} bout={online.bout} settings={settings} onSettings={setSettings}
+          onExit={() => { online.team?.pass('ai'); go('campaign'); }} onFinish={finishTeam} onOver={(won) => setMood(won ? 'victory' : 'defeat')} onSave={logBout} onOpenSettings={() => setShowSettings(true)} />
+      )}
+      {showOnline && !online.team && <OnlineWindow hook={online} hero={campaign?.gladiator.name ?? null} onHero={() => { setShowOnline(false); go('campaign'); }} onClose={() => setShowOnline(false)} />}
       {showSettings && <SettingsPanel settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
     </div>
   );
@@ -304,7 +368,7 @@ export function App() {
 
 interface SavedOffer { label: string; rewards: boolean; ok: boolean; over: boolean; onResume: () => void; onDiscard?: () => void; onGiveUp?: () => void }
 
-function Menu({ onSandbox, onCampaign, onCodex, hasSave, saved, oldSaves }: { onSandbox: () => void; onCampaign: () => void; onCodex: () => void; hasSave: boolean; saved: SavedOffer | null; oldSaves?: () => void }) {
+function Menu({ onOnline, onSandbox, onCampaign, onCodex, hasSave, saved, oldSaves }: { /** Not given while you are in a team. */ onOnline?: () => void; onSandbox: () => void; onCampaign: () => void; onCodex: () => void; hasSave: boolean; saved: SavedOffer | null; oldSaves?: () => void }) {
   return (
     <main className="menu">
       <div className="title-bg" aria-hidden="true" />
@@ -350,10 +414,10 @@ function Menu({ onSandbox, onCampaign, onCodex, hasSave, saved, oldSaves }: { on
           <h2>Gauntlet</h2>
           <p>Survive waves of beasts. <em>Coming soon.</em></p>
         </div>
-        <div className="mode locked">
-          <h2>Online arena</h2>
-          <p>Real-time or play-by-post duels with spectators in the Gallery. <em>Planned.</em></p>
-        </div>
+        <button className="mode primary" disabled={!onOnline} onClick={onOnline}>
+          <h2>Play together online</h2>
+          <p>{onOnline ? 'Up to four players: walk the grounds together, fight as a team, duel each other, or fight solo bouts side by side.' : 'You are in a team. It is at the top of the page.'}</p>
+        </button>
       </div>
       <footer className="legal">
         Rules content from the Pathfinder Roleplaying Game Core Rulebook, used under the Open Game License 1.0a. Inspired by

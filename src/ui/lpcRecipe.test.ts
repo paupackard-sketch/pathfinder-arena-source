@@ -10,9 +10,8 @@ const PARTS = manifest as Record<string, { f: string; z: number }[]>;
 describe('LPC figure recipes (VISUAL_PLAN P1)', () => {
   it('covers every playable race and class (B5 part two)', () => {
     for (const id of Object.keys(RACES)) expect(RECIPE_RACES).toContain(id);
-    for (const id of Object.keys(CLASSES).filter((c) => CLASSES[c].playable !== false && c !== 'commoner')) expect(RECIPE_CLASSES).toContain(id);
+    for (const id of Object.keys(CLASSES).filter((c) => CLASSES[c].playable !== false)) expect(RECIPE_CLASSES).toContain(id);
     for (const raceId of RECIPE_RACES) for (const classId of RECIPE_CLASSES) expect(lpcRecipe({ raceId, classId })).not.toBeNull();
-    expect(lpcRecipe({ raceId: 'human', classId: 'commoner' })).toBeNull();
   });
 
   it('a hero can pick the other body; robes and vests have stand-ins where LPC draws one body only', () => {

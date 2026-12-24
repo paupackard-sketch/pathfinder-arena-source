@@ -14,7 +14,7 @@ import { buildDraft, classChoiceKinds, draftTemplate, finishDraft, type ClassCho
 import { CLASSES, casterStatFor } from '../engine/data/classes';
 import { CLASS_SKILLS, SKILLS, SKILL_IDS, type SkillId } from '../engine/data/skills';
 import { ARENA_TRAITS, TRAITS, TRAIT_TYPES, traitProblem, type TraitDef } from '../engine/data/traits';
-import { DOMAINS, SPELLS, spellLevelFor, spellsPerDay } from '../engine/data/spells';
+import { DOMAINS, spellsPerDay } from '../engine/data/spells';
 import { FAVORED_ENEMIES } from '../engine/data/ranger';
 import { CURSES, isSpontaneous } from '../engine/data/oracle';
 import { RACES } from '../engine/data/races';
@@ -27,6 +27,7 @@ import { newSeed } from '../engine/rng';
 import { RaceCards, RaceDetail } from './RaceCards';
 import { TraitGuide } from './TraitDialogs';
 import { StatSummary } from './Sheet';
+import { SpellLevels } from './SpellPicker';
 
 const STATUS_NOTE: Record<TraitDef['status'], string> = { in: '', flavour: ' (no effect in the arena)', later: ' (not in the game yet)' };
 const SAVE_NAME = { fort: 'Fort', ref: 'Ref', will: 'Will' } as const;
@@ -353,30 +354,7 @@ function SpellsStep({ d, sheet, priority, set }: { d: Draft; sheet: ReturnType<t
   return (
     <>
       <p className="small muted">{spont ? 'Pick the spells you know; in a fight you cast any of them from a free slot.' : `Pick the ${alch ? 'formulae' : 'spells'} to prepare; slots are filled from your picks in order.`} You can change them in Training before every bout.</p>
-      {perDay.map((_, L) => {
-        if (alch && L === 0) return null;
-        const list = Object.values(SPELLS).filter((s) => spellLevelFor(s, d.classId) === L);
-        if (!list.length) return null;
-        return (
-          <div key={L} className="spell-level">
-            <b>{L === 0 ? 'Cantrips / orisons' : `Level ${L}`}</b> <span className="small muted">{spont ? 'known' : 'prepared'}: {((spont ? sheet.spellsKnown : sheet.spells)?.[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}</span>
-            <div className="pick-list">
-              {list.map((s) => {
-                const n = pri[L]?.indexOf(s.id) ?? -1;
-                // a pick that got no slot (earlier picks filled them) says so, so it isn't mistaken for prepared
-                const noSlot = n >= 0 && !spont && !(sheet.spells?.[L] ?? []).includes(s.id);
-                return (
-                  <button key={s.id} className={`pick ${n >= 0 ? 'on' : ''} ${noSlot ? 'noslot' : ''}`} onClick={() => toggle(L, s.id)}>
-                    <b>{n >= 0 ? `#${n + 1} ` : ''}{s.name}</b>
-                    {noSlot && <span className="small warn">No free slot: remove an earlier pick to prepare it.</span>}
-                    <span className="small">{s.desc}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
+      <SpellLevels g={sheet} picks={pri} onToggle={toggle} />
     </>
   );
 }

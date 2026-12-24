@@ -5,6 +5,7 @@
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Cue } from '../engine/combat';
 import type { Pos } from '../engine/types';
+import { animMs } from './animTime';
 import { fxFor, fxLength, waves, type FxPart, type PosOf } from './battleEffects';
 
 export type FxMode = 'full' | 'reduced' | 'off';
@@ -156,7 +157,7 @@ export const BattleFx = memo(function BattleFx({ cues, posOf, geom, mode }: { cu
     const now = Date.now();
     // several cues at once (a full attack, two darts): one after another
     const add: Live[] = fresh.map((q, i) => {
-      const parts = fxFor(q, posOf).map((p) => ({ ...p, delay: p.delay + i * 260 }));
+      const parts = fxFor(q, posOf).map((p) => ({ ...p, delay: animMs(p.delay + i * 260), dur: animMs(p.dur) }));
       return { id: q.id, parts, until: now + fxLength(parts) + 100 };
     }).filter((l) => l.parts.length);
     if (!add.length) return;

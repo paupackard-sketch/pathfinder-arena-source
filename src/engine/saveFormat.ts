@@ -5,7 +5,7 @@
 // - v2 (2026-12-14): same shape as v1, plus `traitChange` (the beginner's one free trait change, see creation.ts).
 // Every reader goes through migrateCampaign / migrateBook, so a save written by any earlier version still loads, and a
 // save missing a field gets a sensible default instead of being rejected.
-import { DIFFICULTIES, makeLadder, type CampaignState, type DifficultyId } from './campaign';
+import { DIFFICULTIES, makeLadder, ownPicks, reprepare, type CampaignState, type DifficultyId } from './campaign';
 import { CLASSES } from './data/classes';
 import { RACES } from './data/races';
 import { ARENAS } from './data/arenas';
@@ -61,7 +61,11 @@ export function migrateCampaign(x: unknown): CampaignState | null {
   const arenas = arr<string>(un.arenas).filter((a) => typeof a === 'string' && ARENAS[a]);
   s.unlocked = { arenas: arenas.length ? arenas : ['colosseum'], lion: !!un.lion };
   s.version = SAVE_VERSION;
-  return s as unknown as CampaignState;
+  const st = s as unknown as CampaignState;
+  // Clerics made before 2026-12-23 had their domain spell among their own picks, where it took a normal slot.
+  const picks = st.spellPriority;
+  if (Array.isArray(picks) && picks.every(Array.isArray) && ownPicks(st.gladiator.classId, picks).some((l, i) => l.length < picks[i].length)) reprepare(st);
+  return st;
 }
 
 /** A save book (one player's heroes) as stored, upgraded. Heroes that can't be read are kept aside, not dropped. */

@@ -162,6 +162,36 @@ function ScryingScreen({ result }: { result: 'won' | 'lost' | 'draw' | null }) {
   );
 }
 
+/** Online: another player of your team, walking about. */
+export interface GroundsFriend { id: string; name: string; sheet: CharacterSheet; at: { x: number; y: number; f: Facing }; emote: string | null }
+function NameTag({ name, emote, top, me }: { name: string; emote: string | null; top: number; me?: boolean }) {
+  return (
+    <>
+      <text className={'grounds-friend-name' + (me ? ' me' : '')} x={T / 2} y={top} textAnchor="middle">{name}</text>
+      {emote && <text className="grounds-emote" x={T / 2} y={top - 14} textAnchor="middle">{emote}</text>}
+    </>
+  );
+}
+function FriendFigure({ f, anim }: { f: GroundsFriend; anim: number }) {
+  const own = useLpcFigure(figureInputFor(f.sheet, f.sheet.weapons?.[0]?.id));
+  const [walking, setWalking] = useState(false);
+  const seen = useRef(`${f.at.x},${f.at.y}`);
+  useEffect(() => {
+    const here = `${f.at.x},${f.at.y}`;
+    if (here === seen.current) return;
+    seen.current = here; setWalking(true);
+    const t = setTimeout(() => setWalking(false), STEP_MS + 120);
+    return () => clearTimeout(t);
+  }, [f.at.x, f.at.y]);
+  const s = figScale(own?.small), [ox, oy] = figOff(s);
+  return (
+    <g className="grounds-friend" pointerEvents="none" style={{ transform: `translate(${f.at.x * T}px, ${f.at.y * T}px)`, transition: `transform ${STEP_MS}ms linear` }}>
+      <LpcFrame fig={lpcFigureFor(f.sheet.classId) ?? 'fighter'} href={own?.href} facing={f.at.f} frame={walking ? 1 + (anim % 8) : 0} x={ox} y={oy} scale={s} />
+      <NameTag name={f.name} emote={f.emote} top={oy + (s < 1 ? 14 : 10)} />
+    </g>
+  );
+}
+
 const KEY_DIR: Record<string, [number, number, Facing]> = {
   ArrowUp: [0, -1, 'up'], ArrowDown: [0, 1, 'down'], ArrowLeft: [-1, 0, 'left'], ArrowRight: [1, 0, 'right'],
   w: [0, -1, 'up'], s: [0, 1, 'down'], a: [-1, 0, 'left'], d: [1, 0, 'right'],
@@ -171,7 +201,9 @@ const faceToward = (from: Cell, to: Cell): Facing => {
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy < 0 ? 'up' : 'down';
 };
 
-export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = [], hall, hints = null, quests = null, onTakeQuest, onClaimQuest }: {
+export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = [], hall, hints = null, quests = null, onTakeQuest, onClaimQuest, friends = [], myTag = null, onWalk }: {
+  /** Online: the others of your team on the grounds, your own name tag, and every step you take. */
+  friends?: GroundsFriend[]; myTag?: { name: string; emote: string | null } | null; onWalk?: (at: { x: number; y: number; f: Facing }) => void;
   sheet: CharacterSheet; bouts?: number; onOpen: (o: PlaceOpen) => void;
   /** H5: the champions for the statues, your bout history for the tavern screen, the league's retired greats. */
   champions?: Champion[]; history?: BoutRecord[]; hall?: CampaignState['hall'];
@@ -233,6 +265,7 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
   const fig = lpcFigureFor(sheet.classId) ?? 'fighter';
 
   useEffect(() => savePos(pos), [pos]);
+  useEffect(() => onWalk?.({ x: pos[0], y: pos[1], f: facing }), [pos, facing, !!onWalk]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!walking) return;
     const i = setInterval(() => setTick((n) => n + 1), 80);
@@ -413,10 +446,12 @@ export function Grounds({ sheet, bouts = 0, onOpen, champions = [], history = []
       const at = walkerCell(d, s);
       return [{ y: at[1] + 0.1, el: <WalkerFigure key={d.id} d={d} s={s} anim={anim} facing={faceMe(d.id, at)} /> }];
     }),
+    ...friends.map((f) => ({ y: f.at.y + 0.04, el: <FriendFigure key={'friend' + f.id} f={f} anim={anim} /> })),
     {
       y: pos[1] + 0.05, el: (
         <g key="me" style={{ transform: `translate(${pos[0] * T + wx}px, ${pos[1] * T + wy}px)`, transition: `transform ${STEP_MS}ms linear` }}>
           <LpcFrame fig={fig} href={own?.href} facing={facing} frame={frame} x={0} y={0} scale={ws} />
+          {myTag && <g transform={`translate(${-wx}, ${-wy})`}><NameTag me name={myTag.name} emote={myTag.emote} top={wy + (ws < 1 ? 14 : 10)} /></g>}
         </g>
       ),
     },

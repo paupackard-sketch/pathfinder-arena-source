@@ -3,7 +3,7 @@ import { arenaOf, describeHp, has, hpBarForViewer, hpForViewer, isConscious, isD
 import type { PopView } from './popups';
 import { PixelSprite, spriteFor } from './sprites';
 import { TERRAIN_TILE, Tile, charTile } from './tiles';
-import { ArenaTile, sandFloorFor } from './arenaTiles';
+import { ARENA_TILE_URL, ArenaTile, sandFloorFor } from './arenaTiles';
 import { cageSquares, colLabel, rowLabel } from '../engine/data/arenas';
 import { coveredSquares } from './moveSquares';
 import { buffIcons, plateText, statusWords } from './statusWords';
@@ -19,6 +19,7 @@ import type { Cue } from '../engine/combat';
 import { BattleFx, type FxMode } from './BattleFx';
 import { weaponGlow } from './battleEffects';
 import { useLpcFigure } from './lpcCompose';
+import { IMPACT, animMs, walkMs } from './animTime';
 import type { Combatant } from '../engine/combat';
 import { startZoom, zoomLevels } from './camera';
 import { BattleBanners } from './BattleBanners';
@@ -164,7 +165,9 @@ const Terrain = memo(function Terrain({ st, art }: { arenaId: string; st: Battle
  * screen a square never gets smaller than MIN_CELL px: the box scrolls instead.
  */
 const MIN_CELL = 26;
-function useFit(vbW: number, vbH: number) {
+/** Full-screen battle: pixels kept free above the arena for the turn order (and the prompt under it on phones). */
+const hudTop = () => (window.innerWidth <= 760 ? 130 : 56);
+function useFit(vbW: number, vbH: number, fill = false) {
   const box = useRef<HTMLDivElement>(null);
   const [fitInfo, setFit] = useState<{ cell: number; cw: number; ch: number; tall: boolean } | null>(null);
   useLayoutEffect(() => {
@@ -173,6 +176,13 @@ function useFit(vbW: number, vbH: number) {
     const fit = () => {
       const cw = el.clientWidth, ch = tall.matches ? el.clientHeight : Math.round(window.innerHeight * 0.72);
       if (cw < 10 || ch < 10) return;
+      if (fill) {
+        // full-screen battle: the whole arena as big as the screen allows (whole pixels a square, so every tile is the same size)
+        const c = Math.max(8, Math.floor(CELL * Math.min(cw / vbW, (el.clientHeight - hudTop()) / vbH)));
+        const next = { cell: c, cw, ch: el.clientHeight, tall: true };
+        setFit((o) => (o && o.cell === next.cell && o.cw === next.cw && o.ch === next.ch && o.tall ? o : next));
+        return;
+      }
       let cell = CELL * Math.min(cw / vbW, ch / vbH);
       if (!tall.matches && cell < MIN_CELL) cell = MIN_CELL;
       // P3: whole multiples of the 32 px art only, so every art pixel is a whole number of screen pixels; the 1.5x step
@@ -185,7 +195,7 @@ function useFit(vbW: number, vbH: number) {
     fit();
     const ro = new ResizeObserver(fit); ro.observe(el);
     return () => ro.disconnect();
-  }, [vbW, vbH]);
+  }, [vbW, vbH, fill]);
   return { box, fit: fitInfo };
 }
 
@@ -222,7 +232,7 @@ function MissWhiff({ x, y }: { x: number; y: number }) {
   );
 }
 
-function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st, fx = 'full' }: { c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number; cueNow?: Cue; hitKey?: number; st: BattleState; fx?: FxMode }) {
+function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st, fx = 'full', wait, cheer }: { wait?: number; cheer?: boolean; c: Combatant; fig: LpcFigure; own: boolean; down: boolean; look?: Pos; cx: number; footY: number; cueNow?: Cue; hitKey?: number; st: BattleState; fx?: FxMode }) {
   const sh = c.sheet;
   const weaponId = c.sb.weapons.find((w) => w.key === c.wielded)?.weaponId;
   const mine = useLpcFigure(own && sh && !c.monster ? figureInputFor(sh, weaponId) : null);
@@ -233,7 +243,7 @@ function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st,
   const own_ = mine?.attack ?? 'slash';
   const kind: AttackAnim | undefined = !cueNow || cueNow.kind === 'item' ? undefined : cueNow.kind === 'cast' ? 'spellcast' : cueNow.kind === 'melee' ? (own_ === 'shoot' ? 'slash' : own_) : own_ === 'slash' ? 'thrust' : own_;
   const act: FigureAct | undefined = cueNow && kind ? { key: cueNow.id, kind, at: cueNow.target ? st.combatants[cueNow.target]?.pos : undefined } : undefined;
-  const token = <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} act={act} hitKey={hitKey} fx={fx} />;
+  const token = <LpcToken fig={fig} href={mine?.href} pos={c.pos} team={c.team} down={down} look={look} x={cx - 32 * s} y={footY - 60 * s} scale={s} act={act} hitKey={hitKey} fx={fx} wait={wait} cheer={cheer} />;
   // B5: a magic weapon glows: a soft rim of its colour round the figure and motes drifting up at the weapon side
   const glow = fx === 'off' || down ? undefined : weaponGlow(c);
   if (!glow) return token;
@@ -248,7 +258,9 @@ function FighterFigure({ c, fig, own, down, look, cx, footY, cueNow, hitKey, st,
   );
 }
 
-export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1, hover, fx = 'full', banner = null }: {
+export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, onBack, actorMenu, flash, labels = true, art = 'arena', figures = 'lpc', nums, aimTags, caption, sides, statusPlates = true, actorMenuCols = 1, hover, fx = 'full', banner = null, fill = false }: {
+  /** The full-screen battle layout: the arena fills its box and its surroundings are drawn out to the edges. */
+  fill?: boolean;
   st: BattleState; overlay: Overlay; selectedId?: string;
   onSquare: (p: Pos) => void; onToken: (id: string) => void; onHover: (p: Pos | null) => void;
   /** Right-click on the map: go back one step (like Esc). Returns false when there was nothing to go back from (the browser menu then shows). */
@@ -311,14 +323,18 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   }, [flash]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const id = setInterval(() => setTick((n) => n + 1), 1300); return () => clearInterval(id); }, []);
   const EXTRA = lpcOn ? 20 : 0; // room above the top row for the taller LPC figures
-  const { box, fit } = useFit(W, H + EXTRA);
+  const { box, fit } = useFit(W, H + EXTRA, fill);
   const levels = fit ? zoomLevels(fit.cell, fit.cw, fit.ch) : [CELL];
   const [zoomIdx, setZoomIdx] = useState<number | null>(null); // null = not chosen yet
   useEffect(() => { setZoomIdx(null); }, [a.id]);
   const zi = Math.min(zoomIdx ?? (fit ? startZoom(levels, fit.cw) : 0), levels.length - 1);
   const cellPx = fit ? levels[zi] : CELL;
   const scale = cellPx / CELL;
-  const size = fit ? { w: Math.floor(W * scale), h: Math.floor((H + EXTRA) * scale) } : null;
+  // full-screen battle: the drawing reaches the edges of its box; the arena sits in the middle of its surroundings
+  const edgeX = fill && fit ? Math.max(0, (fit.cw / scale - W) / 2) : 0;
+  // above the arena there is always room for the turn order, so it never hides a figure in the top rows
+  const spareY = fill && fit ? fit.ch / scale - H - EXTRA : 0, edgeY = fill && fit ? Math.max(hudTop() / scale, spareY / 2) : 0, edgeB = Math.max(0, spareY - edgeY);
+  const size = fit ? { w: Math.floor((W + 2 * edgeX) * scale), h: Math.floor((H + EXTRA + edgeY + edgeB) * scale) } : null;
   const zoomed = zi > 0;
   const anchor = useRef<{ fx: number; fy: number; ox: number; oy: number } | null>(null);
   const drag = useRef<{ x: number; y: number; sl: number; st: number; moved: boolean; id: number } | null>(null);
@@ -398,7 +414,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
     const svg = el.querySelector('svg'); if (!svg) return;
     const offX = svg.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
     const offY = svg.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
-    const fx = offX + (PAD + (focus.pos.x + n / 2) * CELL) * scale, fy = offY + (EXTRA + PAD + (focus.pos.y + n / 2) * CELL) * scale;
+    const fx = offX + (edgeX + PAD + (focus.pos.x + n / 2) * CELL) * scale, fy = offY + (edgeY + EXTRA + PAD + (focus.pos.y + n / 2) * CELL) * scale;
     const vx = fx - el.scrollLeft, vy = fy - el.scrollTop, mx = el.clientWidth * 0.2, my = el.clientHeight * 0.2;
     const changed = lastFocus.current !== focus.id || lastRecenter.current !== recenter; lastFocus.current = focus.id; lastRecenter.current = recenter;
     if (!changed && vx > mx && vx < el.clientWidth - mx && vy > my && vy < el.clientHeight - my) return;
@@ -411,7 +427,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
     const svg = el.querySelector('svg'); if (!svg) return;
     const offX = svg.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
     const offY = svg.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
-    const fx = offX + (PAD + (p.x + 0.5) * CELL) * scale, fy = offY + (EXTRA + PAD + (p.y + 0.5) * CELL) * scale;
+    const fx = offX + (edgeX + PAD + (p.x + 0.5) * CELL) * scale, fy = offY + (edgeY + EXTRA + PAD + (p.y + 0.5) * CELL) * scale;
     const vx = fx - el.scrollLeft, vy = fy - el.scrollTop, mx = el.clientWidth * 0.15, my = el.clientHeight * 0.15;
     if (vx > mx && vx < el.clientWidth - mx && vy > my && vy < el.clientHeight - my) return;
     glide(el, fx - el.clientWidth / 2, fy - el.clientHeight / 2, 120);
@@ -427,7 +443,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   for (const c of Object.values(st.combatants)) { const n = footprint(c.sb.size); for (let dx = 0; dx < n; dx++) for (let dy = 0; dy < n; dy++) occupant.set(`${c.pos.x + dx},${c.pos.y + dy}`, c); }
   const seeThrough = new Set<string>(), behind = new Set<string>();
   for (const c of Object.values(st.combatants)) {
-    if (!tall(c) || isDead(c)) continue;
+    if (st.over || !tall(c) || isDead(c)) continue; // after the bout nothing is aimed at: no see-through winner
     for (let dx = 0; dx < footprint(c.sb.size); dx++) {
       const o = occupant.get(`${c.pos.x + dx},${c.pos.y - 1}`);
       const hovered = hover && hover.x === c.pos.x + dx && hover.y === c.pos.y - 1;
@@ -441,6 +457,19 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
   const fxGeom = { at: (p: Pos) => ({ x: PAD + (p.x + 0.5) * CELL, y: PAD + (p.y + 0.5) * CELL }), cell: CELL };
   const hitKeys: Record<string, number> = {};
   for (const p of flash ?? []) if (p.tone === 'dmg' || p.tone === 'crit' || p.tone === 'hits') hitKeys[p.target] = Math.max(hitKeys[p.target] ?? 0, p.id);
+  // figures glide to their new square instead of jumping there; an attack after a move waits for the figure to arrive
+  const walk = useRef<Record<string, { x: number; y: number; from: Pos; key: number; until: number; ms: number }>>({});
+  for (const c of Object.values(st.combatants)) {
+    const w = walk.current[c.id];
+    if (w && w.x === c.pos.x && w.y === c.pos.y) continue;
+    const d = w ? Math.max(Math.abs(w.x - c.pos.x), Math.abs(w.y - c.pos.y)) : 0;
+    const ms = w && fx === 'full' ? animMs(walkMs(d)) : 0;
+    walk.current[c.id] = { x: c.pos.x, y: c.pos.y, from: w ? { x: w.x, y: w.y } : c.pos, key: (w?.key ?? 0) + 1, until: Date.now() + ms, ms };
+  }
+  const waitOf = (id?: string) => Math.max(0, (id ? walk.current[id]?.until ?? 0 : 0) - Date.now());
+  // when each result shows: once the blow lands (fixed when it first appears, so a redraw never restarts it)
+  const popAt = useRef<Record<number, number>>({});
+  for (const p of flash ?? []) popAt.current[p.id] ??= p.by && p.by !== p.target ? waitOf(p.by) + animMs(IMPACT) : 0;
   const looks: Record<string, Pos> = {};
   for (const p of flash ?? []) { const t = st.combatants[p.target]; if (p.by && p.by !== p.target && t) looks[p.by] = t.pos; }
 
@@ -468,11 +497,12 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
       onPointerUp={() => { if (drag.current?.moved) dragged.current = true; drag.current = null; }}
       onPointerCancel={() => { drag.current = null; }}
       onClickCapture={(e) => { if (dragged.current) { dragged.current = false; e.stopPropagation(); } }}>
-    <svg className={`map${overlay.cb ? ' cb' : ''}`} style={size ? { width: size.w, height: size.h } : undefined} viewBox={`0 ${-EXTRA} ${W} ${H + EXTRA}`} role="img" aria-label={`${a.name} battle map`}
+    <svg className={`map${overlay.cb ? ' cb' : ''}`} style={size ? { width: size.w, height: size.h } : undefined} viewBox={`${-edgeX} ${-EXTRA - edgeY} ${W + 2 * edgeX} ${H + EXTRA + edgeY + edgeB}`} role="img" aria-label={`${a.name} battle map`}
       onMouseMove={(e) => onHover(toPos(e))} onMouseLeave={() => onHover(null)}
       onClick={(e) => { const p = toPos(e); if (p) onSquare(p); }}
       onContextMenu={(e) => { if (onBack?.()) e.preventDefault(); }}>
-      <rect x={0} y={-EXTRA} width={W} height={H + EXTRA} fill="#120e0a" />
+      <rect x={-edgeX} y={-EXTRA - edgeY} width={W + 2 * edgeX} height={H + EXTRA + edgeY + edgeB} fill="#120e0a" />
+      {fill && art === 'arena' && <Surround arenaId={a.id} sand={a.style === 'sand'} x={-edgeX} y={-EXTRA - edgeY} w={W + 2 * edgeX} h={H + EXTRA + edgeY + edgeB} aw={a.width * CELL} ah={a.height * CELL} />}
       <Terrain arenaId={a.id} st={st} art={art} />
       {/* grid */}
       <g opacity={art === 'arena' ? 0.09 : 0.22}>
@@ -544,6 +574,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const dormant = c.dormantUntilRound && st.round < c.dormantUntilRound;
         const ring = c.team === 'A' ? '#5b93d6' : c.team === 'B' ? '#d9573f' : '#d4a24c';
         const down = !isConscious(c);
+        const lying = down || (has(c, 'prone') && !(st.over && st.over.winner === c.team)); // a tripped winner gets up to celebrate
         const isTarget = overlay.targets?.has(c.id);
         const isBlocked = !isTarget && overlay.blocked?.has(c.id);
         const tgtStroke = overlay.classic ? '#ff5a3c' : overlay.aimed === c.id ? pal.aimed : pal.target; // orange = aimed, yellow-green = can be targeted
@@ -559,20 +590,21 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const sideBox = viewer && !hidden && !down && !dormant ? { tag: sideTag(c, viewer) } : null;
         const held = statusPlates && c.effects.some((e) => e.flags?.helpless || e.flags?.noActions);
         return (
-          <g key={c.id} className={`token ${held ? 'held ' : ''}${isTarget ? `targetable${overlay.classic ? '' : overlay.aimed === c.id ? ' tgt-aimed' : ' tgt-tactics'}` : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : isActor && overlay.reach && (overlay.moverSize ?? 1) > 1 ? 0.6 : lpcFig && seeThrough.has(c.id) ? 0.4 : 1}
+          <Glide key={c.id} walk={walk.current[c.id]}><g className={`token ${held ? 'held ' : ''}${isTarget ? `targetable${overlay.classic ? '' : overlay.aimed === c.id ? ' tgt-aimed' : ' tgt-tactics'}` : ''}`} opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : isActor && overlay.reach && (overlay.moverSize ?? 1) > 1 ? 0.6 : lpcFig && seeThrough.has(c.id) ? 0.4 : 1}
             onClick={(e) => { e.stopPropagation(); onToken(c.id); }} style={{ cursor: 'pointer' }}>
             {sideBox && <rect x={PAD + c.pos.x * CELL} y={PAD + c.pos.y * CELL} width={n * CELL} height={n * CELL} fill={sideBox.tag === 'Foe' ? '#d9573f' : '#5b93d6'} opacity={0.3} pointerEvents="none" className="side-tint" />}
             {lpcFig || crit ? (<>
               {c.id === actor && !st.over && <ellipse cx={cx} cy={footY} rx={r + 3} ry={(r + 3) * 0.42} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
               {isBlocked && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke="#8a90a3" strokeWidth={2} strokeDasharray="2 4" />}
               {isTarget && <ellipse cx={cx} cy={footY} rx={r + 4} ry={(r + 4) * 0.42} fill="none" stroke={tgtStroke} strokeWidth={overlay.cb && overlay.aimed === c.id ? 4.5 : 3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
+              {isTarget && !overlay.classic && <TargetCorners x={PAD + c.pos.x * CELL} y={lpcFig ? footY - 50 * n : PAD + c.pos.y * CELL} w={n * CELL} h={lpcFig ? 54 * n : n * CELL} aimed={overlay.aimed === c.id} colour={tgtStroke} />}
               {c.id === selectedId && <ellipse cx={cx} cy={footY} rx={r + 1} ry={(r + 1) * 0.42} fill="none" stroke="#fff" strokeWidth={1} />}
               {/* P3: an invisible figure you can see (your own side) is faded with a dashed outline */}
               {hasFlag(c.effects, 'invisible') && !hidden && <rect x={cx - CELL * 0.45 * n} y={footY - CELL * 1.55 * n} width={CELL * 0.9 * n} height={CELL * 1.7 * n} rx={10} fill="none" stroke="#e8f0ff" strokeWidth={2.5} strokeDasharray="4 4" />}
               <ellipse cx={cx} cy={footY} rx={r - 1} ry={(r - 1) * 0.4} fill="#14121f" fillOpacity={0.45} stroke={ring} strokeWidth={2} />
-              {crit ? <CreatureToken kind={crit} pos={c.pos} team={c.team} n={n} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} bottom={footY + 2} cell={CELL}
-                act={cueNow[c.id] ? { key: cueNow[c.id].id, kind: 'slash', at: cueNow[c.id].target ? st.combatants[cueNow[c.id].target!]?.pos : undefined } : undefined} hitKey={hitKeys[c.id]} />
-              : <g style={lpcFig && behind.has(c.id) ? { filter: `drop-shadow(1px 0 0 ${ring}) drop-shadow(-1px 0 0 ${ring}) drop-shadow(0 -1px 0 ${ring})` } : undefined}><FighterFigure c={c} fig={lpcFig!} own={figures === 'lpc'} down={down || has(c, 'prone')} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} fx={fx} /></g>}
+              {crit ? <g className={st.over && st.over.winner === c.team && !down ? 'victory-hop' : undefined}><CreatureToken kind={crit} pos={c.pos} team={c.team} n={n} down={lying} look={looks[c.id]} cx={cx} bottom={footY + 2} cell={CELL}
+                act={cueNow[c.id] ? { key: cueNow[c.id].id, kind: 'slash', at: cueNow[c.id].target ? st.combatants[cueNow[c.id].target!]?.pos : undefined } : undefined} hitKey={hitKeys[c.id]} /></g>
+              : <g style={lpcFig && behind.has(c.id) ? { filter: `drop-shadow(1px 0 0 ${ring}) drop-shadow(-1px 0 0 ${ring}) drop-shadow(0 -1px 0 ${ring})` } : undefined}><FighterFigure c={c} fig={lpcFig!} own={figures === 'lpc'} down={lying} look={looks[c.id]} cx={cx} footY={footY} cueNow={cueNow[c.id]} hitKey={hitKeys[c.id]} st={st} fx={fx} wait={waitOf(c.id)} cheer={!!st.over && st.over.winner === c.team && !down} /></g>}
               {/* the figure is taller than its square: an invisible box over head and body so a click there picks this figure, not the square above */}
               {lpcFig && <rect className="figure-hit" x={PAD + c.pos.x * CELL + 4} y={footY - 58 * n} width={n * CELL - 8} height={PAD + (c.pos.y + n) * CELL - (footY - 58 * n)} fill="transparent" pointerEvents="all"
                 onMouseMove={(e) => { e.stopPropagation(); onHover(c.pos); }} />}
@@ -580,6 +612,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
             {c.id === actor && !st.over && <circle cx={cx} cy={cy} r={r + 5} fill="none" stroke="#f3e6c8" strokeWidth={2.5} className="pulse" />}
             {isBlocked && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke="#8a90a3" strokeWidth={2} strokeDasharray="2 4" />}
             {isTarget && <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke={tgtStroke} strokeWidth={overlay.cb && overlay.aimed === c.id ? 4.5 : 3} strokeDasharray={overlay.aimed === c.id && !overlay.classic ? undefined : '5 4'} />}
+            {isTarget && !overlay.classic && <TargetCorners x={PAD + c.pos.x * CELL} y={PAD + c.pos.y * CELL} w={n * CELL} h={n * CELL} aimed={overlay.aimed === c.id} colour={tgtStroke} />}
             {c.id === selectedId && <circle cx={cx} cy={cy} r={r + 2} fill="none" stroke="#fff" strokeWidth={1} />}
             <circle cx={cx} cy={cy} r={r} fill={labels ? `hsl(${c.sb.portrait.hue} 25% ${down ? 10 : 16}%)` : `hsl(${c.sb.portrait.hue} 45% ${down ? 18 : 32}%)`} stroke={ring} strokeWidth={4} transform={has(c, 'prone') ? `rotate(90 ${cx} ${cy})` : undefined} />
             {lpcFig ? null : labels && art !== 'drawn' ? (
@@ -594,15 +627,6 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
             </>)}
             {!statusPlates && labels && statusIcons(c).length > 0 && <text x={cx + r - 2} y={lpcFig ? topY + 6 : cy - r + 4} className="status-icons">{statusIcons(c).slice(0, 3).join('')}</text>}
             {!statusPlates && proneBadge && <text x={cx} y={topY - 3} className="badge">PRONE</text>}
-            {!hidden && aimTags?.[c.id] && (() => {
-              const w = aimTags[c.id].length * 7 + 10, ty = topY - (isActor ? 26 : (proneBadge ? 20 : 8));
-              return (
-                <g pointerEvents="none" className="aim-tag">
-                  <rect x={cx - w / 2} y={ty - 12} width={w} height={15} rx={5} fill="#1a130c" stroke="#d4a24c" strokeWidth={1} />
-                  <text x={cx} y={ty - 1}>{aimTags[c.id]}</text>
-                </g>
-              );
-            })()}
             {!hidden && caption?.id === c.id && (
               <text key={caption.key} x={cx} y={topY - 24 - (proneBadge ? 10 : 0)} className="map-caption" pointerEvents="none">{caption.text}</text>
             )}
@@ -622,6 +646,21 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
               </g>
             )}
             <title>{`${c.sb.name} — ${hpForViewer(st, c)}`}</title>
+          </g></Glide>
+        );
+      })}
+      {/* the odds over each foe, in a layer of their own so no figure covers them */}
+      {aimTags && Object.values(st.combatants).map((c) => {
+        const text = aimTags[c.id];
+        if (!text || (c.controller !== 'human' && hasFlag(c.effects, 'invisible'))) return null;
+        const n = footprint(c.sb.size), cx = PAD + (c.pos.x + n / 2) * CELL, cy = PAD + (c.pos.y + n / 2) * CELL;
+        const r = c.sb.size === 'tiny' ? CELL / 3 : (n * CELL) / 2 - 4;
+        const topY = lpcOn && n <= LPC_MAX_FOOTPRINT && lpcFigureFor(c.sheet?.classId, c.monster?.id) ? cy - r - 24 * n : cy - r;
+        const w = text.length * 7 + 10, ty = topY - (c.id === actor && !st.over ? 26 : has(c, 'prone') && isConscious(c) ? 20 : 8);
+        return (
+          <g key={`aim${c.id}`} pointerEvents="none" className="aim-tag">
+            <rect x={cx - w / 2} y={ty - 12} width={w} height={15} rx={5} fill="#1a130c" stroke="#d4a24c" strokeWidth={1} />
+            <text x={cx} y={ty - 1}>{text}</text>
           </g>
         );
       })}
@@ -693,7 +732,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         const plate = (len: number, y: number, w = 6.2) => { const pw = Math.min(n * CELL - 2, len * w + 6); return <rect x={cx - pw / 2} y={y - 9} width={pw} height={12} rx={3} fill="#120e0a" opacity={0.78} />; };
         const fall = !hidden && c.hp < 0 && !isDead(c) ? describeHp(c).toUpperCase() : '';
         return (
-          <g key={`lab${c.id}`} pointerEvents="none" opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : 1}>
+          <Glide key={`lab${c.id}`} walk={walk.current[c.id]}><g pointerEvents="none" opacity={dormant ? 0.45 : hasFlag(c.effects, 'invisible') ? 0.35 : 1}>
             {labels && <>{plate(nm.length, cy + r + 17)}<text x={cx} y={cy + r + 17} className="name-tag">{nm}</text></>}
             {side && <>{plate(side.length, cy + r + 28, 5.4)}<text x={cx} y={cy + r + 28} className="side-tag">{side}</text></>}
             {statusPlates && !hidden && !dormant && (() => {
@@ -734,7 +773,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
                 <text x={cx - r + 2} y={topY + 5.5} className="turn-num">{nums[c.id]}</text>
               </g>
             )}
-          </g>
+          </g></Glide>
         );
       })}
       {/* B1: what flies and what bursts (battleEffects.ts) */}
@@ -750,7 +789,7 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
           const d = Math.hypot(c1.x - c0.x, c1.y - c0.y) || 1, ux = (c1.x - c0.x) / d, uy = (c1.y - c0.y) / d;
           const s = { x: c0.x + ux * 16, y: c0.y + uy * 16 }, e = { x: c1.x - ux * 18, y: c1.y - uy * 18 };
           return (
-            <g key={`arrow${p.id}`} className="attack-arrow" pointerEvents="none">
+            <g key={`arrow${p.id}`} className="attack-arrow" pointerEvents="none" style={{ animationDelay: `${Math.max(0, popAt.current[p.id] - animMs(IMPACT))}ms` }}>
               <line x1={s.x} y1={s.y} x2={e.x} y2={e.y} stroke="#fcfcfc" strokeWidth={2.5} strokeDasharray="5 4" />
               <polygon points={`${e.x},${e.y} ${e.x - ux * 9 - uy * 5},${e.y - uy * 9 + ux * 5} ${e.x - ux * 9 + uy * 5},${e.y - uy * 9 - ux * 5}`} fill="#fcfcfc" />
             </g>
@@ -772,16 +811,33 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
         // B2: an impact on the figure: a spark for a hit (bigger and gold for a crit), a whiff of air for a miss
         const cxT = x, cyT = PAD + (t.pos.y + n / 2) * CELL - (lpcT ? 8 : 0);
         const spark = fx === 'off' || before > 0 ? null : p.tone === 'dmg' || p.tone === 'hits' || p.tone === 'crit' ? <HitSpark key={`spk${p.id}`} x={cxT} y={cyT} crit={p.tone === 'crit'} /> : p.tone === 'miss' ? <MissWhiff key={`wf${p.id}`} x={cxT} y={cyT} /> : null;
-        return <g key={`pop${p.id}`}>{spark}<text x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${before * 0.12}s` }}>{p.text}</text></g>;
+        return <g key={`pop${p.id}`} style={{ ['--hit-at' as string]: `${popAt.current[p.id]}ms` }}>{spark}<text x={x} y={y} className={`map-pop pop-${p.tone}`} style={{ animationDelay: `${popAt.current[p.id] + before * 160}ms` }}>{p.text}</text></g>;
       })}
       {actorMenu && st.combatants[actor] && (() => {
         // counter-scale so the menu keeps its CSS size at every zoom; flip to the left / upwards near the edges
         const c = st.combatants[actor], n = footprint(c.sb.size), k = 1 / (scale || 1);
         const menuW = 168 * actorMenuCols + 4 * (actorMenuCols - 1) + (actorMenuCols === 3 ? 56 : 0); // B4: the cards window is wider
-        const w = menuW * k, h = (actorMenuCols > 1 ? 300 : 190) * k;
+        // the side and the height are chosen for the widest menu, so opening a further window never moves the first one
+        const w = menuW * k, wMax = (168 * 3 + 8 + 56) * k, h = 330 * k;
         const right = PAD + (c.pos.x + n) * CELL + 6 * k, left = PAD + c.pos.x * CELL - 6 * k - w;
-        const x = right + w <= W ? right : Math.max(0, left);
-        const y = Math.max(-EXTRA, Math.min(PAD + c.pos.y * CELL - 10 * k, H - h));
+        const clampY = (v: number) => Math.max(-EXTRA - edgeY + (fill ? hudTop() * k : 0), Math.min(v, H + edgeB - h));
+        // the first window goes where it covers the fewest other fighters (a foe under it can't be clicked): on the other
+        // side, or a little lower or higher on the same side
+        const w1 = 168 * k, h1 = 200 * k, leftWall = PAD + c.pos.x * CELL - 6 * k;
+        const others = Object.values(st.combatants).filter((o) => o.id !== c.id && o.hp > 0 && (o.controller === 'human' || !hasFlag(o.effects, 'invisible')))
+          .map((o) => { const m = footprint(o.sb.size) * CELL, ox = PAD + o.pos.x * CELL, oy = PAD + o.pos.y * CELL; return { l: ox, r: ox + m, t: oy, b: oy + m }; });
+        const y0 = clampY(PAD + c.pos.y * CELL - 10 * k);
+        const ys = [y0, ...others.flatMap((o) => [clampY(o.b + 4 * k), clampY(o.t - h1)]).filter((v) => Math.abs(v - y0) <= 2.5 * CELL).sort((a, b) => Math.abs(a - y0) - Math.abs(b - y0))];
+        const fitsR = right + wMax <= W + edgeX, fitsL = leftWall - wMax >= -edgeX;
+        const sidesOk = fitsR && fitsL ? [false, true] : [!fitsR && left >= -edgeX];
+        let best = { goLeft: sidesOk[0], y: y0, n: Infinity };
+        for (const v of ys) for (const l of sidesOk) {
+          const x0 = l ? leftWall - w1 : Math.max(-edgeX, Math.min(right, W + edgeX - w1));
+          const covered = others.filter((o) => o.l < x0 + w1 && o.r > x0 && o.t < v + h1 && o.b > v).length;
+          if (covered < best.n) best = { goLeft: l, y: v, n: covered };
+        }
+        const { goLeft, y } = best;
+        const x = goLeft ? left : Math.max(-edgeX, Math.min(right, W + edgeX - w));
         return (
           <foreignObject x={x} y={y} width={w} height={h} className="actor-menu-fo">
             <div className="actor-menu-wrap" style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: menuW }}
@@ -797,6 +853,54 @@ export function MapView({ st, overlay, selectedId, onSquare, onToken, onHover, o
     </div>
   );
 }
+
+/** Moves what it holds from the figure's last square to its new one (a glide in place of a jump). */
+function Glide({ walk, children }: { walk: { from: Pos; x: number; y: number; key: number; ms: number }; children: ReactNode }) {
+  const g = useRef<SVGGElement>(null);
+  useLayoutEffect(() => {
+    const el = g.current;
+    if (!el?.animate || !walk.ms || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const a = el.animate([{ transform: `translate(${(walk.from.x - walk.x) * CELL}px, ${(walk.from.y - walk.y) * CELL}px)` }, { transform: 'translate(0px, 0px)' }], { duration: walk.ms, easing: 'linear' });
+    return () => a.cancel();
+  }, [walk.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <g ref={g}>{children}</g>;
+}
+
+/** Corner brackets round a figure that can be attacked (16-bit RPG target cursor); they pulse until it is aimed at. */
+function TargetCorners({ x, y, w, h, aimed, colour }: { x: number; y: number; w: number; h: number; aimed: boolean; colour: string }) {
+  const s = 9, x2 = x + w, y2 = y + h;
+  const d = `M${x},${y + s}V${y}H${x + s} M${x2 - s},${y}H${x2}V${y + s} M${x2},${y2 - s}V${y2}H${x2 - s} M${x + s},${y2}H${x}V${y2 - s}`;
+  return <g className={`tgt-corners${aimed ? ' aimed' : ''}`} pointerEvents="none"><path d={d} fill="none" stroke="#14121f" strokeWidth={6} /><path d={d} fill="none" stroke={aimed ? colour : '#ffffff'} strokeWidth={3} /></g>;
+}
+
+/** What lies around the arena in the full-screen battle: the stands with their crowd on sand, bare stone indoors, darker
+ *  towards the edges of the screen. */
+const Surround = memo(function Surround({ arenaId, sand, x, y, w, h, aw, ah }: { arenaId: string; sand: boolean; x: number; y: number; w: number; h: number; aw: number; ah: number }) {
+  const crowd: JSX.Element[] = [];
+  if (sand && arenaId === 'colosseum') {
+    const skin = ['#e8b88a', '#c98f62', '#8f5a3a', '#f2cda4'], cloth = ['#b8433a', '#3f6fb0', '#d8b04a', '#5f8f4f', '#8a5aa0', '#d8d0bc'];
+    for (let r = Math.floor((y - PAD) / CELL); r * CELL + PAD < y + h; r++) for (let c = Math.floor((x - PAD) / CELL); c * CELL + PAD < x + w; c++) {
+      if (r >= -1 && r <= ah / CELL && c >= -1 && c <= aw / CELL) continue;
+      for (let i = 0; i < 2; i++) {
+        const q = hash(c * 2 + i, r + 77); if (q < 0.3) continue;
+        const px = PAD + c * CELL + 5 + i * 20, py = PAD + r * CELL + 11 + Math.floor(q * 6);
+        crowd.push(<g key={`${c},${r},${i}`} className={`crowd crowd-${Math.floor(q * 97) % 4}`}><rect x={px} y={py + 7} width={12} height={10} fill={cloth[Math.floor(q * 991) % 6]} /><rect x={px + 2} y={py} width={8} height={8} fill={skin[Math.floor(q * 577) % 4]} /></g>);
+      }
+    }
+  }
+  return (
+    <g pointerEvents="none">
+      <defs>
+        <pattern id="surround-tile" patternUnits="userSpaceOnUse" x={PAD} y={PAD} width={CELL} height={CELL}><image href={ARENA_TILE_URL.wall_top} width={CELL} height={CELL} style={{ imageRendering: 'pixelated' }} /></pattern>
+        <radialGradient id="surround-dark" gradientUnits="userSpaceOnUse" cx={PAD + aw / 2} cy={PAD + ah / 2} r={Math.max(w, h) * 0.6}><stop offset="0.35" stopColor="#0b0814" stopOpacity="0.35" /><stop offset="1" stopColor="#0b0814" stopOpacity="0.85" /></radialGradient>
+      </defs>
+      <rect x={x} y={y} width={w} height={h} fill="url(#surround-tile)" />
+      {crowd}
+      <rect x={x} y={y} width={w} height={h} fill="url(#surround-dark)" />
+      <rect x={PAD - 3} y={PAD - 3} width={aw + 6} height={ah + 6} fill="#0b0814" opacity={0.6} />
+    </g>
+  );
+});
 
 /** Small icons over a token for the conditions that matter most at a glance. */
 function statusIcons(c: BattleState['combatants'][string]): string[] {

@@ -60,13 +60,13 @@ export function buildFrames(st: BattleState, fromLog: number, afterPopId: number
 }
 
 /** Plays new frames one after another (about a second each), keeping the last one on screen. */
-export function useFrameQueue(st: BattleState, msPerFrame: number): Frame | null {
+export function useFrameQueue(st: BattleState, msPerFrame: number, side?: string): Frame | null {
   const seen = useRef({ log: st.log.length, pop: st.popSeq ?? 0 });
   const [queue, setQueue] = useState<Frame[]>([]);
   const [shown, setShown] = useState<Frame | null>(() => {
     const first = st.combatants[st.order[0]];
     const humans = Object.values(st.combatants).filter((c) => c.controller === 'human');
-    const mine = humans.length ? humans.some((h) => h.team === first?.team) : first?.team === 'A';
+    const mine = side ? first?.team === side : humans.length ? humans.some((h) => h.team === first?.team) : first?.team === 'A';
     return { key: 'open', who: '', team: first?.team ?? '', what: mine ? 'Chance to strike first' : 'Foes strike first', lines: first ? [{ who: first.sb.name, text: `acts first (initiative ${first.initiative})`, kind: 'info' }] : [] };
   });
   useEffect(() => {
@@ -91,9 +91,9 @@ function HpBar({ f }: { f: number }) {
   return <span className="mw-hpbar" aria-hidden><i className={f > 0.5 ? 'ok' : f > 0.25 ? 'mid' : 'low'} style={{ width: `${Math.max(0, Math.min(1, f)) * 100}%` }} /></span>;
 }
 
-export function MessageBar({ st, frame }: { st: BattleState; frame: Frame | null }) {
+export function MessageBar({ st, frame, side }: { st: BattleState; frame: Frame | null; /** Online: my side. */ side?: string }) {
   const humans = Object.values(st.combatants).filter((c) => c.controller === 'human' && !c.companionOf);
-  const myTeam = humans[0]?.team ?? 'A';
+  const myTeam = side ?? humans[0]?.team ?? 'A';
   const all = Object.values(st.combatants).filter((c) => !(c.dormantUntilRound && st.round < c.dormantUntilRound));
   const foes = all.filter((c) => c.team !== myTeam);
   const party = all.filter((c) => c.team === myTeam);

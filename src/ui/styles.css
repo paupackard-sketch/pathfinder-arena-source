@@ -50,6 +50,11 @@ code { background: #000a; padding: 0 4px; border-radius: 3px; }
 .brand { background: none; border: none; font-family: Cinzel, serif; font-size: 18px; font-weight: 700; color: var(--gold); padding: 0; }
 .brand-mark { margin-right: 4px; }
 .topbar-sub { color: var(--muted); font-size: 12px; }
+@media (max-width: 520px) {
+  .topbar { gap: 6px; padding: 8px; flex-wrap: wrap; }
+  .topbar-sub { display: none; }
+  .brand { font-size: 16px; }
+}
 
 /* menu */
 .menu { max-width: 980px; margin: 0 auto; padding: 32px 16px; }
@@ -693,7 +698,7 @@ button.game-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 2p
 .step-label { font: 700 10px/1 var(--pixel-font, monospace); fill: #e8fff8; text-anchor: middle; paint-order: stroke; stroke: #0c2a26; stroke-width: 3px; }
 .pops-fast .map-plate { animation-duration: 0.45s; }
 /* T2-T4 (playtest 2026-12-17): hero card in Training, gear notes on feats, spell picks that got no slot */
-.train .hero-card { position: sticky; top: 4px; z-index: 3; display: grid; gap: 3px; }
+.train .hero-card { position: sticky; top: 52px; z-index: 3; display: grid; gap: 3px; }
 .hero-card .hc-scores { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .hero-card .hc-gear { margin: 2px 0 0; padding-left: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .gear-note.ok { color: #7ccf8a; }

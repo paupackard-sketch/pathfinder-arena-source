@@ -12,7 +12,7 @@ import { CONSUMABLES } from './data/consumables';
 import { SLOT_LABEL, WORN } from './data/worn';
 import { FORUM_ROSTER, forumSheet } from './data/roster';
 import { STYLE_LIST, generateGladiator, prepareFromPriority } from './generator';
-import { spellsPerDay } from './data/spells';
+import { SPELLS, parsePrepared, spellLevelFor, spellsPerDay } from './data/spells';
 import { CORE_RACES, FORUM_RACE_UNLOCKS, RACES } from './data/races';
 import { Rng } from './rng';
 import { abilityRebuild, afterFirstBout, closeChoice, freeChanges, isOpen, rebuildProblem, setFavoredBonus, skillChoices } from './creation';
@@ -127,7 +127,9 @@ export interface BoutOffer { npcIds: string[]; arenaId: string; lion: boolean; l
   pick?: 'same' | 'up' }
 export interface BoutRecord { round: number; npcs: string[]; arenaId: string; won: boolean | null; xp: number; gold: number; family?: boolean;
   /** H8 sidequests (hub/quests.ts): the lion was released; the opponent's level was above yours. Missing in older records. */
-  lion?: boolean; up?: boolean }
+  lion?: boolean; up?: boolean;
+  /** Online team bout: the names of the players who fought beside you. */
+  team?: string[] }
 
 export interface CampaignState {
   /** Save format version (engine/saveFormat.ts SAVE_VERSION); older saves are upgraded on load. */
@@ -165,6 +167,8 @@ export interface CampaignState {
    * 'used' = spent. Missing = not offered yet (old saves get it too).
    */
   traitChange?: 'offered' | 'used';
+  /** Online: the last team bouts already collected, so none is ever paid twice. */
+  teamBouts?: string[];
 }
 
 /** Hero points per bout when aids are on (PF1 Advanced Player's Guide optional rule; the forum didn't use it). */
@@ -276,6 +280,13 @@ export function setSchool(state: CampaignState, v: { school?: string; opposition
   reprepare(state);
 }
 
+/** A cleric's own picks: only spells on the cleric list at that level. The domain spell gets its own slot automatically,
+ *  so it must not sit among the picks as well (it would take a normal slot, which the rules don't allow). */
+export function ownPicks(classId: string, picks: string[][]): string[][] {
+  if (classId !== 'cleric') return picks;
+  return picks.map((l, L) => l.filter((id) => { const s = SPELLS[parsePrepared(id).spell]; return !!s && spellLevelFor(s, classId) === L; }));
+}
+
 /** Re-prepares a caster's slots from their spell priorities (after level-ups or edits). */
 export function reprepare(state: CampaignState) {
   const s = state.gladiator;
@@ -288,6 +299,7 @@ export function reprepare(state: CampaignState) {
     s.preBuffs = (s.preBuffs ?? []).filter((id) => keep(id, known));
     return;
   }
+  if (state.spellPriority) state.spellPriority = ownPicks(s.classId, state.spellPriority);
   const sb = buildStatBlock(s);
   s.spells = prepareFromPriority(s.classId, s.level, sb.caster?.statMod ?? 0, state.spellPriority ?? s.spells ?? [], s.domains, s.archetype, { id: s.school, opposition: s.opposition });
   if (s.classId === 'wizard') s.spellbook = (state.spellPriority ?? s.spellbook ?? s.spells).map((l) => [...new Set(l)]);
@@ -327,8 +339,9 @@ export function recheckFeats(s: CharacterSheet): CharacterSheet {
 }
 
 export function newCampaign(gladiator: CharacterSheet, difficulty: DifficultyId, seed: number, allDifficulties = false): CampaignState {
+  const picks = (gladiator.spells ?? gladiator.spellsKnown)?.map((l) => [...new Set(l)]);
   const st: CampaignState = {
-    version: SAVE_VERSION, gladiator, spellPriority: (gladiator.spells ?? gladiator.spellsKnown)?.map((l) => [...new Set(l)]), difficulty, allDifficulties: allDifficulties || undefined,
+    version: SAVE_VERSION, gladiator, spellPriority: picks && ownPicks(gladiator.classId, picks), difficulty, allDifficulties: allDifficulties || undefined,
     ladder: makeLadder(seed), offers: [], history: [], unlocked: { arenas: ['colosseum'], lion: false }, seed, bouts: 0,
   };
   st.offers = makeOffers(st);
@@ -475,7 +488,9 @@ export function makeOffers(st: CampaignState): BoutOffer[] {
 }
 
 /** Banks a finished bout: XP, gold, record, consumables used up (gear restored — arena rule), unlocks, new offers. */
-export function applyBout(st: CampaignState, offer: BoutOffer, won: boolean | null, itemsLeft: string[]): { lines: string[]; levelUp: string[] } {
+/** `team`: a team bout (online), with the names of the others. It pays and counts like a solo bout, but leaves the Auto
+ *  difficulty alone: how well a team does says little about how hard your own bouts should be. */
+export function applyBout(st: CampaignState, offer: BoutOffer, won: boolean | null, itemsLeft: string[], team?: string[]): { lines: string[]; levelUp: string[] } {
   if (offer.practice) {
     return { lines: [won ? 'Practice won! No XP or gold for sparring — but now you know how it works. Try a real bout!' : 'Practice over — no harm done (no XP, gold or record change). Try again, or follow the Coach\'s "Do it" to see good moves.'], levelUp: [] };
   }
@@ -494,14 +509,14 @@ export function applyBout(st: CampaignState, offer: BoutOffer, won: boolean | nu
     if (n) { if (won) n.losses++; else n.wins++; }
   }
   st.history.unshift({ round: st.bouts + 1, npcs: offer.npcIds.map((id) => st.ladder.find((x) => x.id === id)?.name ?? id), arenaId: offer.arenaId, won, xp: r.xp, gold: r.gold,
-    ...(offer.lion ? { lion: true } : {}), ...(offer.level > before.level ? { up: true } : {}) });
+    ...(offer.lion ? { lion: true } : {}), ...(offer.level > before.level ? { up: true } : {}), ...(team ? { team } : {}) });
   st.bouts++;
   const lines = [`${won ? 'Victory' : won === null ? 'Draw' : 'Defeat'}: +${r.xp.toLocaleString()} XP, +${r.gold.toLocaleString()} gp.`];
   if (!won) lines.push(`Every bout makes you stronger — you still earned experience and gold. ${LOSS_TIPS[st.bouts % LOSS_TIPS.length]}`);
   for (const d of Object.keys(DIFFICULTIES) as DifficultyId[]) {
     if (!unlockedBefore.includes(d) && isUnlocked(st, d)) lines.push(`New difficulty unlocked: ${DIFFICULTIES[d].label}!${st.difficulty === 'auto' ? ' Auto can now bring tougher opponents too, step by step.' : ''}`);
   }
-  if (st.difficulty === 'auto') {
+  if (st.difficulty === 'auto' && !team) {
     // Climb slowly and never past what's unlocked; the stored rating can't run ahead of the ceiling.
     const cap = autoCap(st);
     // +¼ per win, −1 per loss: the rung settles where the player wins about 4 bouts in 5 (¼·p = 1·(1−p) → p = 0.8).

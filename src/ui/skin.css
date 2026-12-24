@@ -350,10 +350,12 @@ button.game-card:hover { border-image: none; }
    with a hard shadow, blue bevel buttons. Our own pieces (tools/make-ui-skin.cjs: panel16, btn16*). The brass/slate
    skin above stays as the "Brass" choice.
    ============================================================================================ */
-@font-face {
-  font-family: 'Pixelify Sans'; src: url('./fonts/PixelifySans.ttf') format('truetype');
-  font-weight: 400 700; font-style: normal; font-display: swap;
-}
+/* two weight ranges, the same as the digits' below: a browser only combines faces whose weights match exactly */
+@font-face { font-family: 'Pixelify Sans'; src: url('./fonts/PixelifySans.ttf') format('truetype'); font-weight: 400 599; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Pixelify Sans'; src: url('./fonts/PixelifySans.ttf') format('truetype'); font-weight: 600 700; font-style: normal; font-display: swap; }
+/* our own digits (tools/make-pixel-digits.cjs): in Pixelify Sans 3, 5 and 8 look alike */
+@font-face { font-family: 'Pixelify Sans'; src: url('./fonts/PixelDigits.ttf') format('truetype'); font-weight: 400 599; font-style: normal; font-display: swap; unicode-range: U+30-39; }
+@font-face { font-family: 'Pixelify Sans'; src: url('./fonts/PixelDigitsBold.ttf') format('truetype'); font-weight: 600 700; font-style: normal; font-display: swap; unicode-range: U+30-39; }
 body.skin16 {
   --pixel-font: 'Pixelify Sans', Inter, system-ui, sans-serif;
   --panel-fill: #1c2e98; --panel: #1c2e98; --panel-2: #142270; --line: #6c7494; --slate-deep: #101a62;

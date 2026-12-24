@@ -5,7 +5,8 @@ import { logPlugin } from './tools/log-plugin';
 
 export default defineConfig({
   plugins: [react(), workbenchPlugin(), logPlugin()],
-  server: { port: 5173 },
+  // don't watch the big folders the game never loads (reference/ alone has 38,000 files: the dev server stalled for minutes)
+  server: { port: 5173, watch: { ignored: ['**/reference/**', '**/art-samples/**', '**/pixel art references/**'] } },
   // scan only the two real pages (the reference/ and planning/ folders hold unrelated .html files)
   optimizeDeps: { entries: ['index.html', 'workbench.html'] },
   test: { globals: true, environment: 'node', include: ['src/**/*.test.ts'] },

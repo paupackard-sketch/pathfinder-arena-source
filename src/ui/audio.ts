@@ -31,6 +31,12 @@ function ensure(): AudioContext | null {
   return ctx;
 }
 
+/** Browsers keep sound paused until the player clicks, taps or presses a key: called on each of those until it runs. */
+export function resumeAudio() {
+  const c = ensure();
+  if (c && c.state === 'suspended') void c.resume();
+}
+
 /** Shared nodes for the MIDI music player. */
 export function audioNodes(): { ctx: AudioContext; music: GainNode; noise: AudioBuffer } | null {
   const c = ensure();

@@ -17,7 +17,7 @@ import { useLpcFigure } from './lpcCompose';
 import { figureInputFor } from './lpcRecipe';
 import { LPC_URL, lpcFigureFor } from './lpcFigures';
 import { spriteFor } from './sprites';
-import { nextAiAction } from '../engine/ai';
+import { aiStep, applyEntry, type Entry } from '../net/teamBout';
 import { actionMenu, type MenuEntry, type TargetPreview } from '../engine/preview';
 import type { BombVariant } from '../engine/data/alchemy';
 import { canStand, distanceFt, footprint, inside, key, pathTo, rangedCover, terrainAt } from '../engine/grid';
@@ -25,7 +25,7 @@ import { anchorFor } from './moveSquares';
 
 /** B4: the action an entry costs, as a short chip in the command menu ("Std", "Full", "Move", "Swift", "Free", "5 ft"). */
 const COST_SHORT: Record<string, string> = { standard: 'Std', full: 'Full', move: 'Move', swift: 'Swift', free: 'Free', '5-ft': '5 ft' };
-import { Forecast } from './Forecast';
+import { Forecast, forecastOf } from './Forecast';
 import { squareLabel } from '../engine/data/arenas';
 import type { Pos } from '../engine/types';
 import type { ManeuverId } from '../engine/maneuvers';
@@ -46,10 +46,12 @@ import { Portrait } from './Portrait';
 import { parseCommand, HELP } from './commands';
 import { playSfx } from './audio';
 import { useGamepad } from './gamepad';
+import { BEAT, IMPACT, animMs, setAnimScale } from './animTime';
+import './battleFull.css';
 import { threatLines } from './threatLines';
 import { actionsSince, addMark, markKey, rewindTo, rewindsLeft, type TurnMark } from './rewind';
 import { hasFlag } from '../engine/effects';
-import { AI_DELAY, needsConfirm, type Settings } from './settings';
+import { AI_DELAY, ANIM_SCALE, needsConfirm, type Settings } from './settings';
 import { captionFor, endingSoon, turnNumbers } from './turnOrder';
 import { latestBanner, type AbilityBanner } from './bannerPick';
 
@@ -58,6 +60,9 @@ interface LocalMsg { id: string; text: string; error?: boolean; at: number }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const sgn = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+
+/** Full-screen battle: the panels that open from the icons at the side of the map, one at a time. */
+type SidePanel = 'info' | 'act' | 'coach' | 'log' | 'options';
 
 /** The engine action for a square chosen on a movement card (M2/M3). */
 function moveAction(id: string, path: Pos[]): Action {
@@ -76,7 +81,20 @@ function flanks(st: BattleState, actor: Combatant, at: { x: number; y: number })
   });
 }
 
-export function Battle({ initial, settings, onSettings, onRematch, onRestart, onExit, onOver, onFinish, onSave, teamNames, aids, rewinds, onRewind }: {
+/** Online team bout: this screen plays the shared list of entries at its own pace, and adds my own moves to it. */
+export interface OnlineBout {
+  log: Entry[]; /** Entries already in `initial`. */ from: number;
+  /** My gladiator's id and side. */ me: string; side: 'A' | 'B'; duel: boolean;
+  /** Sends my move; false when it can't be done (any more). */ act: (e: Entry) => boolean;
+  pass: (to: 'ai' | 'human', id?: string) => void;
+  /** The player behind a gladiator. */ nameOf: (id: string) => string | undefined;
+  /** The host may let the computer play for somebody who doesn't answer. */ canPassOthers: boolean;
+}
+
+export function Battle({ online, initial, settings, onSettings, onRematch, onRestart, onExit, onOver, onFinish, onSave, teamNames, aids, rewinds, onRewind, onOpenSettings }: {
+  online?: OnlineBout;
+  /** The full-screen battle covers the top bar, so it has its own way to the settings. */
+  onOpenSettings?: () => void;
   /** Campaign bouts: is beginner help on (decides the 'auto' confirm click)? Undefined elsewhere. */
   aids?: boolean;
   /** Rewinds allowed this bout (rewind.ts rewindCharges; the App decides by mode and difficulty). */
@@ -108,6 +126,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   useEffect(() => { if (!mode) setKb(false); }, [mode]);
   // T-S2: hold the "speed up" button (or Shift) to run the other side's turns quickly.
   const [fast, setFast] = useState(false);
+  setAnimScale(fast ? 1 : ANIM_SCALE[settings.animSpeed]);
   // T-S3: the Sides view (F)
   const [showSides, setShowSides] = useState(false);
   // P4: flat tactical view: plain squares and round tokens, no tall art (V); remembered for the browser tab
@@ -120,6 +139,10 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const [local, setLocal] = useState<LocalMsg[]>([]);
   const [input, setInput] = useState('');
   const [showResult, setShowResult] = useState(true);
+  // Feedback 2026-12-23: the map fills the screen; everything else opens from an icon
+  const full = settings.battleLayout === 'full';
+  const [panel, setPanel] = useState<SidePanel | null>(null);
+  const openPanel = (p: SidePanel) => { setSheetOpen(false); setPanel((o) => (o === p ? null : p)); };
   const [hoverEntry, setHoverEntry] = useState<MenuEntry | null>(null);
   const [interp, setInterp] = useState<{ action: Action; summary: string; text: string } | null>(null);
   const [tab, setTab] = useState<DeckTab>('attack');
@@ -177,15 +200,20 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     if (b) setBanner((prev) => (prev && prev.by === b.by && prev.text === b.text ? prev : b));
   }, [st.log.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const aiGuard = useRef<{ turn: string; n: number }>({ turn: '', n: 0 });
+  const played = useRef(online?.from ?? 0); // online: how many entries this screen has shown
   const logRef = useRef<HTMLDivElement>(null);
 
   const actor = current(st);
   const nums = turnNumbers(st);
-  const humanTurn = !st.over && actor.controller === 'human';
+  const humanTurn = !st.over && actor.controller === 'human' && (!online || actor.id === online.me);
+  const friendTurn = !st.over && actor.controller === 'human' && !humanTurn;
   // Odds over each figure that can be aimed at, while a target card is chosen.
   const aimTags: Record<string, string> = {};
-  if (humanTurn && mode?.kind === 'target') for (const t of mode.entry.targets ?? []) if (t.ok) aimTags[t.targetId] = `${Math.round(t.hit * 100)}%`;
-  const frame = useFrameQueue(st, fast || settings.aiSpeed === 'instant' ? 120 : Math.max(650, AI_DELAY[settings.aiSpeed] * 1.4));
+  if (humanTurn && mode?.kind === 'target') for (const t of mode.entry.targets ?? []) if (t.ok) {
+    const dmg = forecastOf(mode.entry, t, true).dmg;
+    aimTags[t.targetId] = `${Math.round(t.hit * 100)}%${full && dmg !== undefined ? ` · ${dmg} dmg` : ''}`;
+  }
+  const frame = useFrameQueue(st, fast || settings.aiSpeed === 'instant' ? 120 : Math.max(650, AI_DELAY[settings.aiSpeed] * 1.4), online?.side);
   // Map pop-ups: results from the latest step float over the tokens for a moment.
   const popSeen = useRef(initial.popSeq ?? 0);
   const fastRef = useRef(false);
@@ -196,11 +224,11 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     popSeen.current = st.popSeq ?? 0;
     if (!fresh.length) return;
     setFlash(popViews(fresh).slice(-8));
-    const tm = setTimeout(() => setFlash([]), popHold(fastRef.current));
+    const tm = setTimeout(() => setFlash([]), popHold(fastRef.current) + (fastRef.current ? 0 : animMs(IMPACT) + 600));
     return () => clearTimeout(tm);
   }, [st]);
   const menu = useMemo(() => (humanTurn ? actionMenu(st) : []), [st, humanTurn]);
-  const hints = keyHints({ humanTurn, cmd, mode: mode ? mode.kind : 'none', aimed: !!aim || !!aimSquare, canUndo: !!undo?.ok, canRewind: rewindsLeft(st, charges) > 0, canAgain: !!(humanTurn && lastCard.current[actor.id] && menu.some((e) => e.id === lastCard.current[actor.id] && e.available)), confirm: needsConfirm(settings, aids) });
+  const hints = keyHints({ humanTurn, cmd, mode: mode ? mode.kind : 'none', aimed: !!aim || !!aimSquare, canUndo: !!undo?.ok, canRewind: rewindsLeft(st, charges) > 0, canAgain: !!(humanTurn && lastCard.current[actor.id] && menu.some((e) => e.id === lastCard.current[actor.id] && e.available)), confirm: settings.confirmTargets === 'always' });
   // The coach thinks with the opponents' own AI on a copy of the state, so it never changes the battle.
   const advice = useMemo(() => (humanTurn && settings.coach ? coach(structuredClone(st)) : null), [st, humanTurn, settings.coach]);
   const arena = arenaOf(st);
@@ -215,7 +243,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   }, [turnKey, humanTurn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hot-seat: when people on different teams share the screen, hide the board between their turns.
-  const hotSeat = useMemo(() => new Set(Object.values(initial.combatants).filter((c) => c.controller === 'human').map((c) => c.team)).size > 1, [initial]);
+  const hotSeat = useMemo(() => !online && new Set(Object.values(initial.combatants).filter((c) => c.controller === 'human').map((c) => c.team)).size > 1, [initial]);
   const lastHumanTeam = useRef<string | null>(null);
   const [curtain, setCurtain] = useState(false);
   useEffect(() => {
@@ -230,7 +258,12 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     setInterp(null);
     if (humanTurn) setBannerOpen(false); // T-H4: the goal banner closes on the first action
     try {
+      if (online && a.type === 'concede') return say('In a team you can’t concede for everybody. You can let the computer play for you (⚙ Options).', true);
       const next = act(st, a);
+      if (online) {
+        if (online.log.length !== played.current || !online.act(JSON.parse(JSON.stringify({ act: a })))) return say('One moment, the others are catching up…', true);
+        played.current++;
+      }
       setSt(next);
       setUndoFrame(null);
       if (UNDOABLE.has(a.type)) setUndo({ snap: st, ...canUndoMove(st, next, a) });
@@ -245,7 +278,9 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   useEffect(() => {
     const fresh = st.log.slice(lastSfx.current);
     lastSfx.current = st.log.length;
-    if (settings.sfx > 0) fresh.filter((e) => e.sfx).slice(-3).forEach((e, i) => setTimeout(() => playSfx(e.sfx!), i * 160));
+    // the sound of a blow waits for the blow to land
+    const lands = new Set(['hit', 'crit', 'miss', 'down', 'shield']);
+    if (settings.sfx > 0) fresh.filter((e) => e.sfx).slice(-3).forEach((e, i) => setTimeout(() => playSfx(e.sfx!), i * 160 + (lands.has(e.sfx!) ? animMs(IMPACT) : 0)));
     const cap = [...fresh].reverse().find((e) => e.kind === 'narration' && e.actor);
     const text = cap ? captionFor(cap) : undefined;
     if (!cap || !text) return;
@@ -261,27 +296,53 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   useEffect(() => {
     if (!st.over) return;
     const humans = Object.values(st.combatants).filter((c) => c.controller === 'human');
-    const humanWon = humans.length === 0 ? true : humans.some((c) => c.team === st.over!.winner);
+    const humanWon = online ? st.over!.winner === online.side : humans.length === 0 ? true : humans.some((c) => c.team === st.over!.winner);
     onOver?.(humanWon);
   }, [!!st.over]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Autoscroll log
   useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [st.log.length, local.length]);
 
-  // AI driver
+  // AI driver: after an attack or a spell it waits until that could be seen (Settings → Animation speed)
+  const cueSeen = useRef(st.cueSeq ?? 0);
   useEffect(() => {
     if (st.over || actor.controller !== 'ai') return;
-    const turnKey = `${st.round}-${actor.id}`;
-    if (aiGuard.current.turn !== turnKey) aiGuard.current = { turn: turnKey, n: 0 };
+    const acted = (st.cueSeq ?? 0) > cueSeen.current && settings.animSpeed !== 'fast' && settings.battleFx !== 'off';
     const t = setTimeout(() => {
-      let a = nextAiAction(st);
-      if (++aiGuard.current.n > 15) a = { type: 'endTurn' };
-      let next: BattleState;
-      try { next = act(st, a); } catch { next = act(st, { type: 'endTurn' }); }
-      setSt(next);
-    }, fast ? 0 : AI_DELAY[settings.aiSpeed]);
+      cueSeen.current = st.cueSeq ?? 0;
+      setSt(aiStep(st, aiGuard.current));
+    }, fast ? 0 : settings.aiSpeed !== 'instant' && acted ? Math.max(AI_DELAY[settings.aiSpeed], animMs(BEAT)) : AI_DELAY[settings.aiSpeed]);
     return () => clearTimeout(t);
   }, [st, actor, settings.aiSpeed, fast]);
+
+  // Online: what the other players did (or a gladiator passing to the computer and back), one entry after another.
+  const entriesIn = online?.log.length ?? 0;
+  useEffect(() => {
+    if (!online || st.over || actor.controller !== 'human') return;
+    const e = online.log[played.current];
+    if (!e) return;
+    const acted = (st.cueSeq ?? 0) > cueSeen.current && settings.animSpeed !== 'fast' && settings.battleFx !== 'off';
+    const t = setTimeout(() => {
+      cueSeen.current = st.cueSeq ?? 0;
+      let r;
+      try { r = applyEntry(st, undo?.ok ? undo.snap : null, e); } catch (err) { console.error(err); return; }
+      played.current++;
+      if ('undo' in e) setUndoFrame({ key: `undo-${Date.now()}`, who: actor.sb.name, team: actor.team, what: `${actor.sb.name} takes back the move`, lines: [] });
+      else setUndoFrame(null);
+      setUndo(r.undo ? { snap: r.undo, ok: true } : null);
+      setMode(null); setPending(null); setAim(null);
+      setSt(r.st);
+    }, fast || 'to' in e ? 0 : acted ? Math.max(AI_DELAY[settings.aiSpeed], animMs(BEAT)) : Math.min(500, AI_DELAY[settings.aiSpeed]));
+    return () => clearTimeout(t);
+  }, [st, entriesIn, fast]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Waiting for somebody for a while: the host may let the computer play for them.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!friendTurn) return;
+    const t = setTimeout(() => setSlow(true), 20000);
+    return () => clearTimeout(t);
+  }, [st, friendTurn]);
 
   // Hold Shift = hold the speed-up button; it lets go when your turn starts or the bout ends.
   useEffect(() => { if (humanTurn || st.over) setFast(false); }, [humanTurn, st.over]);
@@ -405,7 +466,6 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   });
   const legend = legendFor({ humanTurn, mode: mode ? mode.kind : 'none', far: !!overlay.farBand?.size, squareKind: overlay.step ? 'step' : overlay.reach ? 'move' : overlay.area ? 'area' : 'other', threat: !!overlay.threat, range: !!overlay.range, blocked: !!overlay.blocked?.size, lines: overlay.threatLines?.length ? { aoo: overlay.threatLines.some((l) => l.kind === 'aoo'), reach: overlay.threatLines.some((l) => l.kind === 'reach') } : undefined });
 
-  const confirmOn = needsConfirm(settings, aids);
   /** One step back (Esc, or right-click on the map): rule card → aim → card → menu. False when already at the top. */
   const goBack = (): boolean => {
     if (ruleCard) setRuleCard(null);
@@ -414,6 +474,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     else if (mode || pending) { setMode(null); setPending(null); if (cascade && cmd === 'act' && lastFly.current) setFly(lastFly.current); }
     else if (fly) { if (fly !== 'groups') setFly('groups'); else { setFly(null); setCmd('top'); } setFlyHint(null); }
     else if (cmd !== 'top') setCmd('top');
+    else if (full && (panel || sheetOpen)) { setPanel(null); setSheetOpen(false); }
     else return false;
     return true;
   };
@@ -454,7 +515,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     }
     if (mode?.kind === 'target') {
       const t = mode.entry.targets?.find((x) => x.targetId === id);
-      if (t?.ok) { if (aim === id || !confirmOn) return runTargeted(mode.entry, t); return setAim(id); }
+      if (t?.ok) { if (aim === id || !needsConfirm(settings, aids, t.aooRisk.length > 0)) return runTargeted(mode.entry, t); return setAim(id); }
       if (t) return say(t.reason ?? 'Not a valid target.', true);
     }
     openSheet(id);
@@ -601,6 +662,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
       }
       if (!humanTurn || curtain || ruleCard || interp || settings.battleTour) return;
       if (ev.key === 'Backspace' && cmd !== 'top' && !mode && !pending) { ev.preventDefault(); setCmd('top'); return; }
+      if ((ev.key === 'a' || ev.key === 'A') && cmd === 'top' && !mode && quick) { ev.preventDefault(); quickAttack(); return; }
       if ((ev.key === 'r' || ev.key === 'R') && again && cmd === 'top' && !mode) { ev.preventDefault(); repeatLast(); return; }
       if ((ev.key === 'u' || ev.key === 'U') && undo && cmd === 'top') { ev.preventDefault(); undoMove(); return; }
       if ((ev.key === 't' || ev.key === 'T') && charges > 0 && cmd === 'top' && !mode) { ev.preventDefault(); setRewindOpen((v) => !v); return; }
@@ -679,6 +741,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
 
   const undoMove = () => {
     if (!undo?.ok) return say(undo?.reason ?? 'Nothing to undo.', true);
+    if (online) { if (online.log.length !== played.current || !online.act({ undo: true })) return say('That move can’t be taken back any more.', true); played.current++; }
     setSt(undo.snap); setUndo(null);
     setUndoFrame({ key: `undo-${Date.now()}`, who: actor.sb.name, team: actor.team, what: `${actor.sb.name} takes back the move`, lines: [] }); setMode(null); setPending(null); setAim(null); setCmd('top');
     say('Move undone.');
@@ -707,10 +770,33 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     const mv = to === 'move' ? menu.find((e) => e.id === 'move' && e.available && e.needs === 'square') : undefined;
     if (mv) setMode({ kind: 'square', entry: mv });
   };
-  const openSheet = (id: string) => { setSelectedId(id === actor.id ? undefined : id); setSheetOpen(true); };
+  // Full-screen battle: a short message (why something can't be done) shows over the map for a moment.
+  const [toast, setToast] = useState<LocalMsg | null>(null);
+  const lastLocal = local[local.length - 1];
+  useEffect(() => {
+    if (!lastLocal) return;
+    setToast(lastLocal);
+    const tm = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(tm);
+  }, [lastLocal?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The result waits a moment, so the last blow and the winner's jump can be seen first.
+  const [resultReady, setResultReady] = useState(!!initial.over);
+  useEffect(() => {
+    if (!st.over) { setResultReady(false); return; }
+    const tm = setTimeout(() => setResultReady(true), 2600);
+    return () => clearTimeout(tm);
+  }, [!!st.over]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the turn order scrolls to whoever is acting
+  useEffect(() => {
+    const li = document.querySelector<HTMLElement>('.battle.full .initiative li.now'), ol = li?.parentElement;
+    if (li && ol) ol.scrollLeft = li.offsetLeft - ol.offsetLeft - (ol.clientWidth - li.offsetWidth) / 2;
+  }, [st.turn.actorId, st.round]);
+  const winner = st.over?.winner ? Object.values(st.combatants).find((c) => c.team === st.over!.winner && isConscious(c)) : undefined;
+  const winnerRight = !!winner && winner.pos.x + footprint(winner.sb.size) / 2 > arena.width / 2;
+  const openSheet = (id: string) => { setSelectedId(id === actor.id ? undefined : id); setPanel(null); setSheetOpen(true); };
   const t = st.turn;
   // Tile info box (T-S1): seen from the human player's side (the acting human in hot-seat).
-  const tileViewer = humanTurn ? actor : Object.values(st.combatants).find((c) => c.controller === 'human') ?? actor;
+  const tileViewer = humanTurn ? actor : online ? st.combatants[online.me] : Object.values(st.combatants).find((c) => c.controller === 'human') ?? actor;
   const tile = hover ? tileInfo(st, hover, tileViewer) : null;
   // a figure the chosen card can't be used on: say why in the tile box (D8 phase 2)
   const blockedWhy = mode?.kind === 'target' && hover ? (mode.entry.targets ?? []).find((t) => !t.ok && t.targetId === figureAt(hover))?.reason : undefined;
@@ -722,33 +808,52 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   const repeatLast = () => { if (!again) return; openCmd('act'); onMenu(again); };
   // D8 phase 4: the same four commands as the deck's menu, beside the acting figure (FFT: the menu opens next to the unit)
   // FFT: Move lights its squares at once with no window in the way; the other movement cards are under Act ▸ Movement
+  // Feedback 2026-12-23: Attack is in the first menu. It picks the weapon in hand (else a weapon that can reach a foe now) and lights the foes.
+  const canHit = (e: MenuEntry) => !!e.targets?.some((x) => x.ok);
+  const attacks = humanTurn ? menu.filter((e) => e.available && e.needs === 'target' && e.id.startsWith('attack:')) : [];
+  const inHand = attacks.find((e) => e.id === `attack:${actor.wielded}`);
+  const quick = (inHand && canHit(inHand) ? inHand : undefined) ?? attacks.find(canHit) ?? inHand ?? attacks[0];
+  const quickAttack = () => { if (!quick) return; setFly(null); lastFly.current = null; setCmd('act'); setTab('attack'); onMenu(quick); };
+  const chargeNow = humanTurn ? menu.find((e) => e.available && e.id === `charge:${actor.wielded}` && canHit(e)) ?? menu.find((e) => e.available && e.id.startsWith('charge:') && canHit(e)) : undefined;
   const flyShown = cascade && !!fly && !mode;
-  const flyEntries = fly && fly !== 'groups' ? menu.filter((e) => deckTab(e) === fly && (e.available || e.pinned)) : [];
+  const flyEntries = fly && fly !== 'groups' ? menu.filter((e) => deckTab(e) === fly && (e.available || e.pinned)).sort((x, y) => +x.id.startsWith('ready') - +y.id.startsWith('ready')) : []; // readying comes after doing it now
   const pickFly = (e: MenuEntry) => {
     setFlyHint(null);
     setFly(null); setCmd('act'); setTab(deckTab(e));
     onMenu(e);
   };
-  const floatMenu = settings.floatMenu && humanTurn && !st.over && ((cmd === 'top' && !mode) || flyShown) && !pending && !curtain && !settings.battleTour ? (
+  // phones: there is no room beside the figure, so the menu sits at the bottom of the screen, one window at a time
+  const [narrow, setNarrow] = useState(() => window.matchMedia?.('(max-width: 760px)').matches ?? false);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(max-width: 760px)'); if (!mq) return;
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const dock = full && narrow, inCards = flyShown && !!fly && fly !== 'groups';
+  const flyBack = <button onClick={() => { setFlyHint(null); if (inCards) { setFly('groups'); lastFly.current = 'groups'; } else { setFly(null); lastFly.current = null; setCmd('top'); } }}>◂ Back</button>;
+  const floatMenu = settings.floatMenu && humanTurn && !st.over && !mode && !pending && !curtain && !settings.battleTour ? (
     <div className="actor-menu-row">
-      <nav className="actor-menu" aria-label={`${actor.sb.name}: commands`}>
+      {!(dock && flyShown) && <nav className="actor-menu" aria-label={`${actor.sb.name}: commands`}>
         <div className="am-title">{actor.sb.name}</div>
-        {again && <button className="again" title={`Pick “${again.label}” again`} onClick={repeatLast}>↻ {again.label} <kbd>R</kbd></button>}
+        {again && again.id !== quick?.id && <button className="again" title={`Pick “${again.label}” again`} onClick={repeatLast}>↻ {again.label} <kbd>R</kbd></button>}
+        <button disabled={!quick} title={quick ? 'Lights the foes you can hit; click one to attack it' : 'No attack left this turn'} onClick={quickAttack}>⚔ Attack <kbd>A</kbd></button>
         <button disabled={!top.move.lit} title={top.move.reason ?? 'Move, 5-foot step, withdraw, stand up'} onClick={() => openCmd('move')}>Move <kbd>1</kbd>{!top.move.lit && <small>{top.move.reason}</small>}</button>
         <button disabled={!top.act.lit} title={top.act.reason ?? 'Attack, maneuvers, magic, items and more'} className={fly ? 'hot' : ''} onClick={() => { if (cascade) { setMode(null); setPending(null); setAim(null); setCmd('act'); setFly('groups'); lastFly.current = 'groups'; } else openCmd('act'); }}>Act ▸ <kbd>2</kbd>{!top.act.lit && <small>{top.act.reason}</small>}</button>
         <button className={!top.move.lit && !top.act.lit ? 'hot' : ''} onClick={() => doAct({ type: 'endTurn' })}>End turn <kbd>3</kbd></button>
         <button onClick={() => openSheet(actor.id)}>Status <kbd>4</kbd></button>
         {undo?.ok && <button onClick={undoMove}>↶ Undo move <kbd>U</kbd></button>}
         {charges > 0 && <button className="rewind" disabled={!rewindLeft} title={rewindLeft ? 'Go back to the start of one of your recent turns' : 'No rewinds left this bout'} onClick={() => setRewindOpen(true)}>⟲ Rewind {rewindLeft}/{charges} <kbd>T</kbd></button>}
-      </nav>
-      {flyShown && (
+      </nav>}
+      {flyShown && !(dock && inCards) && (
         <nav className="actor-menu am-groups" aria-label="Act: groups">
           <div className="am-title">Act</div>
           {deck.tabs.filter((tb) => tb.total > 0).map((tb) => (
-            <button key={tb.id} className={fly === tb.id ? 'hot' : ''} disabled={!tb.lit} onClick={() => { setFly(tb.id); lastFly.current = tb.id; }} onMouseEnter={() => tb.lit && fly !== tb.id && (setFly(tb.id), lastFly.current = tb.id)}>
+            <button key={tb.id} className={fly === tb.id ? 'hot' : ''} disabled={!tb.lit} onClick={() => { setFly(tb.id); lastFly.current = tb.id; }} onMouseEnter={() => settings.hoverMenus && tb.lit && fly !== tb.id && (setFly(tb.id), lastFly.current = tb.id)}>
               {tb.icon} {tb.id === 'move' ? 'Movement' : tb.label} <kbd>{tb.lit}</kbd>
             </button>
           ))}
+          {dock && flyBack}
         </nav>
       )}
       {flyShown && fly && fly !== 'groups' && (
@@ -766,7 +871,9 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
             ))}
             {!flyEntries.length && <div className="small muted">Nothing here right now.</div>}
           </div>
-          {flyHint && flyEntries.includes(flyHint) && <div className="am-desc">{flyHint.hint}</div>}
+          {/* always there and always the same height, so pointing at an action never moves the menu */}
+          <div className="am-desc">{flyHint && flyEntries.includes(flyHint) ? flyHint.hint : 'Point at an action to read what it does. Click to use it.'}</div>
+          {dock && flyBack}
         </nav>
       )}
     </div>
@@ -785,6 +892,31 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
     return <PixelIcon tile={menuIcon(e.id, e.group)} size={size} />;
   }
 
+  const panelHead = (title: string) => <div className="hud-head"><b>{title}</b><button type="button" className="ghost small" aria-label="Close this panel" onClick={() => setPanel(null)}>✕</button></div>;
+  const provokeBar = pending && (
+    <div className="confirm-bar">
+      ⚠ Moving to {squareLabel(arena, pending.pos)} leaves a threatened square — you will provoke {pending.provokes > 1 ? 'attacks' : 'an attack'} of opportunity.
+      <button className="danger" onClick={() => doAct(moveAction(mode?.entry.id ?? 'move', pending.path))}>Move anyway</button>
+      <button className="ghost" onClick={() => setPending(null)}>Cancel</button>
+    </div>
+  );
+  // While a card is chosen, a small window in the corner of the map stands in for the menu: what to do, and a way back.
+  const lit = mode?.kind === 'target' ? (mode.entry.targets ?? []).filter((x) => x.ok).length : 0;
+  const isAttack = mode?.kind === 'target' && mode.entry.id.startsWith('attack:');
+  const pickWindow = settings.floatMenu && humanTurn && mode && !pending && !curtain ? (
+    <div className="pick-window actor-menu" role="group" aria-label={mode.entry.label}>
+      <div className="am-title">{mode.entry.label}</div>
+      <div className="pick-say">{mode.kind === 'target'
+        ? lit ? (aim ? `${mode.entry.targets?.find((x) => x.targetId === aim)?.aooRisk.length ? '⚠ This gives a foe a free attack on you. ' : ''}Click ${st.combatants[aim]?.sb.name} again to go ahead.` : isAttack ? 'Click a marked foe to attack.' : 'Click a marked figure.') : isAttack ? 'No foe is within reach.' : 'Nobody can be targeted now.'
+        : mode.entry.id.startsWith('cast:') ? (aimSquare ? 'Click the square again to cast.' : 'Click a square to aim.') : 'Click a lit square.'}</div>
+      {isAttack && !lit && chargeNow && <button onClick={() => onMenu(chargeNow)}>{'🐎'} Charge a foe</button>}
+      {isAttack && !lit && top.move.lit > 0 && <button onClick={() => openCmd('move')}>👣 Move closer</button>}
+      {isAttack && attacks.length > 1 && <button onClick={() => { setMode(null); setAim(null); setCmd('act'); setFly('attack'); lastFly.current = 'attack'; }}>⚔ Other attacks ▸</button>}
+      {mode.entry.id === 'move' && cascade && <button onClick={() => { setMode(null); setCmd('act'); setFly('move'); lastFly.current = 'move'; }}>👣 Other ways to move ▸</button>}
+      <button onClick={goBack}>◂ Back <kbd>Esc</kbd></button>
+    </div>
+  ) : null;
+
   // Interleave local feedback (errors, /help) at the point in the log where it happened.
   const entries: ({ type: 'log'; e: LogEntry } | { type: 'local'; m: LocalMsg })[] = [];
   let li = 0;
@@ -795,7 +927,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
   while (li < local.length) entries.push({ type: 'local', m: local[li++] });
 
   return (
-    <main className="battle">
+    <main className={`battle ${full ? 'full' : ''}`}>
       <aside className="initiative panel" aria-label="Initiative order">
         <span className="round-badge">Round {st.round}</span>
         <ol>
@@ -807,7 +939,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
                 onClick={() => openSheet(id)} title={`${c.sb.name}: initiative ${c.initiative}. Click for the sheet.`}>
                 <span className={`tn ${c.team === actor.team ? 'ally' : 'foe'}`}>{nums[c.id] ?? '–'}</span>
                 <Portrait hue={c.sb.portrait.hue} glyph={c.sb.portrait.glyph} who={c.sheet} size={28} down={!isConscious(c)} />
-                <span className="ini-text"><span className="ini-name">{c.sb.name}</span><span className="small muted">{dormant ? '(caged)' : hpForViewer(st, c)}</span>
+                <span className="ini-text"><span className="ini-name">{c.sb.name}{online?.nameOf(c.id) && <small className="ini-player"> {online.nameOf(c.id)}{c.controller === 'ai' ? ' 🤖' : ''}</small>}</span><span className="small muted">{dormant ? '(caged)' : hpForViewer(st, c)}</span>
                   {!dormant && <span className="ini-hp" aria-hidden><i style={{ width: `${hpBarForViewer(st, c) * 100}%` }} className={hpBarForViewer(st, c) > 0.5 ? 'ok' : hpBarForViewer(st, c) > 0.25 ? 'mid' : 'low'} /></span>/* B4: a small HP bar under the name */}</span>
                 <span className="init">{c.initiative}</span>
               </li>
@@ -815,14 +947,14 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           })}
         </ol>
         {!st.over && endingSoon(st).map((l) => <div key={l.id} className="ends small">{l.text}</div>)}
-        <span className="spacer" />
+        {!full && <><span className="spacer" />
         <span className="small muted arena-note">Arena {arena.number}: {arena.name}</span>
         <label className="check small" title="Shade the squares foes threaten (moving out of them provokes)"><input type="checkbox" checked={settings.showThreat} onChange={(e) => onSettings({ ...settings, showThreat: e.target.checked })} /> Threat</label>
         <label className="check small" title="Show the dice behind every roll in the log"><input type="checkbox" checked={settings.showDice} onChange={(e) => onSettings({ ...settings, showDice: e.target.checked })} /> Dice</label>
         <button className="ghost small" onClick={() => (sheetOpen ? setSheetOpen(false) : openSheet(actor.id))}>📜 Sheet</button>
-        {humanTurn && <button className="ghost small" onClick={() => doAct({ type: 'concede' })}>Concede</button>}
-        {onRestart && st.round === 1 && !st.over && <button className="ghost small restart-btn" onClick={() => { if (window.confirm('Start this bout again from the beginning?')) onRestart(); }}>↺ Restart bout</button>}
-        {onFinish ? (st.over && <button className="primary small" onClick={() => onFinish(st)}>Collect rewards</button>)
+        {humanTurn && !online && <button className="ghost small" onClick={() => doAct({ type: 'concede' })}>Concede</button>}
+        {onRestart && st.round === 1 && !st.over && <button className="ghost small restart-btn" onClick={() => { if (window.confirm('Start this bout again from the beginning?')) onRestart(); }}>↺ Restart bout</button>}</>}
+        {full ? (st.over && !showResult && <button className="primary small" onClick={() => (onFinish ? onFinish(st) : setShowResult(true))}>{onFinish ? 'Collect rewards' : 'Result'}</button>) : onFinish ? (st.over && <button className="primary small" onClick={() => onFinish(st)}>Collect rewards</button>)
           : <button className="ghost small" onClick={onExit}>Leave arena</button>}
       </aside>
 
@@ -850,8 +982,19 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
             onPointerDown={() => setFast(true)} onPointerUp={() => setFast(false)} onPointerLeave={() => setFast(false)} onPointerCancel={() => setFast(false)}
             onContextMenu={(e) => e.preventDefault()}>⏩ Hold to speed up</button>
         )}
-        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={floatMenu} actorMenuCols={flyCols} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={flat ? 'drawn' : settings.artStyle} figures={flat ? 'kenney' : settings.figures} hover={hover} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} banner={banner} sides={showSides ? { me: tileViewer.id } : null} statusPlates={settings.statusWords} fx={settings.battleFx} />
-        <div className="map-under">
+        <MapView st={st} overlay={overlay} selectedId={selectedId} onSquare={onSquare} onToken={onToken} onHover={hoverSquare} onBack={goBack} actorMenu={dock ? null : floatMenu} actorMenuCols={flyCols} flash={settings.mapLabels ? flash : []} labels={settings.mapLabels} art={flat ? 'drawn' : settings.artStyle} figures={flat ? 'kenney' : settings.figures} hover={hover} nums={nums} aimTags={aimTags} caption={settings.mapLabels ? caption : null} banner={banner} sides={showSides ? { me: tileViewer.id } : null} statusPlates={settings.statusWords} fx={settings.battleFx} fill={full} />
+        {dock && floatMenu && <div className="menu-dock">{floatMenu}</div>}
+        {pickWindow}
+        {online && !st.over && (friendTurn || st.combatants[online.me]?.controller === 'ai') && (
+          <div className="online-strip panel" role="status">
+            {friendTurn && <span>⏳ {online.nameOf(actor.id)}’s turn ({actor.sb.name})</span>}
+            {friendTurn && slow && online.canPassOthers && <button className="small" onClick={() => online.pass('ai', actor.id)}>🤖 Let the computer play for {online.nameOf(actor.id)}</button>}
+            {st.combatants[online.me]?.controller === 'ai' && <button className="small primary" onClick={() => online.pass('human')}>🎮 Play my gladiator myself</button>}
+          </div>
+        )}
+        {full && toast && panel !== 'log' && <div className={`hud-toast${toast.error ? ' error' : ''}`} role="status">{toast.text}</div>}
+        {full && pending && provokeBar}
+        {!full && <div className="map-under">
           {(hints.length > 0 || legend.length > 0) && <div className={`key-hints${settings.mapColours === 'colourblind' ? ' cb' : ''}`}>{settings.mapColours !== 'classic' && legend.map((l) => <span key={l} className="legend"><i className={`sw sw-${l}`} aria-hidden />{LEGEND_TEXT[l]}</span>)}{hints.map((h) => <span key={h}>{h}</span>)}</div>}
           {/* Always present, fixed size: if it appeared only on hover, the map box would shrink under the mouse and
               the map would rescale and jitter (C7, 2026-12-14). */}
@@ -862,24 +1005,57 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
               return <>{a && <span className="blocked-why">⚔ Free attack on the way: {a}</span>}{r && <span>In reach there: {r}</span>}</>;
             })()}{hover && (() => { const ft = distanceFt(actor.pos, actor.sb.size, hover, 'medium'); return ft > 0 ? <span title="Distance from the acting figure (1 square = 5 ft)">{ft / 5} sq · {ft} ft away</span> : null; })()}{tile.lines.map((l) => <span key={l}>{l}</span>)}</> : <span className="muted">Point at a square to see what's there. 1 square = 5 ft.</span>}
           </div>
+        </div>}
         </div>
-        </div>
-        <div className="map-side">
+        {(!full || panel === 'info') && <div className="map-side" aria-label="Fighters and odds">
+        {full && panelHead('Fighters and odds')}
         {humanTurn && !curtain && (
           <Forecast st={st} actor={actor} other={fcOther} entry={fcEntry ?? (mode?.kind === 'square' && mode.entry.id.startsWith('cast:') ? mode.entry : undefined)} tp={fcTp} aimed={!!aim && aim === fcId} area={areaAim}
             onBack={() => (aim ? setAim(null) : aimSquare ? setAimSquare(null) : (setMode(null), setPending(null)))}
             onConfirm={() => { if (areaAim && mode?.kind === 'square' && aimSquare) { const [, spell, level] = mode.entry.id.split(':'); return doAct({ type: 'cast', spell, level: +level, point: aimSquare }); } if (!fcEntry || !fcTp?.ok) return; if (aim === fcTp.targetId) runTargeted(fcEntry, fcTp); else setAim(fcTp.targetId); }} />
         )}
-        {settings.messageWindows && <MessageBar st={st} frame={undoFrame ?? frame} />}
-        {pending && (
-          <div className="confirm-bar">
-            ⚠ Moving to {squareLabel(arena, pending.pos)} leaves a threatened square — you will provoke {pending.provokes > 1 ? 'attacks' : 'an attack'} of opportunity.
-            <button className="danger" onClick={() => doAct(moveAction(mode?.entry.id ?? 'move', pending.path))}>Move anyway</button>
-            <button className="ghost" onClick={() => setPending(null)}>Cancel</button>
-          </div>
-        )}
-        </div>
+        {settings.messageWindows && <MessageBar st={st} frame={undoFrame ?? frame} side={online?.side} />}
+        {!full && pending && provokeBar}
+        {full && <>
+          {tile && <div className="tile-info"><b>{tile.name}</b>{tile.lines.map((l) => <span key={l}>{l}</span>)}</div>}
+          {(hints.length > 0 || legend.length > 0) && <div className={`key-hints${settings.mapColours === 'colourblind' ? ' cb' : ''}`}>{settings.mapColours !== 'classic' && legend.map((l) => <span key={l} className="legend"><i className={`sw sw-${l}`} aria-hidden />{LEGEND_TEXT[l]}</span>)}{hints.map((h) => <span key={h}>{h}</span>)}</div>}
+        </>}
+        </div>}
       </section>
+
+      {full && (
+        <nav className="hud-rail" aria-label="Battle panels">
+          {([['info', '🎯', 'Fighters and odds'], ['act', '🎴', 'All your actions'], ...(settings.coach ? [['coach', '🧭', 'Coach: a suggested move']] : []), ['log', '📖', 'Battle log and typed commands'], ['options', '☰', 'View, options and leaving']] as [SidePanel, string, string][]).map(([id, icon, label]) => (
+            <button key={id} type="button" className={panel === id ? 'on' : ''} aria-pressed={panel === id} aria-label={label} title={label} onClick={() => openPanel(id)}>{icon}</button>
+          ))}
+          <button type="button" className={sheetOpen ? 'on' : ''} aria-pressed={sheetOpen} aria-label="Character sheet" title="Character sheet" onClick={() => (sheetOpen ? setSheetOpen(false) : openSheet(actor.id))}>📜</button>
+        </nav>
+      )}
+      {full && panel === 'coach' && (
+        <aside className="hud-panel panel" aria-label="Coach">
+          {panelHead('Coach')}
+          {advice ? <div className="coach"><div className="grow"><div>{advice.say}</div><div className="small muted">💡 {advice.tip}</div></div><button className="primary small" onClick={() => doAct(advice.action)}>Do it</button></div>
+            : <p className="small muted">The coach speaks on your turn.</p>}
+        </aside>
+      )}
+      {full && panel === 'options' && (
+        <aside className="hud-panel panel" aria-label="View and options">
+          {panelHead(`Arena ${arena.number}: ${arena.name}`)}
+          <p className="small muted">{winGoal(st)}</p>
+          <label className="check"><input type="checkbox" checked={settings.showThreat} onChange={(e) => onSettings({ ...settings, showThreat: e.target.checked })} /> Show the squares foes threaten</label>
+          <label className="check"><input type="checkbox" checked={showSides} onChange={(e) => setShowSides(e.target.checked)} /> Show whose side each figure is on (F)</label>
+          <label className="check"><input type="checkbox" checked={flat} onChange={(e) => setFlat(e.target.checked)} /> Flat view (V)</label>
+          <label className="check"><input type="checkbox" checked={settings.showDice} onChange={(e) => onSettings({ ...settings, showDice: e.target.checked })} /> Show the dice in the log</label>
+          <div className="hud-buttons">
+            {onOpenSettings && <button onClick={onOpenSettings}>⚙ Settings</button>}
+            {onRestart && st.round === 1 && !st.over && <button onClick={() => { if (window.confirm('Start this bout again from the beginning?')) onRestart(); }}>↺ Restart bout</button>}
+            {online && !st.over && <button onClick={() => online.pass(st.combatants[online.me].controller === 'ai' ? 'human' : 'ai')}>{st.combatants[online.me].controller === 'ai' ? '🎮 Play my gladiator myself' : '🤖 Let the computer play for me'}</button>}
+            {online && !st.over && <button className="ghost" onClick={onExit}>↩ Back to the grounds (the computer plays for you)</button>}
+            {humanTurn && !online && <button className="danger" onClick={() => { if (window.confirm('Concede this bout? It counts as a loss.')) doAct({ type: 'concede' }); }}>🏳 Concede</button>}
+            {!onFinish && <button className="ghost" onClick={onExit}>Leave arena</button>}
+          </div>
+        </aside>
+      )}
 
       {sheetOpen && (
         <aside className="sheet panel drawer" aria-label={`${viewed.sb.name}'s sheet`}>
@@ -904,7 +1080,8 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         </div>
       )}
 
-      <section className="actions deck panel" aria-label="Your actions">
+      {(!full || panel === 'act') && <section className="actions deck panel" aria-label="Your actions">
+        {full && panelHead('Your actions')}
         {humanTurn ? (
           <>
             <div className="economy">
@@ -925,7 +1102,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
                 </span>
               )}
             </div>
-            {advice && (
+            {advice && !full && (
               <div className="coach">
                 <span className="coach-badge" aria-hidden>🧭</span>
                 <div className="grow">
@@ -1009,11 +1186,12 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
         ) : (
           <div className="waiting">{st.over ? 'The bout is over.' : `${actor.sb.name} (${actor.controller === 'ai' ? `AI · ${actor.ai}` : 'player'}) is taking their turn…`}</div>
         )}
-      </section>
+      </section>}
 
-      <section className={`log panel ${logShown ? '' : 'log-collapsed'} ${logOpen ? 'log-open' : ''}`}>
-        <button className="ghost small log-toggle" onClick={() => (settings.fullLog ? setLogOpen(!logOpen) : setLogPeek(!logPeek))} aria-expanded={settings.fullLog ? logOpen : logPeek} title={settings.fullLog ? undefined : 'The scrolling battle log is hidden: open it here, or turn it on in Settings → Full battle log.'}>{settings.fullLog ? (logOpen ? '▾ Shrink log' : '▴ Full log') : (logPeek ? '▾ Hide battle log' : '▴ Battle log')}</button>
-        {logShown ? (
+      {(!full || panel === 'log') && <section className={`log panel ${logShown || full ? '' : 'log-collapsed'} ${logOpen ? 'log-open' : ''}`}>
+        {full && panelHead('Battle log')}
+        {!full && <button className="ghost small log-toggle" onClick={() => (settings.fullLog ? setLogOpen(!logOpen) : setLogPeek(!logPeek))} aria-expanded={settings.fullLog ? logOpen : logPeek} title={settings.fullLog ? undefined : 'The scrolling battle log is hidden: open it here, or turn it on in Settings → Full battle log.'}>{settings.fullLog ? (logOpen ? '▾ Shrink log' : '▴ Full log') : (logPeek ? '▾ Hide battle log' : '▴ Battle log')}</button>}
+        {logShown || full ? (
           <div className="log-scroll" ref={logRef} aria-live="polite">
             {entries.map((x) => x.type === 'log' ? <LogLine key={`l${x.e.id}`} e={x.e} st={st} showDice={settings.showDice} /> : (
               <div key={x.m.id} className={`log-local ${x.m.error ? 'error' : ''}`}>{x.m.text}</div>
@@ -1038,7 +1216,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={humanTurn ? 'Describe your action ("I charge Brakka with my axe"), speak in "quotes", or /help…' : 'Say something…'} aria-label="Command or dialogue" />
           <button type="submit">Send</button>
         </form>
-      </section>
+      </section>}
 
       {curtain && humanTurn && (
         <div className="curtain" role="dialog" aria-label="Pass the device">
@@ -1050,7 +1228,7 @@ export function Battle({ initial, settings, onSettings, onRematch, onRestart, on
           </div>
         </div>
       )}
-      {st.over && showResult && <Result st={st} scene={settings.victoryScene} figures={settings.figures} onRematch={onRematch} onExit={onExit} onClose={() => setShowResult(false)} onFinish={onFinish ? () => onFinish(st) : undefined}
+      {st.over && showResult && (settings.victoryScene || resultReady) && <Result st={st} online={online} side={settings.victoryScene ? undefined : winnerRight ? 'left' : 'right'} scene={settings.victoryScene} figures={settings.figures} onRematch={onRematch} onExit={onExit} onClose={() => { setShowResult(false); if (full) { setSheetOpen(false); setPanel('log'); } }} onFinish={onFinish ? () => onFinish(st) : undefined}
         onRewind={charges > 0 && marks.length ? () => setRewindOpen(true) : undefined} rewindLeft={rewindLeft} />}
       {rewindOpen && <RewindPanel st={st} marks={marks} left={rewindLeft} charges={charges} onPick={doRewind} onClose={() => setRewindOpen(false)} />}
     </main>
@@ -1139,18 +1317,18 @@ function LogLine({ e, st, showDice }: { e: LogEntry; st: BattleState; showDice: 
   );
 }
 
-function Result({ st, scene, figures, onRematch, onExit, onClose, onFinish, onRewind, rewindLeft = 0 }: { st: BattleState; scene: boolean; figures: Settings['figures']; onRematch: () => void; onExit: () => void; onClose: () => void; onFinish?: () => void; onRewind?: () => void; rewindLeft?: number }) {
+function Result({ online, side, st, scene, figures, onRematch, onExit, onClose, onFinish, onRewind, rewindLeft = 0 }: { online?: OnlineBout; /** Beside the map instead of over it, away from the winner, who celebrates there. */ side?: 'left' | 'right'; st: BattleState; scene: boolean; figures: Settings['figures']; onRematch: () => void; onExit: () => void; onClose: () => void; onFinish?: () => void; onRewind?: () => void; rewindLeft?: number }) {
   const gladiators = Object.values(st.combatants).filter((c) => c.team !== 'beast' && c.sheet);
   const humans = Object.values(st.combatants).filter((c) => c.controller === 'human' && !c.companionOf);
-  const outcome: 'victory' | 'defeat' | 'draw' = !st.over?.winner ? 'draw' : humans.length && !humans.some((c) => c.team === st.over?.winner) ? 'defeat' : 'victory';
-  const hero = humans.find((c) => c.team === st.over?.winner) ?? humans[0] ?? Object.values(st.combatants).find((c) => c.team === st.over?.winner);
+  const outcome: 'victory' | 'defeat' | 'draw' = !st.over?.winner ? 'draw' : online ? (st.over.winner === online.side ? 'victory' : 'defeat') : humans.length && !humans.some((c) => c.team === st.over?.winner) ? 'defeat' : 'victory';
+  const hero = online ? st.combatants[online.me] : humans.find((c) => c.team === st.over?.winner) ?? humans[0] ?? Object.values(st.combatants).find((c) => c.team === st.over?.winner);
   // the hero's own map figure in the pixel scene (Kenney tokens keep the old knight)
   const hs = hero?.sheet;
   const own = useLpcFigure(scene && figures === 'lpc' && hs && !hero?.monster ? figureInputFor(hs, hero?.sb.weapons.find((w) => w.key === hero.wielded)?.weaponId) : null);
   const cls = figures !== 'kenney' ? lpcFigureFor(hs?.classId, hero?.monster?.id) : null;
   const sceneFig: SceneFigure | null = own ? { url: own.href, built: true } : cls ? { url: LPC_URL[cls], built: false } : null;
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className={side ? `result-side on-${side}` : 'modal-backdrop'} onClick={side ? undefined : onClose}>
       <div className="modal result" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Bout result">
         {scene && <VictoryScene outcome={outcome} hue={hero?.sb.portrait.hue ?? 210} kind={spriteFor(hero?.sheet?.classId, hero?.monster?.id)} team={hero?.team ?? 'A'} figure={sceneFig} />}
         <h2>{outcome === 'draw' ? 'A draw' : outcome === 'defeat' ? 'Defeat' : 'Victory!'}</h2>
@@ -1169,7 +1347,7 @@ function Result({ st, scene, figures, onRematch, onExit, onClose, onFinish, onRe
             </div>
           );
         })()}
-        <table className="rewards">
+        {!online?.duel && <table className="rewards">
           <thead><tr><th>Gladiator</th><th>Result</th><th>XP</th><th>Gold</th></tr></thead>
           <tbody>
             {gladiators.map((c) => {
@@ -1179,12 +1357,12 @@ function Result({ st, scene, figures, onRematch, onExit, onClose, onFinish, onRe
               return <tr key={c.id}><td>{c.sb.name}</td><td>{won ? 'Win' : st.over?.winner ? 'Loss' : 'Tie'}</td><td>+{won ? 1000 : 500}</td><td>+{gold.toLocaleString()} gp</td></tr>;
             })}
           </tbody>
-        </table>
-        <p className="small muted">Arena rewards per the forum rules. In the campaign these are banked to your gladiator; in Sandbox they're just for show.</p>
+        </table>}
+        <p className="small muted">{online?.duel ? 'A friendly duel: no XP, gold or record change.' : online ? 'Everybody keeps their own gladiator’s rewards.' : <>Arena rewards per the forum rules. In the campaign these are banked to your gladiator; in Sandbox they're just for show.</>}</p>
         <div className="modal-actions">
           <button className="ghost" onClick={onClose}>Read the log</button>
           {onRewind && outcome !== 'victory' && <button className="rewind" disabled={!rewindLeft} title={rewindLeft ? 'Go back to one of your recent turns and try something else' : 'No rewinds left this bout'} onClick={onRewind}>⟲ Rewind ({rewindLeft} left)</button>}
-          {onFinish ? <button className="primary" onClick={onFinish}>Collect rewards</button> : <>
+          {onFinish ? <button className="primary" onClick={onFinish}>{online?.duel ? 'Back to the grounds' : 'Collect rewards'}</button> : <>
             <button onClick={onExit}>New setup</button>
             <button className="primary" onClick={onRematch}>Rematch ⚔</button>
           </>}

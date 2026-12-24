@@ -11,8 +11,8 @@ describe('LPC figures', () => {
     expect(lpcFigureFor('no_such_class')).toBeNull();
   });
 
-  it('every playable class except the commoner has a figure', () => {
-    const missing = Object.values(CLASSES).filter((c) => c.playable && c.id !== 'commoner' && !lpcFigureFor(c.id)).map((c) => c.id);
+  it('every playable class has a figure', () => {
+    const missing = Object.values(CLASSES).filter((c) => c.playable && !lpcFigureFor(c.id)).map((c) => c.id);
     expect(missing).toEqual([]);
     expect(LPC_FIGURES.length).toBeGreaterThanOrEqual(14);
   });

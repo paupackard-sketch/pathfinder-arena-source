@@ -33,6 +33,9 @@ along its slope) and composed into the same map picture. Attribution next to the
 (https://fonts.google.com/specimen/Pixelify+Sans). SIL Open Font License 1.1; the licence text is kept next to it as
 `src/ui/fonts/OFL.txt`. Unchanged. Used by the 16-bit menu look for headings, buttons and the command menu.
 
+The digits 0-9 are our own (`PixelDigits.ttf`, `PixelDigitsBold.ttf`, drawn by `tools/make-pixel-digits.cjs`, 2026-12-24),
+because 3, 5 and 8 look alike in Pixelify Sans. The Pixelify Sans file itself is unchanged.
+
 ## Creature figures (`assets/generated/sprites/creatures/*.png`, VISUAL_PLAN P5, added 2026-12-21)
 
 Map figures for the arena lion, the bear companion and the rat, cat and viper familiars. Each sheet was cut and
@@ -4029,3 +4032,8 @@ hat/formal/tiara/adult/walk/tiara_gold.png
 		- https://opengameart.org/content/lpc-expanded-hats-facial-helmets
 ```
 <!-- end lpc-parts credits -->
+
+## Online play library (`src/net/rooms/vendor/supabase.js`, added 2026-12-24)
+
+supabase-js 2.119.2 by Supabase, https://github.com/supabase/supabase-js. MIT licence; the licence text is next to it as
+`supabase-js.LICENSE`. Unchanged. Loaded only when somebody plays online.

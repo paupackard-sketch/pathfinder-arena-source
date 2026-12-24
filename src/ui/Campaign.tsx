@@ -1,40 +1,40 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AUTO_RUNGS, DIFFICULTIES, TITLE_BOUT, traitChangeOffer, traitLockWarning, nextClassUnlock, nextRaceUnlock, unlockedClasses, HERO_POINTS_PER_BOUT, retrainCost, aidsOn, autoCap, autoLevelUp, effective, isUnlocked, practiceOffer, unlockText, eligibleFeats, featBudget, newCampaign, newGladiator, npcSheet, pendingAbility, pendingFeats,
-  levelUpStatus, raiseAbility, rebuildAbilities, recheckFeats, reprepare, retrainFeat, takeFeat,
+  DIFFICULTIES, traitChangeOffer, traitLockWarning, nextClassUnlock, nextRaceUnlock, unlockedClasses, retrainCost, eligibleFeats, featBudget, newCampaign, newGladiator, pendingAbility, pendingFeats,
+  raiseAbility, rebuildAbilities, recheckFeats, reprepare, retrainFeat, takeFeat,
   type BoutOffer, type CampaignState, type DifficultyId,
 } from '../engine/campaign';
 import { scrollRoute, wandRoute } from '../engine/magic';
 import { buildStatBlock, finalAbilities, pointBuyTotal, pointCost } from '../engine/character';
-import { CLASSES, XP_FOR_LEVEL, casterStatFor } from '../engine/data/classes';
+import { CLASSES, casterStatFor } from '../engine/data/classes';
 import { DISCOVERIES, MUTAGEN_PENALTY, activeDiscoveries, bombDC, bombDice, bombsPerDay, hasMutagen, type MutagenStat } from '../engine/data/alchemy';
 import { RACES } from '../engine/data/races';
-import { ARENAS } from '../engine/data/arenas';
 import { featName } from '../engine/data/feats';
 import { WEAPONS } from '../engine/data/items';
 import { CONSUMABLES } from '../engine/data/consumables';
-import { SPELLS, canIntensify, durationRounds, spellLevelFor, spellsPerDay } from '../engine/data/spells';
-import { CURSES, MYSTERIES, activeRevelations, isSpontaneous, knownCountsFor, spellsKnownFor } from '../engine/data/oracle';
+import { SPELLS, durationRounds } from '../engine/data/spells';
+import { CURSES, MYSTERIES, activeRevelations, isSpontaneous, spellsKnownFor } from '../engine/data/oracle';
 import { FAVORED_ENEMIES } from '../engine/data/ranger';
 import { TRAINABLE_MANEUVERS, maneuverLabel } from '../engine/maneuvers';
 import { ABILITIES, type Ability, type CharacterSheet } from '../engine/types';
 import { newSeed } from '../engine/rng';
-import { downloadSave, loadPlayers, newSlotId, readSaveFile, type FamilyChallenge, type FamilyHero, type SaveBook } from './saves';
+import { downloadSave, newSlotId, readSaveFile, type FamilyChallenge, type FamilyHero, type SaveBook } from './saves';
 import { Portrait } from './Portrait';
-import { StatSummary } from './Sheet';
 import { DeckView } from './Codex';
 import { HeroPage } from './HeroPage';
 import { Market } from './Market';
 import { StepCreator } from './StepCreator';
-import { HeroCard, SpellCardPop, featGearNote, heroSpellCard } from './HeroCard';
-import type { CardData } from './cards';
+import { HeroCard, featGearNote } from './HeroCard';
+import { PreBuffTiles, SpellLevels } from './SpellPicker';
 import { ChoicesPanel } from './ChoicesPanel';
 import { TraitLockDialog, TraitOfferDialog, TraitsLine } from './TraitDialogs';
-import { OPEN_LABEL, abilityRebuild, featsLostBy, isOpen, rebuildProblem, recommendedTraits, waitingChoices } from '../engine/creation';
+import { abilityRebuild, featsLostBy, rebuildProblem, recommendedTraits, waitingChoices } from '../engine/creation';
 import { TRAITS } from '../engine/data/traits';
-import { LEAGUE_BOUTS_PER_ROUND, leagueLevel, newsLine } from '../engine/league';
-import { BoutLogs } from './BoutLogs';
-import { Grounds } from './hub/Grounds';
+import { GladiatorCard, Hub } from './ArenaHub';
+import { ClassicGladiatorCard, ClassicHub } from './ClassicHub';
+import { ClassicMarket } from './ClassicMarket';
+import { Pix } from './hubIcons';
+import { Grounds, type GroundsFriend } from './hub/Grounds';
 import { championsOf } from './hub/touches';
 import { hintState } from './hub/hints';
 import { claimQuest, questFor, questLog, takeQuest } from './hub/quests';
@@ -42,18 +42,24 @@ import { PEOPLE } from './hub/people';
 import type { PlaceOpen } from './hub/groundsMap';
 
 type View = 'hub' | 'hero' | 'deck' | 'shop' | 'train' | 'grounds';
+const TAB_ICON: Record<View, string> = { grounds: 'map', hub: 'swords', hero: 'helmet', deck: 'cards', shop: 'bag', train: 'book' };
 
-export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastResult, family = [], onFamily, onGrounds }: {
+export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastResult, family = [], onFamily, onGrounds, classic = false, online }: {
+  /** Online team: `visit` goes up when the team gathers (the grounds open). */
+  online?: { visit: number; friends: GroundsFriend[]; me: { name: string; emote: string | null }; onWalk: (at: GroundsFriend['at']) => void } | null;
   state: CampaignState | null; book: SaveBook; onChange: (s: CampaignState | null) => void; onBook: (b: SaveBook) => void;
   onFight: (o: BoutOffer) => void; onExit: () => void;
   /** Other heroes on this computer (every player's), for family bouts. */
   family?: FamilyHero[]; onFamily?: (c: FamilyChallenge) => void;
   lastResult?: { lines: string[]; levelUp: string[] } | null;
+  /** Settings: the older Arena and Market tabs. */
+  classic?: boolean;
   /** The walkable grounds are shown (or not): the grounds have their own music (HUB_PLAN H4). */
   onGrounds?: (on: boolean) => void;
 }) {
   const [view, setView] = useState<View>('hub');
   const onGround = view === 'grounds' && !!state;
+  useEffect(() => { if (online?.visit) setView('grounds'); }, [online?.visit]);
   useEffect(() => { onGrounds?.(onGround); }, [onGround]); // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -82,41 +88,47 @@ export function Campaign({ state, book, onChange, onBook, onFight, onExit, lastR
     if (o.to === 'exit') { onExit(); return; }
     setView(o.to);
     window.scrollTo?.(0, 0);
-    if (o.heading) setTimeout(() => [...document.querySelectorAll('.campaign h3')].find((h) => h.textContent?.includes(o.heading!))?.scrollIntoView({ block: 'start' }), 60);
+    if (o.heading) setTimeout(() => {
+      const h = [...document.querySelectorAll('.campaign h3')].find((x) => x.textContent?.includes(o.heading!));
+      h?.closest('details')?.setAttribute('open', ''); // the less used sections are folded up (ArenaHub.tsx)
+      h?.scrollIntoView({ block: 'start' });
+    }, 60);
   };
   const toTraits = () => { setLockFor(null); setView('train'); setTimeout(() => document.querySelector('.trait-picker')?.scrollIntoView({ block: 'center' }), 50); };
+  const HubView = classic ? ClassicHub : Hub, Shop = classic ? ClassicMarket : Market;
   return (
     <main className="campaign">
-      <div className="setup-head">
+      <div className="setup-head camp-head">
         <button className="ghost" onClick={onExit}>← Menu</button>
         <h1>Gladiator campaign</h1>
         <div className="spacer" />
-        <button className="ghost small" onClick={() => onBook({ ...book, active: null })}>👥 Switch hero</button>
-        <button className="ghost small" onClick={() => downloadSave(state)} title="Save this hero to a file (a backup you can load later)">💾 Download save</button>
-        <nav className="tabs-inline">
+        <button className="ghost small" onClick={() => onBook({ ...book, active: null })}><Pix name="people" />Switch hero</button>
+        <button className="ghost small" onClick={() => downloadSave(state)} title="Save this hero to a file (a backup you can load later)"><Pix name="save" />Download save</button>
+        <nav className="tabs-inline camp-tabs">
           {(['grounds', 'hub', 'hero', 'deck', 'shop', 'train'] as View[]).map((v) => (
-            <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
-              {v === 'grounds' ? '🗺 Grounds' : v === 'hub' ? 'Arena' : v === 'hero' ? 'Hero & inventory' : v === 'deck' ? 'Deck' : v === 'shop' ? 'Market' : `Training${waitingChoices(state.gladiator, pendingFeats(state.gladiator)).length ? ` (${waitingChoices(state.gladiator, pendingFeats(state.gladiator)).length})` : pendingFeats(state.gladiator) || pendingAbility(state.gladiator) ? ' •' : ''}`}
+            <button key={v} className={view === v ? 'on' : ''} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)}>
+              <Pix name={TAB_ICON[v]} />
+              {v === 'grounds' ? 'Grounds' : v === 'hub' ? 'Arena' :v === 'hero' ? 'Hero & inventory' : v === 'deck' ? 'Deck' : v === 'shop' ? 'Market' : `Training${waitingChoices(state.gladiator, pendingFeats(state.gladiator)).length ? ` (${waitingChoices(state.gladiator, pendingFeats(state.gladiator)).length})` : pendingFeats(state.gladiator) || pendingAbility(state.gladiator) ? ' •' : ''}`}
             </button>
           ))}
         </nav>
       </div>
       {error && <p className="warn">{error}</p>}
-      <GladiatorCard state={state} />
+      {classic ? <ClassicGladiatorCard state={state} /> : view !== 'hub' && <GladiatorCard state={state} />}
       {lockFor && <TraitLockDialog state={state} offer={lockFor} onBack={() => setLockFor(null)} onChange={toTraits} onFight={(o) => { setLockFor(null); onFight(o); }} />}
       {!lockFor && traitChangeOffer(state) && <TraitOfferDialog state={state} mutate={mutate} onChange={toTraits} />}
-      {view === 'hub' && <Hub state={state} mutate={mutate} onFight={fight} lastResult={lastResult} family={family} onFamily={onFamily} onAbandon={() => {
+      {view === 'hub' && <HubView state={state} mutate={mutate} onFight={fight} lastResult={lastResult} family={family} onFamily={onFamily} onAbandon={() => {
         const slots = { ...book.slots };
         if (book.active) delete slots[book.active];
         onBook({ ...book, active: null, slots });
       }} />}
-      {view === 'grounds' && <Grounds sheet={state.gladiator} bouts={state.bouts} onOpen={openPlace} champions={championsOf(state, family)} history={state.history} hall={state.hall} hints={hintState(state)}
+      {view === 'grounds' && <Grounds friends={online?.friends} myTag={online?.me} onWalk={online?.onWalk} sheet={state.gladiator} bouts={state.bouts} onOpen={openPlace} champions={championsOf(state, family)} history={state.history} hall={state.hall} hints={hintState(state)}
         quests={{ byGiver: Object.fromEntries(PEOPLE.map((p) => [p.id, questFor(state, p.id)])), log: questLog(state), level: state.gladiator.level }}
         onTakeQuest={(id) => mutate((s) => takeQuest(s, id))} onClaimQuest={(id) => mutate((s) => { claimQuest(s, id); })} />}
       {view === 'hero' && <section className="panel"><TraitsLine state={state} onChange={toTraits} /></section>}
       {view === 'hero' && <HeroPage g={state.gladiator} onFigureBody={(b) => mutate((s) => { s.gladiator.figureBody = b; })} />}
       {view === 'deck' && <DeckView sheet={state.gladiator} />}
-      {view === 'shop' && <Market state={state} mutate={mutate} />}
+      {view === 'shop' && <Shop state={state} mutate={mutate} />}
       {view === 'train' && <Train state={state} mutate={mutate} />}
     </main>
   );
@@ -173,194 +185,7 @@ function HeroPicker({ book, onBook, onNew, onExit }: { book: SaveBook; onBook: (
   );
 }
 
-// ---------------- gladiator card ----------------
-
-function GladiatorCard({ state }: { state: CampaignState }) {
-  const g = state.gladiator;
-  const sb = buildStatBlock(g);
-  const next = g.level < 6 ? XP_FOR_LEVEL[g.level + 1] : XP_FOR_LEVEL[6] + 5000 * (Math.floor((g.xp - XP_FOR_LEVEL[6]) / 5000) + 1);
-  const prev = g.level < 6 ? XP_FOR_LEVEL[g.level] : next - 5000;
-  return (
-    <section className="panel glad-card">
-      <Portrait hue={g.portrait.hue} glyph={g.portrait.glyph} who={g} size={64} />
-      <div className="grow">
-        <h2>{g.name}</h2>
-        <div className="small muted">{sb.summary} · {state.difficulty === 'auto' ? `Auto difficulty — now facing ${effective(state).label.toLowerCase()}` : `${DIFFICULTIES[state.difficulty].label} difficulty`}</div>
-        <div className="xpbar" title={`${g.xp} / ${next} XP`}><div style={{ width: `${Math.min(100, ((g.xp - prev) / (next - prev)) * 100)}%` }} /></div>
-        <div className="small">{g.xp.toLocaleString()} XP · next {g.level < 6 ? `level at ${next.toLocaleString()}` : `feat at ${next.toLocaleString()} (P6)`} · <b>{g.gold.toLocaleString()} gp</b> · record <b>{g.record.wins}–{g.record.losses}</b></div>
-        <div className="small">{state.champion
-          ? <>🏆 <b>Champion of the Colosseum</b> (campaign beaten on {state.champion.difficulty}) — post-game: Nightmare is open.</>
-          : <>👑 Goal: become Champion — the Title Bout opens at level {TITLE_BOUT.level} with {TITLE_BOUT.wins} wins ({Math.min(g.record.wins, TITLE_BOUT.wins)}/{TITLE_BOUT.wins}).</>}</div>
-      </div>
-    </section>
-  );
-}
-
-// ---------------- hub ----------------
-
-function FamilyPanel({ state, heroes, onFamily }: { state: CampaignState; heroes: FamilyHero[]; onFamily: (c: FamilyChallenge) => void }) {
-  const [pick, setPick] = useState(0);
-  const [arenaId, setArenaId] = useState(state.unlocked.arenas[0] ?? 'colosseum');
-  const [ranked, setRanked] = useState(true);
-  const [opponentHuman, setOpponentHuman] = useState(true);
-  const g = state.gladiator;
-  const o = heroes[Math.min(pick, heroes.length - 1)];
-  return (
-    <section className="panel family">
-      <h3>👪 Family bout — challenge another gladiator</h3>
-      {!heroes.length ? (
-        <p className="small muted">No other gladiators on this computer yet. Add a player from "Who's playing?" (the name chip at the top), make a hero, and you can fight each other here.</p>
-      ) : (<>
-        <div className="family-list">
-          {heroes.map((h, i) => {
-            const og = h.state.gladiator;
-            return (
-              <button key={`${h.playerId}:${h.slotId}`} className={`family-hero ${i === pick ? 'on' : ''}`} onClick={() => setPick(i)}>
-                <Portrait hue={og.portrait.hue} glyph={og.portrait.glyph} who={og} size={40} />
-                <span><b>{og.name}</b><span className="small muted"> · {h.playerIcon} {h.playerName}</span><br />
-                  <span className="small">Level {og.level} {CLASSES[og.classId]?.name ?? og.classId} · {og.record.wins}–{og.record.losses}</span></span>
-              </button>
-            );
-          })}
-        </div>
-        {o && o.state.gladiator.level !== g.level && (
-          <p className="small warn">Levels differ: {g.name} is level {g.level}, {o.state.gladiator.name} is level {o.state.gladiator.level}. Each fights at their own level.</p>
-        )}
-        <div className="row-inline">
-          <label className="small">Arena{' '}
-            <select value={arenaId} onChange={(e) => setArenaId(e.target.value)}>
-              {state.unlocked.arenas.map((a) => <option key={a} value={a}>{ARENAS[a].number}: {ARENAS[a].name}</option>)}
-            </select>
-          </label>
-          <label className="check small"><input type="checkbox" checked={ranked} onChange={(e) => setRanked(e.target.checked)} /> Ranked: both gladiators get bout XP and gold, and the record counts</label>
-        </div>
-        <div className="row-inline">
-          <label className="check small"><input type="radio" checked={opponentHuman} onChange={() => setOpponentHuman(true)} /> {o?.playerName ?? 'They'} play{o ? 's' : ''} their turns (pass the device)</label>
-          <label className="check small"><input type="radio" checked={!opponentHuman} onChange={() => setOpponentHuman(false)} /> The computer plays {o?.state.gladiator.name ?? 'them'}</label>
-        </div>
-        <p className="small muted">{ranked ? 'Win: 1,000 XP + 500 gp × level. Loss: 500 XP + 200 gp × level — for each side. Potions and scrolls used are gone.' : 'Friendly: nothing changes for either gladiator, used items come back.'}</p>
-        <button className="primary small" disabled={!o} onClick={() => o && onFamily({ opponent: o, arenaId, ranked, opponentHuman })}>Fight {o?.state.gladiator.name} ⚔</button>
-      </>)}
-    </section>
-  );
-}
-
-function Hub({ state, mutate, onFight, lastResult, onAbandon, family, onFamily }: {
-  state: CampaignState; mutate: (f: (s: CampaignState) => void) => void; onFight: (o: BoutOffer) => void;
-  lastResult?: { lines: string[]; levelUp: string[] } | null; onAbandon: () => void;
-  family: FamilyHero[]; onFamily?: (c: FamilyChallenge) => void;
-}) {
-  const g = state.gladiator;
-  const blocked = (pendingFeats(g) > 0 && !isOpen(g, 'feats')) || pendingAbility(g);
-  const waiting = waitingChoices(g, pendingFeats(g));
-  return (
-    <div className="hub">
-      {lastResult && (
-        <section className="panel">
-          <h3>Last bout</h3>
-          {lastResult.lines.map((l) => <p key={l} className="small">{l}</p>)}
-          {levelUpStatus(lastResult.levelUp, state).map((l) => <p key={l.text} className={`small${l.done ? ' muted' : ''}`}>{l.done ? <>✔ <s>{l.text}</s> done</> : l.text}</p>)}
-        </section>
-      )}
-      <BoutLogs playerId={loadPlayers().active} />
-      {blocked && (
-        <p className="warn">
-          You levelled up! New choices are waiting in Training (feats{pendingAbility(g) ? ', ability increase' : ''}).{' '}
-          <button className="primary small" onClick={() => mutate((s) => autoLevelUp(s))}>Choose for me</button>
-        </p>
-      )}
-      {waiting.length > 0 && (
-        <p className="small">⏳ <b>{waiting.length} choice{waiting.length > 1 ? 's' : ''} waiting</b> ({waiting.map((c) => OPEN_LABEL[c]).join(', ')}): make them in Training whenever you like — free. You can fight now too.</p>
-      )}
-      {(lastResult || state.bouts === 0) && <p className="small cheer">{g.record.wins === 0 ? 'Welcome to the arena! Pick an opponent below and press Fight.' : `${g.record.wins} win${g.record.wins === 1 ? '' : 's'} so far — keep going!`}</p>}
-      <section className="panel">
-        <h3>The queue — choose your next bout</h3>
-        <p className="small muted">Opponents are matched to your level and difficulty. Win: 1,000 XP + 500 gp × level. Loss: 500 XP + 200 gp × level. Consumables used are gone; gear is restored.</p>
-        <div className="offers">
-          {state.offers.map((o, i) => {
-            const npcs = o.npcIds.map((id) => state.ladder.find((n) => n.id === id)!).filter(Boolean);
-            return (
-              <div key={i} className="offer">
-                <b>{o.title ? '👑 TITLE BOUT: ' : o.rematch ? '🔁 Rematch: ' : ''}{npcs.map((n) => n.name).join(' & ')}</b>
-                {npcs.map((n) => {
-                  const s = npcSheet(n, o.level, state.difficulty); const sb = buildStatBlock(s);
-                  return (
-                    <div key={n.id}>
-                      <div className="small muted">Fights at level {o.level}{o.pick === 'up' ? ' · ⬆ a level above you (the forum allowed duels within one level; normal rewards)' : o.pick === 'same' ? ' · your level' : ''}{!o.pick && n.league && leagueLevel(n) !== o.level ? ` (league level ${leagueLevel(n)}; the difficulty keeps bouts within one level)` : ''} · {sb.summary} · record vs you {n.losses}–{n.wins}{n.league ? ` · league ${n.league.wins}–${n.league.losses}` : ''}</div>
-                      {effective(state).showSheets && <details className="small"><summary>Their sheet</summary><StatSummary sb={sb} sheet={s} compact /></details>}
-                    </div>
-                  );
-                })}
-                <div className="small">Arena {ARENAS[o.arenaId].number}: {ARENAS[o.arenaId].name}{o.lion ? ' · 🦁 lion released' : ''}{npcs.length > 1 ? ' · 2-on-1!' : ''}</div>
-                <button className="primary small" onClick={() => onFight(o)}>Fight ⚔</button>
-              </div>
-            );
-          })}
-        </div>
-        <div className="row-inline" style={{ marginTop: 8 }}>
-          <button className="ghost small" onClick={() => onFight(practiceOffer(state))}>🎯 Practice bout</button>
-          <span className="small muted">Spar with a gentle trainee to try things out — no XP, gold or record change, nothing to lose.</span>
-        </div>
-      </section>
-      {onFamily && <FamilyPanel state={state} heroes={family} onFamily={onFamily} />}
-      <section className="panel">
-        <h3>Scoreboard</h3>
-        <p className="small muted">The other gladiators fight each other too: after each of your bouts, {LEAGUE_BOUTS_PER_ROUND} league bouts are played, and winners and losers earn XP and level up like you.</p>
-        <table className="ladder">
-          <thead><tr><th>Gladiator</th><th>Level</th><th>League record</th><th>Tier</th><th>Their record vs you</th></tr></thead>
-          <tbody>
-            <tr className="me"><td>{g.name} (you)</td><td>{g.level}</td><td>—</td><td>—</td><td>{g.record.wins}–{g.record.losses}</td></tr>
-            {[...state.ladder].sort((a, b) => leagueLevel(b) - leagueLevel(a) || (b.league?.wins ?? 0) - (a.league?.wins ?? 0) || a.tier - b.tier).map((n) => (
-              <tr key={n.id} className={n.wins + n.losses + (n.league?.wins ?? 0) + (n.league?.losses ?? 0) ? '' : 'muted'}>
-                <td>{n.name}</td><td>{leagueLevel(n)}</td><td>{n.league ? `${n.league.wins}–${n.league.losses}` : '0–0'}</td><td>{n.tier}</td><td>{n.wins}–{n.losses}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-      {(state.news?.length ?? 0) > 0 && (
-        <section className="panel">
-          <h3>📰 League news</h3>
-          {state.news!.map((r, i) => <p key={i} className="small">Bout {r.round}: {newsLine(r)}</p>)}
-        </section>
-      )}
-      {(state.hall?.length ?? 0) > 0 && (
-        <section className="panel">
-          <h3>🏛 Hall of Honor</h3>
-          {state.hall!.map((h, i) => <p key={i} className="small">{h.name}: retired at level {h.level} after bout {h.round}, {h.wins}–{h.losses} in the league.</p>)}
-        </section>
-      )}
-      <section className="panel">
-        <h3>Settings</h3>
-        <label>Difficulty (PvE)
-          <select value={state.difficulty} onChange={(e) => mutate((s) => { s.difficulty = e.target.value as DifficultyId; })}>
-            {(Object.keys(DIFFICULTIES) as DifficultyId[]).map((d) => (
-              <option key={d} value={d} disabled={!isUnlocked(state, d)}>
-                {isUnlocked(state, d) ? `${DIFFICULTIES[d].label} — ${DIFFICULTIES[d].desc}` : `🔒 ${DIFFICULTIES[d].label} — ${unlockText(d)} to unlock`}
-              </option>
-            ))}
-          </select>
-        </label>
-        {state.difficulty === 'auto' && !state.allDifficulties && autoCap(state) < AUTO_RUNGS.length - 1 && (
-          <p className="small muted">Auto goes up to <b>{AUTO_RUNGS[autoCap(state)].label}</b> for now; tougher opponents open as you level up and win.</p>
-        )}
-        <label className="check small">
-          <input type="checkbox" checked={aidsOn(state)} onChange={(e) => mutate((s) => { s.aids = e.target.checked; })} />
-          Hero aids: {HERO_POINTS_PER_BOUT} hero points every bout (+8 to a roll, or an extra action — a Pathfinder optional rule) and a rematch after each loss
-        </label>
-        <p className="small muted">Arenas unlocked: {state.unlocked.arenas.map((a) => ARENAS[a].name).join(', ')}{state.unlocked.lion ? ' · lion' : ''}. New arenas open at 1 and 3 wins; the lion at 5.</p>
-        <button className="ghost small" onClick={() => { if (window.confirm('Abandon this gladiator and start over? This cannot be undone.')) onAbandon(); }}>Retire gladiator…</button>
-      </section>
-      {state.history.length > 0 && (
-        <section className="panel">
-          <h3>Bout history</h3>
-          {state.history.slice(0, 12).map((h) => <div key={h.round} className="small">#{h.round} {h.won ? 'W' : h.won === null ? 'D' : 'L'} vs {h.npcs.join(' & ')} — {ARENAS[h.arenaId].name} (+{h.xp} XP, +{h.gold} gp)</div>)}
-        </section>
-      )}
-      <section className="panel"><h3>Your gladiator</h3><StatSummary sb={buildStatBlock(g)} sheet={g} /></section>
-    </div>
-  );
-}
+// The gladiator card and the Arena tab (Hub, family bouts) are in ArenaHub.tsx.
 
 // ---------------- market ----------------
 
@@ -432,14 +257,9 @@ function Train({ state, mutate }: { state: CampaignState; mutate: (f: (s: Campai
   const isCaster = !!casterStatFor(g.classId);
   const alch = g.classId === 'alchemist';
   const spont = isSpontaneous(g.classId);
-  const knownNow = spont ? spellsKnownFor(g) : [];
-  const perDay = spellsPerDay(g.classId, g.level, g.archetype);
-  const [card, setCard] = useState<CardData | null>(null);
-  const showSpell = (id: string, L: number) => (ev: { preventDefault: () => void }) => { ev.preventDefault(); setCard(heroSpellCard(g, id, L)); };
   return (
     <div className="train">
       <HeroCard g={g} />
-      {card && <SpellCardPop card={card} onClose={() => setCard(null)} />}
       <ChoicesPanel state={state} mutate={mutate} />
       <AbilityPanel state={state} mutate={mutate} />
       <section className="panel">
@@ -484,30 +304,9 @@ function Train({ state, mutate }: { state: CampaignState; mutate: (f: (s: Campai
       {isCaster && (
         <section className="panel">
           <h3>{alch ? 'Extracts' : spont ? 'Spells known' : 'Spells'}</h3>
-          <p className="small muted">{spont ? 'Pick the spells you know at each level (in order; extra picks wait for the next level). In a fight you cast any known spell from any free slot of its level. Your cure spells are known for free.' : `Pick the ${alch ? 'formulae' : 'spells'} to prepare at each level; slots are filled from your picks in order (repeats fill extra slots).`}{g.classId === 'cleric' ? ' Domain slots are added automatically.' : ''}{alch ? ' Extracts only affect you, need no concentration, and drinking one provokes like a potion.' : ''}</p>
-          {perDay.map((_, L) => {
-            if (alch && L === 0) return null;
-            const pri = state.spellPriority?.[L] ?? [];
-            // Intensified Spell: damage spells of the level below can be prepared here, intensified.
-            const intensified = !spont && !alch && L > 1 && g.feats.includes('intensify_spell')
-              ? Object.values(SPELLS).filter((s) => spellLevelFor(s, g.classId) === L - 1 && canIntensify(s))
-                .map((s) => ({ id: `${s.id}+intensify`, name: `Intensified ${s.name}`, desc: `${s.desc} Intensified: dice for up to 5 more caster levels; same save DC.` }))
-              : [];
-            const list = [...Object.values(SPELLS).filter((s) => spellLevelFor(s, g.classId) === L), ...intensified];
-            return (
-              <div key={L} className="spell-level">
-                <b>{L === 0 ? 'Cantrips / orisons' : `Level ${L}`}</b> <span className="small muted">{spont ? `known (${knownNow[L]?.length ?? 0}/${knownCountsFor(g.classId, g.level)[L] ?? 0}${L > 0 && g.classId === 'oracle' ? ' + cure' : ''}): ${(knownNow[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}` : `slots ${(g.spells?.[L] ?? []).length} · prepared: ${(g.spells?.[L] ?? []).map((id) => SPELLS[id]?.name).join(', ') || '—'}${pri.some((id) => !(g.spells?.[L] ?? []).includes(id)) ? ` · ${pri.filter((id) => !(g.spells?.[L] ?? []).includes(id)).length} pick(s) don't fit` : ''}`}</span>
-                <div className="chips">
-                  {list.map((s) => (
-                    <button key={s.id} className={`chip ${pri.includes(s.id) ? 'on' : ''}${!spont && pri.includes(s.id) && !(g.spells?.[L] ?? []).includes(s.id) ? ' over' : ''}`}
-                      title={`${s.desc}${!spont && pri.includes(s.id) && !(g.spells?.[L] ?? []).includes(s.id) ? ` — NOT prepared: no free level-${L} slot (picks fill slots in the order you chose them)` : ''} (double-click: full card)`}
-                      onDoubleClick={showSpell(s.id, L)} onContextMenu={showSpell(s.id, L)}
-                      onClick={() => mutate((st) => { const p = (st.spellPriority ??= []); p[L] = p[L]?.includes(s.id) ? p[L].filter((x) => x !== s.id) : [...(p[L] ?? []), s.id]; reprepare(st); })}>{s.name}</button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+          <p className="small muted">{spont ? 'Pick the spells you know at each level (in order; extra picks wait for the next level). In a fight you cast any known spell from any free slot of its level.' : `Pick the ${alch ? 'formulae' : 'spells'} to prepare at each level; slots are filled from your picks in order (repeats fill extra slots).`}{g.classId === 'oracle' ? ' Your cure spells are known for free.' : ''}{g.classId === 'cleric' ? ' Domain slots are added automatically.' : ''}{alch ? ' Extracts only affect you, need no concentration, and drinking one provokes like a potion.' : ''}</p>
+          <SpellLevels g={g} picks={state.spellPriority ?? []}
+            onToggle={(L, id) => mutate((st) => { const p = (st.spellPriority ??= []); p[L] = p[L]?.includes(id) ? p[L].filter((x) => x !== id) : [...(p[L] ?? []), id]; reprepare(st); })} />
         </section>
       )}
       <PreBuffs state={state} mutate={mutate} />
@@ -647,14 +446,8 @@ function PreBuffs({ state, mutate }: { state: CampaignState; mutate: (f: (s: Cam
     <section className="panel">
       <h3>Pre-buff rounds ({list.length}/5)</h3>
       <p className="small muted">Arena rule: up to 5 rounds (−4…0) before initiative, only effects lasting at least 1 minute; durations tick from the round used.</p>
-      <div className="chips">
-        {options.map((o) => (
-          <button key={o.id} className={`chip ${list.includes(o.id) ? 'on' : ''}`}
-            onClick={() => mutate((s) => { const p = s.gladiator.preBuffs ?? []; s.gladiator.preBuffs = p.includes(o.id) ? p.filter((x) => x !== o.id) : p.length < 5 ? [...p, o.id] : p; })}>{o.name}</button>
-        ))}
-        {unprepared.map((id) => <button key={id} className="chip" disabled title="Not prepared: it got no free slot. In Spells above, unpick something of the same level (or pick this one earlier).">{SPELLS[id].name} (not prepared)</button>)}
-      </div>
-      <p className="small">Order: {list.map((id) => options.find((o) => o.id === id)?.name ?? (id.startsWith('item:') ? CONSUMABLES[id.slice(5)]?.name : SPELLS[id]?.name)).join(' → ') || '—'}</p>
+      <PreBuffTiles g={g} options={options} unprepared={unprepared}
+        onToggle={(id) => mutate((s) => { const p = s.gladiator.preBuffs ?? []; s.gladiator.preBuffs = p.includes(id) ? p.filter((x) => x !== id) : p.length < 5 ? [...p, id] : p; })} />
     </section>
   );
 }
